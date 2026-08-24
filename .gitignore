@@ -20,7 +20,7 @@ npm-debug.log*
 *-service-account.json
 serviceAccountKey.json
 firebase-debug.log
-**/secrets/
+/secrets/
 
 # Editor and OS metadata
 .idea/
