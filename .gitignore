@@ -1,0 +1,31 @@
+.DS_Store
+
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# Firebase / Google Cloud secrets
+*-service-account.json
+serviceAccountKey.json
+firebase-debug.log
+**/secrets/
+
+# Editor and OS metadata
+.idea/
+.vscode/
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts

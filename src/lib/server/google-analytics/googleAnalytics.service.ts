@@ -1,0 +1,217 @@
+// GA4 connect/validate + live report queries — calls into ./client.ts.
+//
+// Auth model reminder: unlike HubSpot (API key) and LinkedIn (per-user OAuth
+// token), there is no per-user GA4 credential to store. The whole API
+// already authenticates to Google Cloud as one shared service account via
+// Application Default Credentials (the same one firebaseAdmin.ts uses for
+// Firebase Admin). The human user manually grants that service account
+// "Viewer" access to a GA4 property in Google Analytics Admin, outside this
+// app. So there is nothing secret to persist for GA4 beyond the propertyId
+// itself — no Secret Manager involvement here at all, in contrast to
+// server/hubspot and server/linkedin.
+import analyticsDataClient from './client'
+import { AppError } from '../AppError'
+import * as integrationsRepo from '../firestore/integrations.repo'
+
+const PROVIDER = 'googleAnalytics'
+
+// Runs the smallest possible GA4 report against a property to confirm our
+// shared service account can actually read it. This is the only way to
+// verify access up front: GA4 has no separate "check permissions" endpoint,
+// and a propertyId is just a number a user could mistype or that the
+// service account was never granted Viewer on.
+async function validateConnection(propertyId: string) {
+  try {
+    await analyticsDataClient.runReport({
+      property: `properties/${propertyId}`,
+      dateRanges: [{ startDate: 'yesterday', endDate: 'today' }],
+      metrics: [{ name: 'sessions' }],
+    })
+  } catch {
+    // Deliberately swallow the raw Google API error (its message can leak
+    // internal details and varies a lot: 403 permission denied, 400 invalid
+    // property, 404 unknown property, etc.) and report a single actionable
+    // 400 instead. This is a client error, not a server bug — a bad or
+    // unauthorized propertyId shouldn't surface as a 500.
+    throw new AppError(
+      400,
+      'Could not access this GA4 property. Make sure the service account has been granted Viewer access to it in Google Analytics Admin.',
+    )
+  }
+}
+
+// Note: integrations are scoped per-user, so `connect`/`disconnect` need the
+// calling uid in addition to the propertyId. One connected GA4 property per
+// login, same shape as the existing hubspot/linkedin fields on that same
+// doc.
+export async function connect(uid: string, propertyId: string) {
+  await validateConnection(propertyId)
+
+  const metadata = {
+    connected: true,
+    propertyId,
+    connectedAt: new Date().toISOString(),
+  }
+
+  return integrationsRepo.setIntegration(uid, PROVIDER, metadata)
+}
+
+export async function disconnect(uid: string) {
+  await integrationsRepo.removeIntegration(uid, PROVIDER)
+}
+
+// Bounce rate (fraction, e.g. 0.68 for 68%) at or above this line is
+// considered "worth flagging" to a human as something to fix first. This is
+// a deliberate, somewhat arbitrary product threshold — not a GA4 concept —
+// chosen so the "fix this" UI card only ever appears for pages that are
+// genuinely bad, rather than lighting up on every request just because
+// *some* page always has the numerically highest bounce rate among the top
+// 10. A 40-50% bounce rate on a normal page is unremarkable; anything at or
+// above 50% is worth a human's attention.
+const FIX_FIRST_BOUNCE_RATE_THRESHOLD = 0.5
+
+// Formats a JS Date as the ISO calendar date GA4's API also accepts
+// ('YYYY-MM-DD'), using UTC so the result doesn't drift with the server's
+// local timezone.
+function toIsoDate(date: Date): string {
+  return date.toISOString().slice(0, 10)
+}
+
+type TopPage = { pageTitle: string; views: number; activeUsers: number; events: number; bounceRate: number }
+
+// Live GA4 report data for the Executive Website Summary view — queried on
+// demand rather than cached/copied into Firestore, since GA4's Data API is
+// fast enough for request-time use and there's no need to duplicate
+// Google's own data warehouse into ours.
+export async function getWebsiteMetrics(
+  propertyId: string,
+  { startDate, endDate }: { startDate?: string; endDate?: string } = {},
+) {
+  // GA4 itself is happy to accept relative date strings ('28daysAgo',
+  // 'today') directly in the report request, but this response needs to
+  // hand the *caller* back the real ISO dates that range resolved to (a
+  // frontend "Aug 26 - Aug 23" style label can't be built from the literal
+  // string '28daysAgo'). Rather than compute the range twice, resolve real
+  // ISO dates up front and use the same values for both. Explicit
+  // caller-supplied dates are assumed to already be ISO and pass straight
+  // through.
+  const today = new Date()
+  const twentyEightDaysAgo = new Date(today)
+  twentyEightDaysAgo.setUTCDate(twentyEightDaysAgo.getUTCDate() - 28)
+
+  const resolvedStartDate = startDate || toIsoDate(twentyEightDaysAgo)
+  const resolvedEndDate = endDate || toIsoDate(today)
+  const range = { startDate: resolvedStartDate, endDate: resolvedEndDate }
+
+  const [summaryReport, pageReport] = await Promise.all([
+    // Aggregate report with NO dimensions: a single row totalling the whole
+    // date range, used for the top-level "at a glance" numbers.
+    analyticsDataClient.runReport({
+      property: `properties/${propertyId}`,
+      dateRanges: [range],
+      metrics: [
+        { name: 'activeUsers' },
+        { name: 'newUsers' },
+        { name: 'userEngagementDuration' },
+        { name: 'eventCount' },
+        { name: 'screenPageViews' },
+      ],
+    }),
+    // Per-page breakdown, sorted and capped by GA4 itself. `limit: 10` is
+    // passed to the API request rather than fetching everything and
+    // .slice(0, 10)-ing the rows client-side.
+    analyticsDataClient.runReport({
+      property: `properties/${propertyId}`,
+      dateRanges: [range],
+      dimensions: [{ name: 'pageTitle' }],
+      metrics: [
+        { name: 'screenPageViews' },
+        { name: 'activeUsers' },
+        { name: 'eventCount' },
+        { name: 'bounceRate' },
+      ],
+      orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }],
+      limit: 10,
+    }),
+  ])
+
+  // runReport() returns [response, request, rawResponse] — only the first
+  // element (the actual report) is needed here.
+  const [summaryResponse] = summaryReport
+  const [pageResponse] = pageReport
+
+  // The summary report has no dimensions, so it always comes back as either
+  // zero rows (a brand-new property with no data yet) or exactly one row
+  // totalling the date range.
+  const summaryRow = (summaryResponse.rows || [])[0]
+  const activeUsers = summaryRow ? Number(summaryRow.metricValues?.[0]?.value) : 0
+  const newUsers = summaryRow ? Number(summaryRow.metricValues?.[1]?.value) : 0
+  const userEngagementDuration = summaryRow ? Number(summaryRow.metricValues?.[2]?.value) : 0
+  const eventCount = summaryRow ? Number(summaryRow.metricValues?.[3]?.value) : 0
+
+  // GA4 has no built-in "average engagement time per active user" metric —
+  // only the raw total (userEngagementDuration, in seconds, summed across
+  // all users) and activeUsers as separate metrics — so the average has to
+  // be derived here by dividing one by the other. Guard against a
+  // zero-active-users property (e.g. an empty date range) to avoid NaN.
+  const avgEngagementSeconds = activeUsers > 0 ? Math.round(userEngagementDuration / activeUsers) : 0
+
+  const topPages: TopPage[] = (pageResponse.rows || []).map((row) => ({
+    pageTitle: String(row.dimensionValues?.[0]?.value),
+    views: Number(row.metricValues?.[0]?.value),
+    activeUsers: Number(row.metricValues?.[1]?.value),
+    events: Number(row.metricValues?.[2]?.value),
+    // Kept as the raw fraction GA4 returns (e.g. 0.37 for 37%), not
+    // multiplied by 100 — turning a fraction into a percentage for display
+    // is a frontend formatting concern, not something this service should
+    // bake in.
+    bounceRate: Number(row.metricValues?.[3]?.value),
+  }))
+
+  // A "Not Found" / 404 page title showing up in the top 10 by views is a
+  // strong signal of broken inbound links or a bad redirect, so it's
+  // surfaced as its own explicit warning rather than left for someone to
+  // notice buried in the topPages list.
+  const notFoundWarning = topPages.find((page) => /not.?found/i.test(page.pageTitle)) || null
+
+  const largestEntryPoint =
+    topPages.length > 0 ? { pageTitle: topPages[0].pageTitle, views: topPages[0].views } : null
+
+  // "Fix first" surfaces whichever top-10 page has the worst bounce rate,
+  // but only when that rate clears FIX_FIRST_BOUNCE_RATE_THRESHOLD.
+  const worstBouncePage = topPages.reduce<TopPage | null>(
+    (worst, page) => (!worst || page.bounceRate > worst.bounceRate ? page : worst),
+    null,
+  )
+  const fixFirst =
+    worstBouncePage && worstBouncePage.bounceRate >= FIX_FIRST_BOUNCE_RATE_THRESHOLD ? worstBouncePage : null
+
+  return {
+    range: { from: resolvedStartDate, to: resolvedEndDate },
+    summary: {
+      activeUsers,
+      newUsers,
+      avgEngagementSeconds,
+      eventCount,
+      topPage: largestEntryPoint,
+    },
+    topPages,
+    notFoundWarning,
+    pagesToActOn: {
+      largestEntryPoint,
+      fixFirst,
+    },
+  }
+}
+
+// "Sync" for GA4 is a freshness/health check, not a data-copy step: unlike
+// HubSpot/LinkedIn (where sync pulls campaigns/deals/ad spend into our own
+// costs/returns records), GA4 metrics are queried live on every
+// GET /metrics request via getWebsiteMetrics() above rather than cached in
+// Firestore. Re-running validateConnection() here confirms the connection
+// still works and gives GET /:provider/sync-status something meaningful to
+// report.
+export async function sync(uid: string, propertyId: string) {
+  await validateConnection(propertyId)
+  return { synced: true, checkedAt: new Date().toISOString() }
+}
