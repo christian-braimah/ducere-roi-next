@@ -2,18 +2,15 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { AppError } from '@/lib/server/AppError'
 import { getEnv } from '@/lib/server/env'
-import { putSecret } from '@/lib/server/secretManager'
+import { putSecret } from '@/lib/server/firestore/secrets.repo'
 import * as linkedinOauth from '@/lib/server/linkedin/oauth'
 import * as integrationsRepo from '@/lib/server/firestore/integrations.repo'
 
 function linkedinSecretName(uid: string): string {
-  // v1 approach: LinkedIn OAuth tokens aren't Firestore-safe (same rule as
-  // the HubSpot key), so they're stored in Secret Manager too, one secret
-  // per user. Caveat: putSecret() only adds a new *version* to an existing
-  // secret — it does not create the secret resource. The secret
-  // `linkedin-token-${uid}` is expected to already exist in Secret Manager
-  // (e.g. created by an infra bootstrap step) before a user's first
-  // LinkedIn connect.
+  // LinkedIn OAuth tokens are secret material just like the HubSpot key, so
+  // they're stored the same way: AES-256-GCM ciphertext in Firestore, one
+  // doc per user. Unlike Secret Manager, there's no "secret resource" to
+  // provision up front — putSecret() creates the doc on first write.
   return `linkedin-token-${uid}`
 }
 
@@ -37,8 +34,9 @@ export const GET = withApi(async (request: NextRequest) => {
   const tokenResponse = await linkedinOauth.exchangeCodeForToken(code)
 
   // The access/refresh tokens are secret material just like the HubSpot key
-  // — stored in Secret Manager, never in the integrations Firestore doc
-  // below (which only gets connection status/scopes).
+  // — stored encrypted in the serverSecrets collection, never in the
+  // integrations Firestore doc below (which only gets connection
+  // status/scopes in plaintext).
   await putSecret(linkedinSecretName(uid), JSON.stringify(tokenResponse))
 
   await integrationsRepo.setIntegration(uid, 'linkedin', {

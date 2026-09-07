@@ -8,8 +8,8 @@ let cached: Env | null = null
 type Env = {
   nodeEnv: string
   frontendUrl: string
-  gcpProjectId: string
   firebaseProjectId: string
+  tokenEncryptionKey: string
   hubspotSecretName: string
   linkedin: {
     clientId: string
@@ -19,11 +19,12 @@ type Env = {
   }
 }
 
-// These two are load-bearing for the whole API (GCP project ID for Secret
-// Manager calls, Firebase project ID for Admin SDK init) — fail fast with a
-// clear error the first time any server code actually needs them, rather
-// than letting a request fail confusingly deep inside a Firestore call.
-const required = ['GCP_PROJECT_ID', 'FIREBASE_PROJECT_ID'] as const
+// Load-bearing for the whole API (Firebase project ID for Admin SDK init,
+// encryption key for reading/writing anything in the serverSecrets
+// Firestore collection — see crypto.ts) — fail fast with a clear error the
+// first time any server code actually needs them, rather than letting a
+// request fail confusingly deep inside a Firestore call.
+const required = ['FIREBASE_PROJECT_ID', 'TOKEN_ENCRYPTION_KEY'] as const
 
 export function getEnv(): Env {
   if (cached) return cached
@@ -37,8 +38,8 @@ export function getEnv(): Env {
   cached = Object.freeze({
     nodeEnv: process.env.NODE_ENV || 'development',
     frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
-    gcpProjectId: process.env.GCP_PROJECT_ID as string,
     firebaseProjectId: process.env.FIREBASE_PROJECT_ID as string,
+    tokenEncryptionKey: process.env.TOKEN_ENCRYPTION_KEY as string,
     hubspotSecretName: process.env.HUBSPOT_SECRET_NAME || 'hubspot-access-token',
     linkedin: {
       clientId: process.env.LINKEDIN_CLIENT_ID || '',
