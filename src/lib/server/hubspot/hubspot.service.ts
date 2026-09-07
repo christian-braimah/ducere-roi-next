@@ -38,10 +38,9 @@ export async function connect(uid: string, apiKey: string) {
 }
 
 export async function disconnect(uid: string) {
-  // Leave the Secret Manager secret's version history in place (Secret
-  // Manager doesn't cleanly support hard-deleting a single version, and
-  // retaining old versions is harmless). Only the Firestore connection
-  // record is cleared here.
+  // Only the Firestore connection record is cleared here — the encrypted
+  // API key stored via setHubspotToken() is left in place (harmless at
+  // rest, and reconnecting overwrites it anyway).
   await integrationsRepo.removeIntegration(uid, PROVIDER)
 }
 
