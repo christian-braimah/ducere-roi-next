@@ -12,6 +12,7 @@
   "dependencies": {
     "@base-ui/react": "^1.7.0",
     "@google-analytics/data": "^7.0.0",
+    "@google-cloud/bigquery": "^9.0.3",
     "@tailwindcss/postcss": "^4.3.3",
     "axios": "^1.19.0",
     "class-variance-authority": "^0.7.1",
