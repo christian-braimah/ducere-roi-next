@@ -10,7 +10,7 @@ type Env = {
   frontendUrl: string
   firebaseProjectId: string
   tokenEncryptionKey: string
-  hubspotSecretName: string
+  hubspotServiceKey: string
   linkedin: {
     clientId: string
     clientSecret: string
@@ -40,7 +40,13 @@ export function getEnv(): Env {
     frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
     firebaseProjectId: process.env.FIREBASE_PROJECT_ID as string,
     tokenEncryptionKey: process.env.TOKEN_ENCRYPTION_KEY as string,
-    hubspotSecretName: process.env.HUBSPOT_SECRET_NAME || 'hubspot-access-token',
+    // Single account-wide HubSpot Service Key (or Private App access
+    // token) — this app only ever talks to one HubSpot account, so there's
+    // no per-user credential to collect through the UI. Not in `required`
+    // above: the rest of the app should still boot without it, and
+    // hubspot/client.ts throws a clear error the moment something actually
+    // tries to call HubSpot without it configured.
+    hubspotServiceKey: process.env.HUBSPOT_SERVICE_KEY || '',
     linkedin: {
       clientId: process.env.LINKEDIN_CLIENT_ID || '',
       clientSecret: process.env.LINKEDIN_CLIENT_SECRET || '',

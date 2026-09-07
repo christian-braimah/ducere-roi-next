@@ -1,47 +1,14 @@
-// HubSpot connect/validate, listResources, sync, and the "Social" contacts
-// feed — calls into ./client.ts.
-import axios from 'axios'
-import { AppError } from '../AppError'
-import { setHubspotToken } from '../secrets/hubspotSecret.service'
-import * as integrationsRepo from '../firestore/integrations.repo'
+// HubSpot listResources, sync, and the "Social" contacts feed — calls into
+// ./client.ts. There's no per-user connect/disconnect flow: this app talks
+// to a single HubSpot account via one account-wide Service Key
+// (HUBSPOT_SERVICE_KEY, set at deploy time), not a credential each user
+// pastes in.
 import { createHubspotClient } from './client'
 
-const PROVIDER = 'hubspot'
-
-// Validates a *candidate* API key directly (not via Secret Manager — the key
-// isn't stored yet, we're confirming it works before we persist it) with a
-// lightweight authenticated GET against HubSpot's account-info endpoint.
-async function validateConnection(apiKey: string) {
-  try {
-    const res = await axios.get('https://api.hubapi.com/account-info/v3/details', {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    })
-    return res.data
-  } catch {
-    throw new AppError(400, 'Invalid HubSpot API key')
-  }
-}
-
-// Note: integrations are scoped per-user, so `connect`/`disconnect` need the
-// calling uid in addition to the key.
-export async function connect(uid: string, apiKey: string) {
-  const accountInfo = await validateConnection(apiKey)
-  await setHubspotToken(apiKey)
-
-  const metadata = {
-    connected: true,
-    connectedAt: new Date().toISOString(),
-    scopes: accountInfo.scopes || accountInfo.scopeToScopeGroup || null,
-  }
-
-  return integrationsRepo.setIntegration(uid, PROVIDER, metadata)
-}
-
-export async function disconnect(uid: string) {
-  // Only the Firestore connection record is cleared here — the encrypted
-  // API key stored via setHubspotToken() is left in place (harmless at
-  // rest, and reconnecting overwrites it anyway).
-  await integrationsRepo.removeIntegration(uid, PROVIDER)
+// Whether the account-wide HubSpot connection is usable — checked by the
+// metrics route in place of the old per-user Firestore `connected` flag.
+export function isConfigured(): boolean {
+  return Boolean(process.env.HUBSPOT_SERVICE_KEY)
 }
 
 // STUB: real HubSpot resource listing (campaigns/deals) is a further task.
@@ -123,7 +90,7 @@ export async function getSocialContacts({ from, to }: { from?: string; to?: stri
   const fromMs = String(Date.parse(`${resolvedFrom}T00:00:00.000Z`))
   const toMs = String(Date.parse(`${resolvedTo}T23:59:59.999Z`))
 
-  const client = await createHubspotClient()
+  const client = createHubspotClient()
   const response = await client.post('/crm/v3/objects/contacts/search', {
     filterGroups: [
       {
