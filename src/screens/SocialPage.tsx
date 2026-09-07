@@ -6,12 +6,7 @@ import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
-import {
-  connectHubspot,
-  getSocialMetrics,
-  type DateRange,
-  type SocialMetrics,
-} from '../services/metricsService'
+import { getSocialMetrics, type DateRange, type SocialMetrics } from '../services/metricsService'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -133,10 +128,6 @@ export default function SocialPage() {
   // sync with the resolved `range` the backend actually used.
   const [dateRange, setDateRange] = useState<DateRange>(() => defaultDateRange())
 
-  const [apiKey, setApiKey] = useState('')
-  const [connecting, setConnecting] = useState(false)
-  const [connectError, setConnectError] = useState<string | null>(null)
-
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
 
@@ -186,22 +177,6 @@ export default function SocialPage() {
 
   function handleRangeChange(next: DateRangeValue) {
     setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
-  }
-
-  // Connect HubSpot
-  async function handleConnect(event: FormEvent) {
-    event.preventDefault()
-    if (!idToken || !apiKey.trim()) return
-    setConnecting(true)
-    setConnectError(null)
-    try {
-      await connectHubspot(idToken, apiKey.trim())
-      await fetchMetrics(dateRange)
-    } catch (err) {
-      setConnectError(err instanceof Error ? err.message : 'Unable to connect HubSpot')
-    } finally {
-      setConnecting(false)
-    }
   }
 
   // Create a project in the database
@@ -312,38 +287,13 @@ export default function SocialPage() {
       ) : null}
 
       {status === 'not-connected' ? (
-        <Card className="gap-4 rounded-[3px] px-5 py-4 shadow-none ring-0">
-          <div>
-            <h2 className="text-[17px] font-semibold text-foreground">Connect HubSpot</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Enter your HubSpot private app access token to start pulling social contact
-              metrics.
-            </p>
-          </div>
-          <form className="flex flex-wrap items-end gap-3" onSubmit={handleConnect}>
-            <div className="flex min-w-55 flex-1 flex-col gap-1.5">
-              <Label htmlFor="api-key" className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                HubSpot API key
-              </Label>
-              <Input
-                id="api-key"
-                type="text"
-                placeholder="e.g. pat-na1-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                required
-                value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
-                className="h-9.5 rounded-[3px]"
-              />
-            </div>
-            <Button
-              type="submit"
-              disabled={connecting}
-              className="h-9.5 rounded-[3px] bg-primary text-primary-foreground hover:bg-primary/90"
-            >
-              {connecting ? 'Connecting...' : 'Connect'}
-            </Button>
-          </form>
-          {connectError ? <p className="text-xs text-destructive">{connectError}</p> : null}
+        <Card className="gap-2 rounded-[3px] px-5 py-4 shadow-none ring-0">
+          <h2 className="text-[17px] font-semibold text-foreground">HubSpot isn&apos;t connected</h2>
+          <p className="text-xs text-muted-foreground">
+            This app connects to HubSpot with one account-wide Service Key set at deploy time,
+            not a key entered here. Set the <code>HUBSPOT_SERVICE_KEY</code> environment variable
+            and redeploy to start pulling social contact metrics.
+          </p>
         </Card>
       ) : null}
 

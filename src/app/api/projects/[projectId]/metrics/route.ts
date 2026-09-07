@@ -49,14 +49,11 @@ export const GET = withApi<Context>(async (request, { params }) => {
   }
 
   if (provider === 'hubspot') {
-    // Note: HubSpot connection info is stored per-user
-    // (integrations/{uid}.hubspot), same as googleAnalytics above.
-    const integration = await integrationsRepo.getIntegration(uid, 'hubspot')
-    if (!integration || !integration.connected) {
-      throw new AppError(
-        400,
-        'HubSpot is not connected yet. Connect it via POST /api/integrations/hubspot/connect first.',
-      )
+    // Unlike googleAnalytics above, HubSpot isn't a per-user connection —
+    // it's one account-wide Service Key set via HUBSPOT_SERVICE_KEY (see
+    // hubspot/client.ts), so there's no per-user Firestore flag to check.
+    if (!hubspotService.isConfigured()) {
+      throw new AppError(400, 'HubSpot is not connected yet. Set HUBSPOT_SERVICE_KEY and redeploy.')
     }
 
     const metrics = await hubspotService.getSocialContacts({

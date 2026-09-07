@@ -142,18 +142,6 @@ export async function getSocialMetrics(
   )
 }
 
-// Connect HubSpot to the project
-export async function connectHubspot(idToken: string, apiKey: string) {
-  return apiFetch<{ integration: unknown }>(
-    '/api/integrations/hubspot/connect',
-    idToken,
-    {
-      method: 'POST',
-      body: JSON.stringify({ apiKey }),
-    },
-  )
-}
-
 export type SyncStatus = {
   provider: string
   connected: boolean
