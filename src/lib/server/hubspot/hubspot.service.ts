@@ -4,6 +4,7 @@
 // (HUBSPOT_SERVICE_KEY, set at deploy time), not a credential each user
 // pastes in.
 import { createHubspotClient } from './client'
+import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
 
 // Whether the account-wide HubSpot connection is usable — checked by the
 // metrics route in place of the old per-user Firestore `connected` flag.
@@ -152,5 +153,116 @@ export async function getSocialContacts({ from, to }: { from?: string; to?: stri
     },
     contacts,
     truncated,
+  }
+}
+
+// Placeholder qualified-lead geography bar — per HANDOFF.md, this is
+// explicitly provisional ("the criteria above are placeholders... Rick sets
+// the asset minimum and the geography, in writing"). Matched by city name
+// (case-insensitive) since HubSpot has no "county" property. Replace with
+// Rick's real definition once agreed.
+const ORANGE_COUNTY_CITIES = new Set([
+  'newport beach', 'irvine', 'costa mesa', 'corona del mar', 'laguna beach',
+  'laguna niguel', 'huntington beach', 'anaheim', 'santa ana', 'tustin',
+  'newport coast', 'orange', 'fullerton', 'mission viejo', 'lake forest',
+])
+const CLARK_COUNTY_CITIES = new Set(['las vegas', 'henderson', 'north las vegas', 'boulder city', 'summerlin'])
+
+function isInQualifyingGeography(city: string | null | undefined): boolean {
+  if (!city) return false
+  const normalized = city.trim().toLowerCase()
+  return ORANGE_COUNTY_CITIES.has(normalized) || CLARK_COUNTY_CITIES.has(normalized)
+}
+
+export type QualifiedLead = {
+  id: string
+  name: string
+  email: string | null
+  phone: string | null
+  city: string | null
+  createdAt: string | null
+  source: string | null
+  outcome: string
+  outcomeUpdatedBy: string | null
+  outcomeUpdatedAt: string | null
+}
+
+// Qualified-lead query for the Overview page: contacts created in the
+// range, filtered to the (placeholder) geography bar plus complete
+// phone/email — deliberately NOT filtered on asset band, since no HubSpot
+// property captures "self-reported investable assets" yet (verified
+// against this portal's live HubSpot data; see HANDOFF.md's own note that
+// this bar is Rick's to set). Outcome is merged in from leadOutcomes.repo.ts
+// (portal-owned, never written back to HubSpot).
+export async function getQualifiedLeads({ from, to }: { from?: string; to?: string } = {}) {
+  const today = new Date()
+  const twentyEightDaysAgo = new Date(today)
+  twentyEightDaysAgo.setUTCDate(twentyEightDaysAgo.getUTCDate() - 28)
+
+  const resolvedFrom = from || toIsoDate(twentyEightDaysAgo)
+  const resolvedTo = to || toIsoDate(today)
+
+  const fromMs = String(Date.parse(`${resolvedFrom}T00:00:00.000Z`))
+  const toMs = String(Date.parse(`${resolvedTo}T23:59:59.999Z`))
+
+  const client = createHubspotClient()
+  const response = await client.post('/crm/v3/objects/contacts/search', {
+    filterGroups: [
+      {
+        filters: [{ propertyName: 'createdate', operator: 'BETWEEN', value: fromMs, highValue: toMs }],
+      },
+    ],
+    properties: [
+      'email',
+      'firstname',
+      'lastname',
+      'phone',
+      'mobilephone',
+      'city',
+      'createdate',
+      'hs_analytics_source_data_1',
+      'hs_analytics_source_data_2',
+    ],
+    sorts: [{ propertyName: 'createdate', direction: 'DESCENDING' }],
+    limit: SEARCH_PAGE_LIMIT,
+  })
+
+  const total = response.data.total || 0
+  const results = response.data.results || []
+  const outcomes = await leadOutcomesRepo.getAll()
+
+  const allContacts = (
+    results as Array<{ id: string; properties?: Record<string, string | null> }>
+  ).map((result) => {
+    const p = result.properties || {}
+    const fullName = [p.firstname, p.lastname].filter(Boolean).join(' ').trim()
+    const outcome = outcomes[result.id]
+    return {
+      id: result.id,
+      name: fullName || p.email || 'Unknown',
+      email: p.email || null,
+      phone: p.phone || p.mobilephone || null,
+      city: p.city || null,
+      createdAt: p.createdate || null,
+      source: p.hs_analytics_source_data_2 || p.hs_analytics_source_data_1 || null,
+      outcome: outcome?.outcome || leadOutcomesRepo.DEFAULT_OUTCOME,
+      outcomeUpdatedBy: outcome?.outcomeUpdatedBy || null,
+      outcomeUpdatedAt: outcome?.outcomeUpdatedAt || null,
+    }
+  })
+
+  const qualified: QualifiedLead[] = allContacts.filter(
+    (c) => isInQualifyingGeography(c.city) && Boolean(c.phone) && Boolean(c.email),
+  )
+
+  return {
+    range: { from: resolvedFrom, to: resolvedTo },
+    qualified,
+    // Contacts fetched but below the bar — a count only, per HANDOFF.md
+    // ("rejected inquiry... shown as a count only").
+    rejectedCount: allContacts.length - qualified.length,
+    // Same truncation caveat as getSocialContacts: only the first
+    // SEARCH_PAGE_LIMIT contacts are fetched.
+    truncated: total > results.length,
   }
 }

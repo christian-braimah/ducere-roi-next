@@ -9,22 +9,15 @@ type Env = {
   nodeEnv: string
   frontendUrl: string
   firebaseProjectId: string
-  tokenEncryptionKey: string
   hubspotServiceKey: string
-  linkedin: {
-    clientId: string
-    clientSecret: string
-    redirectUri: string
-    oauthStateSecret: string
-  }
+  ceoEmails: string[]
 }
 
-// Load-bearing for the whole API (Firebase project ID for Admin SDK init,
-// encryption key for reading/writing anything in the serverSecrets
-// Firestore collection — see crypto.ts) — fail fast with a clear error the
-// first time any server code actually needs them, rather than letting a
-// request fail confusingly deep inside a Firestore call.
-const required = ['FIREBASE_PROJECT_ID', 'TOKEN_ENCRYPTION_KEY'] as const
+// Load-bearing for the whole API (Firebase project ID for Admin SDK init) —
+// fail fast with a clear error the first time any server code actually
+// needs it, rather than letting a request fail confusingly deep inside a
+// Firestore call.
+const required = ['FIREBASE_PROJECT_ID'] as const
 
 export function getEnv(): Env {
   if (cached) return cached
@@ -39,7 +32,6 @@ export function getEnv(): Env {
     nodeEnv: process.env.NODE_ENV || 'development',
     frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
     firebaseProjectId: process.env.FIREBASE_PROJECT_ID as string,
-    tokenEncryptionKey: process.env.TOKEN_ENCRYPTION_KEY as string,
     // Single account-wide HubSpot Service Key (or Private App access
     // token) — this app only ever talks to one HubSpot account, so there's
     // no per-user credential to collect through the UI. Not in `required`
@@ -47,12 +39,13 @@ export function getEnv(): Env {
     // hubspot/client.ts throws a clear error the moment something actually
     // tries to call HubSpot without it configured.
     hubspotServiceKey: process.env.HUBSPOT_SERVICE_KEY || '',
-    linkedin: {
-      clientId: process.env.LINKEDIN_CLIENT_ID || '',
-      clientSecret: process.env.LINKEDIN_CLIENT_SECRET || '',
-      redirectUri: process.env.LINKEDIN_REDIRECT_URI || '',
-      oauthStateSecret: process.env.LINKEDIN_OAUTH_STATE_SECRET || '',
-    },
+    // Fixed CEO-role allowlist (comma-separated emails, case-insensitive) —
+    // see roles.ts. No admin UI; anyone else who successfully logs in is
+    // 'staff'.
+    ceoEmails: (process.env.CEO_EMAILS || '')
+      .split(',')
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean),
   })
 
   return cached

@@ -9,13 +9,12 @@ import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
 
 type Context = { params: Promise<{ projectId: string }> }
 
-const ALLOWED_PROVIDERS = ['hubspot', 'linkedin', 'google-analytics']
+const ALLOWED_PROVIDERS = ['hubspot', 'google-analytics']
 
-// GET /api/projects/:projectId/metrics?provider=. Google Analytics and
-// HubSpot are NOT stubs: GA4 metrics are queried live from the real Data
-// API, and HubSpot's "Social" contacts are queried live via the CRM Search
-// API, both on every request rather than synced/cached. LinkedIn metrics
-// depend on synced data that doesn't exist yet — that branch is a stub.
+// GET /api/projects/:projectId/metrics?provider=. GA4 metrics are queried
+// live from the real Data API, and HubSpot's "Social" contacts are queried
+// live via the CRM Search API, both on every request rather than
+// synced/cached.
 export const GET = withApi<Context>(async (request, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
@@ -63,7 +62,5 @@ export const GET = withApi<Context>(async (request, { params }) => {
     return NextResponse.json({ provider, metrics })
   }
 
-  // STUB: real LinkedIn metrics (impressions, clicks, spend, attributed
-  // revenue) depend on synced data that doesn't exist yet.
-  return NextResponse.json({ provider, metrics: [] })
+  throw new AppError(400, `Unhandled provider: ${provider}`)
 })

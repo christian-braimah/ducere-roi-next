@@ -4,8 +4,8 @@ import { Providers } from './providers'
 import '@/styles.css'
 
 export const metadata: Metadata = {
-  title: 'Ducere ROI',
-  description: 'Marketing ROI dashboard for Ducere.',
+  title: 'Ducere · Marketing Performance',
+  description: 'Monthly marketing performance reporting for Ducere.',
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
