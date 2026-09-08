@@ -1,16 +1,28 @@
 'use client'
 
-import { useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useMemo } from 'react'
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  XAxis,
+  YAxis,
+} from 'recharts'
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from '@/components/ui/chart'
 
 export type TrendSeries = { key: string; label: string; color: string }
 export type TrendPoint = { month: string } & Record<string, number | string>
-
-const WIDTH = 640
-const HEIGHT = 220
-const PAD_LEFT = 44
-const PAD_RIGHT = 56
-const PAD_TOP = 16
-const PAD_BOTTOM = 28
+export type TrendChartType = 'line' | 'area' | 'bar'
 
 function monthLabel(month: string): string {
   const [year, m] = month.split('-').map(Number)
@@ -44,156 +56,122 @@ export default function GrowthChart({
   data,
   series,
   ariaLabel,
+  type = 'line',
 }: {
   data: TrendPoint[]
   series: TrendSeries[]
   ariaLabel: string
+  type?: TrendChartType
 }) {
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null)
-
   const maxValue = useMemo(
     () => niceMax(Math.max(1, ...data.flatMap((d) => series.map((s) => numberAt(d, s.key))))),
     [data, series],
   )
-
-  const plotWidth = WIDTH - PAD_LEFT - PAD_RIGHT
-  const plotHeight = HEIGHT - PAD_TOP - PAD_BOTTOM
-
-  function x(index: number): number {
-    return data.length <= 1 ? PAD_LEFT : PAD_LEFT + (plotWidth * index) / (data.length - 1)
-  }
-  function y(value: number): number {
-    return PAD_TOP + plotHeight - (plotHeight * value) / maxValue
-  }
-  function linePath(key: string): string {
-    return data.map((d, i) => `${i === 0 ? 'M' : 'L'} ${x(i)} ${y(numberAt(d, key))}`).join(' ')
-  }
-
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => Math.round(maxValue * fraction))
-
-  function handlePointerMove(event: ReactPointerEvent<SVGRectElement>) {
-    const rect = event.currentTarget.getBoundingClientRect()
-    const scale = WIDTH / rect.width
-    const relativeX = (event.clientX - rect.left) * scale
-    const ratio = data.length <= 1 ? 0 : Math.min(1, Math.max(0, (relativeX - PAD_LEFT) / plotWidth))
-    const index = Math.round(ratio * (data.length - 1))
-    setHoverIndex(Math.min(data.length - 1, Math.max(0, index)))
-  }
-
-  const hovered = hoverIndex !== null ? data[hoverIndex] : null
-  const last = data[data.length - 1]
+  const chartConfig = useMemo(
+    () =>
+      series.reduce<ChartConfig>((config, item) => {
+        config[item.key] = { label: item.label, color: item.color }
+        return config
+      }, {}),
+    [series],
+  )
 
   if (data.length === 0) {
     return <p className="text-xs text-muted-foreground">No data for this range yet.</p>
   }
 
-  return (
-    <div className="relative">
-      <div className="mb-2 flex flex-wrap items-center gap-4" aria-hidden="true">
-        {series.map((s) => (
-          <div key={s.key} className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="inline-block h-0.5 w-4 rounded-full" style={{ backgroundColor: s.color }} />
-            {s.label}
-          </div>
-        ))}
-      </div>
+  const commonAxes = (
+    <>
+      <CartesianGrid vertical={false} />
+      <XAxis
+        dataKey="month"
+        tickLine={false}
+        axisLine={false}
+        tickMargin={8}
+        tickFormatter={monthLabel}
+      />
+      <YAxis
+        tickLine={false}
+        axisLine={false}
+        tickMargin={8}
+        width={58}
+        domain={[0, maxValue]}
+        tickFormatter={(value) => Number(value).toLocaleString('en-US')}
+      />
+      <ChartTooltip
+        cursor={false}
+        content={
+          <ChartTooltipContent
+            labelFormatter={(label) => {
+              const month = String(label)
+              return `${monthLabel(month)} ${month.split('-')[0]}`
+            }}
+            valueFormatter={(value) => Number(value || 0).toLocaleString('en-US')}
+          />
+        }
+      />
+      <Legend />
+    </>
+  )
 
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width="100%" role="img" aria-label={ariaLabel}>
-        {yTicks.map((tick) => (
-          <g key={tick}>
-            <line
-              x1={PAD_LEFT}
-              x2={WIDTH - PAD_RIGHT}
-              y1={y(tick)}
-              y2={y(tick)}
-              stroke="var(--border)"
-              strokeWidth={1}
+  if (type === 'area') {
+    return (
+      <ChartContainer config={chartConfig} aria-label={ariaLabel}>
+        <AreaChart data={data} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
+          {commonAxes}
+          {series.map((item) => (
+            <Area
+              key={item.key}
+              dataKey={item.key}
+              name={item.label}
+              type="monotone"
+              stackId="traffic"
+              stroke={item.color}
+              fill={item.color}
+              fillOpacity={0.22}
             />
-            <text x={PAD_LEFT - 8} y={y(tick)} textAnchor="end" dominantBaseline="middle" fontSize={10} fill="var(--muted-foreground)">
-              {tick.toLocaleString('en-US')}
-            </text>
-          </g>
-        ))}
-
-        {data.map((d, i) => (
-          <text key={d.month} x={x(i)} y={HEIGHT - 8} textAnchor="middle" fontSize={10} fill="var(--muted-foreground)">
-            {monthLabel(d.month)}
-          </text>
-        ))}
-
-        {series.map((s) => (
-          <path
-            key={s.key}
-            d={linePath(s.key)}
-            fill="none"
-            stroke={s.color}
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ))}
-
-        {last
-          ? series.map((s) => (
-              <g key={`${s.key}-end`}>
-                <circle cx={x(data.length - 1)} cy={y(numberAt(last, s.key))} r={4} fill={s.color} stroke="var(--card)" strokeWidth={2} />
-                <text
-                  x={x(data.length - 1) + 8}
-                  y={y(numberAt(last, s.key))}
-                  dominantBaseline="middle"
-                  fontSize={11}
-                  fontWeight={600}
-                  fill="var(--foreground)"
-                >
-                  {numberAt(last, s.key).toLocaleString('en-US')}
-                </text>
-              </g>
-            ))
-          : null}
-
-        {hoverIndex !== null ? (
-          <line
-            x1={x(hoverIndex)}
-            x2={x(hoverIndex)}
-            y1={PAD_TOP}
-            y2={PAD_TOP + plotHeight}
-            stroke="var(--muted-foreground)"
-            strokeWidth={1}
-            strokeDasharray="2 2"
-          />
-        ) : null}
-
-        {/* Transparent hit layer spanning the plot area — the crosshair
-            tracks the pointer and snaps to the nearest month (see
-            dataviz skill: "the crosshair finds the X"). */}
-        <rect
-          x={PAD_LEFT}
-          y={PAD_TOP}
-          width={plotWidth}
-          height={plotHeight}
-          fill="transparent"
-          onPointerMove={handlePointerMove}
-          onPointerLeave={() => setHoverIndex(null)}
-        />
-      </svg>
-
-      {hovered ? (
-        <div
-          className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-[3px] border border-border bg-popover px-2.5 py-2 text-xs whitespace-nowrap text-popover-foreground shadow-sm"
-          style={{ left: `${(x(hoverIndex as number) / WIDTH) * 100}%`, top: 8 }}
-        >
-          <p className="mb-1 font-medium text-foreground">
-            {monthLabel(hovered.month)} {hovered.month.split('-')[0]}
-          </p>
-          {series.map((s) => (
-            <div key={s.key} className="flex items-center gap-1.5">
-              <span className="inline-block h-0.5 w-3 rounded-full" style={{ backgroundColor: s.color }} />
-              <span className="font-semibold text-foreground">{numberAt(hovered, s.key).toLocaleString('en-US')}</span>
-              <span className="text-muted-foreground">{s.label}</span>
-            </div>
           ))}
-        </div>
-      ) : null}
-    </div>
+        </AreaChart>
+      </ChartContainer>
+    )
+  }
+
+  if (type === 'bar') {
+    return (
+      <ChartContainer config={chartConfig} aria-label={ariaLabel}>
+        <BarChart data={data} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
+          {commonAxes}
+          {series.map((item) => (
+            <Bar
+              key={item.key}
+              dataKey={item.key}
+              name={item.label}
+              fill={item.color}
+              radius={[3, 3, 0, 0]}
+            />
+          ))}
+        </BarChart>
+      </ChartContainer>
+    )
+  }
+
+  return (
+    <ChartContainer config={chartConfig} aria-label={ariaLabel}>
+      <LineChart data={data} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
+        {commonAxes}
+        {series.map((item) => (
+          <Line
+            key={item.key}
+            dataKey={item.key}
+            name={item.label}
+            type="monotone"
+            stroke={item.color}
+            strokeWidth={2}
+            dot={data.length === 1}
+            activeDot={{ r: 4 }}
+          />
+        ))}
+      </LineChart>
+    </ChartContainer>
   )
 }

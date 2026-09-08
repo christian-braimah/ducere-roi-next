@@ -69,6 +69,7 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
     return NextResponse.json({
       ...base,
       investment,
+      agreedFee: Number(period.agreedFee) || 0,
       costPerLead: qualifiedCount > 0 ? investment / qualifiedCount : null,
       assumptions: period.assumptions,
       return: returnResult,

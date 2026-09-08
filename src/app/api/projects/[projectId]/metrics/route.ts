@@ -40,10 +40,43 @@ export const GET = withApi<Context>(async (request, { params }) => {
       )
     }
 
-    const [metrics, growth, channelGrowth] = await Promise.all([
+    const requestedRange = {
+      from: searchParams.get('from') ?? undefined,
+      to: searchParams.get('to') ?? undefined,
+    }
+
+    const contactFormPromise = hubspotService.isConfigured()
+      ? hubspotService
+          .getContactFormSubmissions(requestedRange)
+          .catch((error: unknown) => ({
+            range: {
+              from: requestedRange.from ?? '',
+              to: requestedRange.to ?? '',
+            },
+            form: null,
+            totalSubmissions: 0,
+            uniqueContacts: 0,
+            byMonth: [],
+            recentSubmissions: [],
+            unavailableReason: error instanceof Error ? error.message : 'HubSpot form submissions unavailable.',
+          }))
+      : Promise.resolve({
+          range: {
+            from: requestedRange.from ?? '',
+            to: requestedRange.to ?? '',
+          },
+          form: null,
+          totalSubmissions: 0,
+          uniqueContacts: 0,
+          byMonth: [],
+          recentSubmissions: [],
+          unavailableReason: 'HubSpot is not connected yet. Set HUBSPOT_SERVICE_KEY and redeploy.',
+        })
+
+    const [metrics, growth, channelGrowth, contactFormResult] = await Promise.all([
       googleAnalyticsService.getWebsiteMetrics(integration.propertyId as string, {
-        startDate: searchParams.get('from') ?? undefined,
-        endDate: searchParams.get('to') ?? undefined,
+        startDate: requestedRange.from,
+        endDate: requestedRange.to,
       }),
       // Month-over-month growth trend for the chart — independent of the
       // from/to range above (always a fixed trailing window), same
@@ -51,8 +84,9 @@ export const GET = withApi<Context>(async (request, { params }) => {
       // sections.
       googleAnalyticsService.getWebsiteGrowth(integration.propertyId as string),
       googleAnalyticsService.getTrafficByChannel(integration.propertyId as string),
+      contactFormPromise,
     ])
-    return NextResponse.json({ provider, metrics: { ...metrics, growth, channelGrowth } })
+    return NextResponse.json({ provider, metrics: { ...metrics, growth, channelGrowth, contactForm: contactFormResult } })
   }
 
   if (provider === 'hubspot') {

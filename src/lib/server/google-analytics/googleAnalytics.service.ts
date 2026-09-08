@@ -77,7 +77,22 @@ function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
-type TopPage = { pageTitle: string; views: number; activeUsers: number; events: number; bounceRate: number }
+type TopPage = {
+  pageTitle: string
+  url: string | null
+  views: number
+  activeUsers: number
+  events: number
+  bounceRate: number
+}
+
+function pageUrl(hostName: string, path: string): string | null {
+  if (!path || path === '(not set)') return null
+  if (/^https?:\/\//i.test(path)) return path
+  if (!hostName || hostName === '(not set)') return path.startsWith('/') ? path : `/${path}`
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`
+  return `https://${hostName}${normalizedPath}`
+}
 
 // Live GA4 report data for the Executive Website Summary view — queried on
 // demand rather than cached/copied into Firestore, since GA4's Data API is
@@ -123,7 +138,7 @@ export async function getWebsiteMetrics(
     analyticsDataClient.runReport({
       property: `properties/${propertyId}`,
       dateRanges: [range],
-      dimensions: [{ name: 'pageTitle' }],
+      dimensions: [{ name: 'pageTitle' }, { name: 'hostName' }, { name: 'pagePathPlusQueryString' }],
       metrics: [
         { name: 'screenPageViews' },
         { name: 'activeUsers' },
@@ -158,6 +173,7 @@ export async function getWebsiteMetrics(
 
   const topPages: TopPage[] = (pageResponse.rows || []).map((row) => ({
     pageTitle: String(row.dimensionValues?.[0]?.value),
+    url: pageUrl(String(row.dimensionValues?.[1]?.value || ''), String(row.dimensionValues?.[2]?.value || '')),
     views: Number(row.metricValues?.[0]?.value),
     activeUsers: Number(row.metricValues?.[1]?.value),
     events: Number(row.metricValues?.[2]?.value),
@@ -175,7 +191,7 @@ export async function getWebsiteMetrics(
   const notFoundWarning = topPages.find((page) => /not.?found/i.test(page.pageTitle)) || null
 
   const largestEntryPoint =
-    topPages.length > 0 ? { pageTitle: topPages[0].pageTitle, views: topPages[0].views } : null
+    topPages.length > 0 ? { pageTitle: topPages[0].pageTitle, url: topPages[0].url, views: topPages[0].views } : null
 
   // "Fix first" surfaces whichever top-10 page has the worst bounce rate,
   // but only when that rate clears FIX_FIRST_BOUNCE_RATE_THRESHOLD.

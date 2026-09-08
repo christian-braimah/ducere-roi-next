@@ -60,6 +60,7 @@ export type CeoOverview = OverviewBase & {
   role: 'ceo'
   trend: PeriodTrendPoint[]
   investment: number
+  agreedFee: number
   costPerLead: number | null
   assumptions: Assumptions
   return: ReturnResult

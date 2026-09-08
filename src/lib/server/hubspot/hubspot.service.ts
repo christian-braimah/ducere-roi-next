@@ -38,6 +38,8 @@ const SEARCH_PAGE_LIMIT = 100
 // when hs_analytics_source is SOCIAL_MEDIA).
 const UNKNOWN_NETWORK_LABEL = 'Unknown'
 const UNKNOWN_LIFECYCLE_LABEL = 'Unknown'
+const FORM_PAGE_LIMIT = 50
+const DEFAULT_CONTACT_FORM_NAME = 'Website Contact Us Form'
 
 type SocialContact = {
   id: string
@@ -63,6 +65,154 @@ function countBy<T>(items: T[], keyFn: (item: T) => string, labelKey: string) {
     .sort((a, b) => b.count - a.count)
 }
 
+function resolveRange({ from, to }: { from?: string; to?: string } = {}) {
+  const today = new Date()
+  const twentyEightDaysAgo = new Date(today)
+  twentyEightDaysAgo.setUTCDate(twentyEightDaysAgo.getUTCDate() - 28)
+
+  return {
+    from: from || toIsoDate(twentyEightDaysAgo),
+    to: to || toIsoDate(today),
+  }
+}
+
+function monthIdFromMs(ms: number): string {
+  const date = new Date(ms)
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`
+}
+
+function monthIdsBetween(from: string, to: string) {
+  const [fromYear, fromMonth] = from.split('-').map(Number)
+  const [toYear, toMonth] = to.split('-').map(Number)
+  const result: string[] = []
+  const cursor = new Date(Date.UTC(fromYear, fromMonth - 1, 1))
+  const end = new Date(Date.UTC(toYear, toMonth - 1, 1))
+
+  while (cursor <= end) {
+    result.push(`${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, '0')}`)
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1)
+  }
+
+  return result
+}
+
+type HubSpotForm = {
+  id?: string
+  guid?: string
+  name?: string
+}
+
+async function findContactFormGuid() {
+  if (process.env.HUBSPOT_CONTACT_FORM_GUID) {
+    return {
+      id: process.env.HUBSPOT_CONTACT_FORM_GUID,
+      name: process.env.HUBSPOT_CONTACT_FORM_NAME || DEFAULT_CONTACT_FORM_NAME,
+    }
+  }
+
+  const targetName = (process.env.HUBSPOT_CONTACT_FORM_NAME || DEFAULT_CONTACT_FORM_NAME).trim().toLowerCase()
+  const client = createHubspotClient()
+  let after: string | undefined
+  const forms: HubSpotForm[] = []
+
+  do {
+    const response = await client.get('/marketing/forms/2026-09-beta', {
+      params: { limit: 100, archived: false, formTypes: 'all', after },
+    })
+    forms.push(...((response.data.results || []) as HubSpotForm[]))
+    after = response.data.paging?.next?.after
+  } while (after)
+
+  const exact = forms.find((form) => form.name?.trim().toLowerCase() === targetName)
+  const fuzzy = forms.find((form) => form.name?.toLowerCase().includes(targetName))
+  const form = exact || fuzzy
+  const id = form?.id || form?.guid
+
+  return id ? { id, name: form?.name || targetName } : null
+}
+
+type FormSubmission = {
+  conversionId?: string
+  submittedAt?: number
+  pageUrl?: string
+  values?: Array<{ name?: string; value?: string }>
+}
+
+function emailFromSubmission(submission: FormSubmission) {
+  return submission.values?.find((value) => value.name?.toLowerCase() === 'email')?.value?.trim().toLowerCase() || null
+}
+
+export async function getContactFormSubmissions({ from, to }: { from?: string; to?: string } = {}) {
+  const range = resolveRange({ from, to })
+  const fromMs = Date.parse(`${range.from}T00:00:00.000Z`)
+  const toMs = Date.parse(`${range.to}T23:59:59.999Z`)
+  const form = await findContactFormGuid()
+
+  if (!form) {
+    return {
+      range,
+      form: null,
+      totalSubmissions: 0,
+      uniqueContacts: 0,
+      byMonth: monthIdsBetween(range.from, range.to).map((month) => ({ month, submissions: 0 })),
+      recentSubmissions: [],
+      unavailableReason: `No HubSpot form found named "${process.env.HUBSPOT_CONTACT_FORM_NAME || DEFAULT_CONTACT_FORM_NAME}".`,
+    }
+  }
+
+  const client = createHubspotClient()
+  const byMonth = new Map(monthIdsBetween(range.from, range.to).map((month) => [month, 0]))
+  const uniqueEmails = new Set<string>()
+  const recentSubmissions: Array<{ id: string; submittedAt: string; pageUrl: string | null; email: string | null }> = []
+  let totalSubmissions = 0
+  let after: string | undefined
+  let reachedOlderSubmission = false
+
+  do {
+    const response = await client.get(`/form-integrations/v1/submissions/forms/${form.id}`, {
+      params: { limit: FORM_PAGE_LIMIT, after },
+    })
+    const submissions = (response.data.results || []) as FormSubmission[]
+
+    for (const submission of submissions) {
+      const submittedAt = Number(submission.submittedAt)
+      if (!Number.isFinite(submittedAt)) continue
+      if (submittedAt < fromMs) {
+        reachedOlderSubmission = true
+        continue
+      }
+      if (submittedAt > toMs) continue
+
+      totalSubmissions += 1
+      const month = monthIdFromMs(submittedAt)
+      byMonth.set(month, (byMonth.get(month) || 0) + 1)
+
+      const email = emailFromSubmission(submission)
+      if (email) uniqueEmails.add(email)
+      if (recentSubmissions.length < 5) {
+        recentSubmissions.push({
+          id: submission.conversionId || `${submittedAt}-${recentSubmissions.length}`,
+          submittedAt: new Date(submittedAt).toISOString(),
+          pageUrl: submission.pageUrl || null,
+          email,
+        })
+      }
+    }
+
+    after = response.data.paging?.next?.after
+  } while (after && !reachedOlderSubmission)
+
+  return {
+    range,
+    form: { id: form.id, name: form.name },
+    totalSubmissions,
+    uniqueContacts: uniqueEmails.size,
+    byMonth: Array.from(byMonth.entries()).map(([month, submissions]) => ({ month, submissions })),
+    recentSubmissions,
+    unavailableReason: null,
+  }
+}
+
 // Live "Social" page data: contacts whose original traffic source
 // (hs_analytics_source) was SOCIAL_MEDIA, queried on demand via HubSpot's
 // standard CRM Contacts Search API — NOT the deprecated Social Media API
@@ -75,12 +225,7 @@ export async function getSocialContacts({ from, to }: { from?: string; to?: stri
   // googleAnalytics.service.ts: default to a trailing 28-day window computed
   // as real ISO dates up front (UTC), so the response always hands back
   // actual dates rather than a relative shorthand like GA4's '28daysAgo'.
-  const today = new Date()
-  const twentyEightDaysAgo = new Date(today)
-  twentyEightDaysAgo.setUTCDate(twentyEightDaysAgo.getUTCDate() - 28)
-
-  const resolvedFrom = from || toIsoDate(twentyEightDaysAgo)
-  const resolvedTo = to || toIsoDate(today)
+  const { from: resolvedFrom, to: resolvedTo } = resolveRange({ from, to })
 
   // HubSpot's CRM Search API BETWEEN filter on a date property (createdate)
   // requires millisecond-epoch values, not ISO calendar dates, so the

@@ -15,6 +15,12 @@ import {
   setLeadOutcome,
   type Overview,
 } from '../services/overviewService'
+import {
+  getSocialMetrics,
+  getWebsiteMetrics,
+  type SocialMetrics,
+  type WebsiteMetrics,
+} from '../services/metricsService'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -32,6 +38,11 @@ import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 
 type PageStatus = 'loading' | 'loaded' | 'error'
+type SourceSnapshot<T> = { status: 'loading' | 'loaded' | 'unavailable'; data: T | null; message?: string }
+type ChannelSnapshot = {
+  website: SourceSnapshot<WebsiteMetrics>
+  social: SourceSnapshot<SocialMetrics>
+}
 
 const OUTCOMES = ['Not yet marked', 'In conversation', 'Became client', 'Not a fit', 'No response']
 
@@ -59,6 +70,19 @@ function formatCurrency(value: number) {
 }
 function formatOrDash(value: number | null, formatter: (value: number) => string) {
   return value === null ? '—' : formatter(value)
+}
+function formatCompact(value: number) {
+  return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+}
+function periodRange(periodId: string) {
+  const [year, month] = periodId.split('-').map(Number)
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return { from: `${periodId}-01`, to: `${periodId}-${String(lastDay).padStart(2, '0')}` }
+}
+
+const emptyChannelSnapshot: ChannelSnapshot = {
+  website: { status: 'loading', data: null },
+  social: { status: 'loading', data: null },
 }
 
 const selectClass =
@@ -90,6 +114,145 @@ function OverviewSkeleton() {
   )
 }
 
+function SourceBadge({ snapshot, label }: { snapshot: SourceSnapshot<unknown>; label: string }) {
+  if (snapshot.status === 'loading') {
+    return <Badge variant="neutral">{label}: loading</Badge>
+  }
+  if (snapshot.status === 'loaded') {
+    return <Badge variant="accent">{label}: live</Badge>
+  }
+  return <Badge variant="caution">{label}: unavailable</Badge>
+}
+
+function ExecutiveSnapshot({
+  overview,
+  channelSnapshot,
+}: {
+  overview: Overview
+  channelSnapshot: ChannelSnapshot
+}) {
+  const totalReach =
+    overview.reach.rickLinkedInReach + overview.reach.zaneLinkedInReach
+  const websiteActiveUsers =
+    channelSnapshot.website.status === 'loaded'
+      ? channelSnapshot.website.data?.summary.activeUsers ?? 0
+      : null
+  const socialContacts =
+    channelSnapshot.social.status === 'loaded'
+      ? channelSnapshot.social.data?.summary.totalSocialContacts ?? 0
+      : null
+  const contactFormSubmissions =
+    channelSnapshot.website.status === 'loaded'
+      ? channelSnapshot.website.data?.contactForm.totalSubmissions ?? null
+      : null
+  const contactFormUnavailable = channelSnapshot.website.status === 'loaded'
+    ? channelSnapshot.website.data?.contactForm.unavailableReason
+    : channelSnapshot.website.status === 'unavailable'
+      ? 'GA4 not connected'
+      : null
+  const becameClients = overview.leads.filter((lead) => lead.outcome === 'Became client').length
+
+  return (
+    <Card className="mb-4 gap-4 rounded-[3px] px-5 py-4 shadow-none ring-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[17px] font-semibold text-foreground">Executive snapshot</h2>
+          <p className="mt-0.5 max-w-2xl text-xs text-muted-foreground">
+            Current-period performance using live GA4, live HubSpot, manual reach inputs, and modelled return.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <SourceBadge snapshot={channelSnapshot.website} label="GA4" />
+          <SourceBadge snapshot={channelSnapshot.social} label="HubSpot" />
+          <Badge variant="neutral">LinkedIn reach: manual</Badge>
+          <Badge variant="neutral">Return: modelled</Badge>
+        </div>
+      </div>
+
+      <section className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Executive performance summary">
+        <StatCard
+          label={overview.role === 'ceo' ? 'Investment this month' : 'Media spend this month'}
+          value={formatCurrency(overview.role === 'ceo' ? overview.investment : overview.mediaSpend)}
+          helper={overview.period.status === 'open' ? 'Current open period' : 'Closed period'}
+          tone="neutral"
+        />
+        <StatCard
+          label="Qualified leads"
+          value={formatNumber(overview.leads.length)}
+          helper={`${formatNumber(becameClients)} marked became client`}
+          tone="positive"
+        />
+        {overview.role === 'ceo' ? (
+          <StatCard
+            label="Modelled year-one return"
+            value={overview.return.returnMultipleYear1 === null ? '—' : `${overview.return.returnMultipleYear1.toFixed(2)}x`}
+            helper={`${formatCurrency(overview.return.revenueYear1)} projected revenue`}
+            tone="positive"
+          />
+        ) : (
+          <StatCard
+            label="Cost per lead"
+            value={formatOrDash(overview.costPerLead, formatCurrency)}
+            helper="Media only"
+            tone="neutral"
+          />
+        )}
+        <StatCard
+          label="Manual LinkedIn reach"
+          value={formatCompact(totalReach)}
+          helper={`${formatNumber(overview.reach.articlesPublished)} articles published`}
+          tone="neutral"
+        />
+      </section>
+
+      <section className="grid grid-cols-2 gap-3 md:grid-cols-5" aria-label="Cross-channel growth summary">
+        <StatCard
+          label="Website active users"
+          value={websiteActiveUsers === null ? '—' : formatNumber(websiteActiveUsers)}
+          helper={channelSnapshot.website.status === 'unavailable' ? 'GA4 not connected' : 'Current period'}
+          tone={channelSnapshot.website.status === 'loaded' ? 'positive' : 'neutral'}
+          suppressed={channelSnapshot.website.status === 'unavailable'}
+        />
+        <StatCard
+          label="Social contacts"
+          value={socialContacts === null ? '—' : formatNumber(socialContacts)}
+          helper={channelSnapshot.social.status === 'unavailable' ? 'HubSpot not connected' : 'Current period'}
+          tone={channelSnapshot.social.status === 'loaded' ? 'positive' : 'neutral'}
+          suppressed={channelSnapshot.social.status === 'unavailable'}
+        />
+        <StatCard
+          label="Contact form submissions"
+          value={contactFormSubmissions === null ? '—' : formatNumber(contactFormSubmissions)}
+          helper={contactFormUnavailable || 'HubSpot form submissions'}
+          tone={contactFormUnavailable ? 'neutral' : 'positive'}
+          suppressed={Boolean(contactFormUnavailable)}
+        />
+        <StatCard
+          label="Cost per qualified lead"
+          value={formatOrDash(overview.costPerLead, formatCurrency)}
+          helper={overview.role === 'ceo' ? 'All-in investment' : 'Media spend only'}
+          tone="neutral"
+        />
+        {overview.role === 'ceo' ? (
+          <StatCard
+            label="Payback"
+            value={overview.return.paybackMonths === null ? 'Not yet' : `${overview.return.paybackMonths} months`}
+            helper={`${formatNumber(overview.return.households)} households in model`}
+            tone="neutral"
+          />
+        ) : (
+          <StatCard
+            label="Budget drift"
+            value={overview.mediaDriftGap === null ? 'On track' : formatCurrency(Math.abs(overview.mediaDriftGap))}
+            helper={overview.mediaDriftGap === null ? 'Within threshold' : overview.mediaDriftGap > 0 ? 'Above budget' : 'Below budget'}
+            tone={overview.mediaDriftGap === null ? 'positive' : 'warning'}
+          />
+        )}
+      </section>
+    </Card>
+  )
+}
+
 export default function DashboardPage() {
   const { idToken } = useAuth()
   const { currentProject, loading: projectLoading, createProject } = useProject()
@@ -98,6 +261,7 @@ export default function DashboardPage() {
   const [overview, setOverview] = useState<Overview | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [selectedPeriodId, setSelectedPeriodId] = useState<string | undefined>(undefined)
+  const [channelSnapshot, setChannelSnapshot] = useState<ChannelSnapshot>(emptyChannelSnapshot)
 
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
@@ -157,6 +321,7 @@ export default function DashboardPage() {
 
     if (overview.role === 'ceo') {
       setInvestmentInput(String(overview.investment))
+      setAgreedFeeInput(String(overview.agreedFee))
       setAumInput(String(overview.assumptions.avgHouseholdAum))
       setFeeInput(String(overview.assumptions.feePct))
       setTenureInput(String(overview.assumptions.tenureYears))
@@ -165,6 +330,44 @@ export default function DashboardPage() {
       setGoogleAdsSpendInput('')
     }
   }, [overview])
+
+  useEffect(() => {
+    if (!idToken || !currentProject || !overview) return
+
+    let cancelled = false
+    const range = periodRange(overview.period.id)
+    setChannelSnapshot(emptyChannelSnapshot)
+
+    Promise.allSettled([
+      getWebsiteMetrics(idToken, currentProject.id, range),
+      getSocialMetrics(idToken, currentProject.id, range),
+    ]).then(([websiteResult, socialResult]) => {
+      if (cancelled) return
+
+      setChannelSnapshot({
+        website:
+          websiteResult.status === 'fulfilled'
+            ? { status: 'loaded', data: websiteResult.value.metrics }
+            : {
+                status: 'unavailable',
+                data: null,
+                message: websiteResult.reason instanceof Error ? websiteResult.reason.message : 'Website data unavailable',
+              },
+        social:
+          socialResult.status === 'fulfilled'
+            ? { status: 'loaded', data: socialResult.value.metrics }
+            : {
+                status: 'unavailable',
+                data: null,
+                message: socialResult.reason instanceof Error ? socialResult.reason.message : 'Social data unavailable',
+              },
+      })
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [idToken, currentProject, overview])
 
   usePageHeader(
     'Overview',
@@ -265,7 +468,6 @@ export default function DashboardPage() {
   return (
     <main className="mx-auto w-full max-w-[1180px] px-4 py-6">
       <header className="mb-5">
-        <h1 className="text-2xl font-semibold text-foreground">Overview</h1>
         <p className="mt-0.5 text-xs text-muted-foreground">
           Marketing performance for the selected month. This is a modelled figure built from
           outcomes marked below, not measured revenue.
@@ -294,6 +496,8 @@ export default function DashboardPage() {
               </span>
             ) : null}
           </div>
+
+          <ExecutiveSnapshot overview={overview} channelSnapshot={channelSnapshot} />
 
           {/* Investment and output */}
           <Card className="mb-4 gap-4 rounded-[3px] px-5 py-4 shadow-none ring-0">
