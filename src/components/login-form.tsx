@@ -65,7 +65,7 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
               <div className="flex flex-col items-center gap-2 text-center">
                 <h1 className="text-2xl font-semibold text-foreground">Sign in</h1>
                 <p className="text-balance text-muted-foreground">
-                  Use your existing account to access the Ducere ROI dashboard.
+                  Use your existing account to access Ducere Marketing Performance.
                 </p>
               </div>
 
@@ -122,7 +122,7 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
               ) : null}
 
               <FieldDescription className="text-center">
-                Having trouble signing in? Contact your Ducere ROI administrator.
+                Having trouble signing in? Contact your Grayjoy administrator.
               </FieldDescription>
             </FieldGroup>
           </form>

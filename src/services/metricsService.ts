@@ -7,6 +7,7 @@ export type MetricsDateRange = {
 
 export type PageViewsSummary = {
   pageTitle: string
+  url: string | null
   views: number
 }
 
@@ -15,11 +16,12 @@ export type WebsiteSummary = {
   newUsers: number
   avgEngagementSeconds: number
   eventCount: number
-  topPage: PageViewsSummary
+  topPage: PageViewsSummary | null
 }
 
 export type TopPageMetric = {
   pageTitle: string
+  url: string | null
   views: number
   activeUsers: number
   events: number
@@ -28,19 +30,47 @@ export type TopPageMetric = {
 
 export type NotFoundWarning = {
   pageTitle: string
+  url: string | null
   views: number
   bounceRate: number
 }
 
 export type FixFirstPage = {
   pageTitle: string
+  url: string | null
   views: number
   bounceRate: number
 }
 
 export type PagesToActOn = {
-  largestEntryPoint: PageViewsSummary
+  largestEntryPoint: PageViewsSummary | null
   fixFirst: FixFirstPage | null
+}
+
+export type MonthlyGrowth = {
+  month: string
+  activeUsers: number
+  newUsers: number
+}
+
+export type ChannelGrowth = {
+  channels: string[]
+  points: Array<{ month: string; [channel: string]: number | string }>
+}
+
+export type ContactFormMetrics = {
+  range: MetricsDateRange
+  form: { id: string; name: string } | null
+  totalSubmissions: number
+  uniqueContacts: number
+  byMonth: Array<{ month: string; submissions: number }>
+  recentSubmissions: Array<{
+    id: string
+    submittedAt: string
+    pageUrl: string | null
+    email: string | null
+  }>
+  unavailableReason: string | null
 }
 
 export type WebsiteMetrics = {
@@ -49,6 +79,9 @@ export type WebsiteMetrics = {
   topPages: TopPageMetric[]
   notFoundWarning: NotFoundWarning | null
   pagesToActOn: PagesToActOn
+  growth: MonthlyGrowth[]
+  channelGrowth: ChannelGrowth
+  contactForm: ContactFormMetrics
 }
 
 export type WebsiteMetricsResponse = {
@@ -92,10 +125,10 @@ export async function connectGoogleAnalytics(idToken: string, propertyId: string
 export type SocialContact = {
   id: string
   name: string
-  email: string
+  email: string | null
   network: string
-  createdAt: string
-  lifecycleStage: string
+  createdAt: string | null
+  lifecycleStage: string | null
 }
 
 export type NetworkBreakdown = {

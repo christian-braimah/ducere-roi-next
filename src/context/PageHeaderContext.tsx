@@ -15,7 +15,7 @@ type PageHeaderState = {
   actions: ReactNode | null
 }
 
-const DEFAULT_STATE: PageHeaderState = { title: 'Ducere ROI', actions: null }
+const DEFAULT_STATE: PageHeaderState = { title: 'Ducere · Marketing Performance', actions: null }
 
 // State and dispatch are split into two contexts, not one combined
 // `{ state, setState }` value. `usePageHeader` (the writer, called by every

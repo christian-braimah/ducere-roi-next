@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
+import GrowthChart, { type TrendSeries } from '../components/GrowthChart'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import {
   connectGoogleAnalytics,
@@ -34,7 +35,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
 
-// Mirrors the real "loaded" layout below (5 stat cards + the top-pages
+// Mirrors the real "loaded" layout below (6 stat cards + the top-pages
 // table) so the loading state reserves the same shape/space instead of
 // jumping the page around once real data arrives — a skeleton communicates
 // "content is coming, here's roughly what/where" better than a bare spinner
@@ -46,8 +47,8 @@ function WebsiteMetricsSkeleton() {
         <Skeleton className="h-4 w-64" />
       </div>
 
-      <section className="mb-4 grid grid-cols-5 gap-3" aria-label="Loading website summary">
-        {Array.from({ length: 5 }).map((_, index) => (
+      <section className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" aria-label="Loading website summary">
+        {Array.from({ length: 6 }).map((_, index) => (
           <Card key={index} className="min-h-[108px] gap-1.5 rounded-[3px] px-3.5 py-3 shadow-none ring-0">
             <Skeleton className="h-3.5 w-20" />
             <Skeleton className="h-7 w-16" />
@@ -101,18 +102,48 @@ function defaultDateRange(): DateRange {
   return { from: toDateInputValue(from), to: toDateInputValue(to) }
 }
 
+// Fixed categorical order, validated as a colorblind-safe pair via the
+// dataviz skill's script before use here — never reorder or add a slot
+// without re-validating (this app's --chart-3/--chart-2 pair fails CVD
+// separation, so a 3rd series here would need --chart-4, not --chart-3).
+const GROWTH_SERIES: TrendSeries[] = [
+  { key: 'activeUsers', label: 'Active users', color: 'var(--chart-1)' },
+  { key: 'newUsers', label: 'New users', color: 'var(--chart-2)' },
+]
+
+// Traffic-by-channel is capped at 2 named channels + "Other" (3 series
+// total) for the same reason — this app's chart token set only has one
+// fully colorblind-safe 3-color combination (chart-1/chart-2/chart-4).
+const CHANNEL_SERIES_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-4)']
+const CONTACT_FORM_SERIES: TrendSeries[] = [
+  { key: 'submissions', label: 'Submissions', color: 'var(--chart-1)' },
+]
+
 const numberFormatter = new Intl.NumberFormat('en-US')
 
 function formatNumber(value: number) {
   return numberFormatter.format(value)
 }
 
-function formatEngagementSeconds(seconds: number) {
-  return `${formatNumber(seconds)}s`
-}
-
 function formatBounceRate(bounceRate: number) {
   return `${(bounceRate * 100).toFixed(1)}%`
+}
+
+function PageTitleLink({ title, url }: { title: string; url: string | null }) {
+  if (!url) {
+    return <span>{title}</span>
+  }
+
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="text-primary underline-offset-4 hover:underline"
+    >
+      {title}
+    </a>
+  )
 }
 
 // Renders the real GA4 sync freshness (GET /api/integrations/:provider/sync-status)
@@ -278,9 +309,6 @@ export default function WebsitePage() {
   if (!currentProject) {
     return (
       <main className="mx-auto w-full max-w-[1180px] px-4 py-6">
-        <header className="mb-5">
-          <h1 className="text-2xl font-semibold text-foreground">Website</h1>
-        </header>
         <Card className="gap-4 rounded-[3px] px-5 py-4 shadow-none ring-0">
           <div>
             <h2 className="text-[17px] font-semibold text-foreground">
@@ -320,8 +348,6 @@ export default function WebsitePage() {
   return (
     <main className="mx-auto w-full max-w-[1180px] px-4 py-6">
       <header className="mb-5">
-        <h1 className="text-2xl font-semibold text-foreground">Website</h1>
-        <h2>Web Traffic</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
           Active users, engagement, and top pages from Google Analytics for the selected date
           range.
@@ -381,7 +407,7 @@ export default function WebsitePage() {
             <SyncStatusIndicator status={syncStatus} />
           </div>
 
-          <section className="mb-4 grid grid-cols-5 gap-3" aria-label="Website summary">
+          <section className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4" aria-label="Website summary">
             <StatCard
               label="Active Users"
               value={formatNumber(metrics.summary.activeUsers)}
@@ -393,23 +419,173 @@ export default function WebsitePage() {
               tone="positive"
             />
             <StatCard
-              label="Avg Engagement"
-              value={formatEngagementSeconds(metrics.summary.avgEngagementSeconds)}
-              tone="neutral"
-            />
-            <StatCard
-              label="Event Count"
-              value={formatNumber(metrics.summary.eventCount)}
-              tone="neutral"
-            />
-            <StatCard
               label="Top Page Views"
-              value={formatNumber(metrics.summary.topPage.views)}
-              helper={metrics.summary.topPage.pageTitle}
+              value={metrics.summary.topPage ? formatNumber(metrics.summary.topPage.views) : '—'}
+              helper={metrics.summary.topPage?.pageTitle || 'No page data in range'}
               tone="neutral"
+              suppressed={!metrics.summary.topPage}
+            />
+            <StatCard
+              label="Contact Form Submissions"
+              value={formatNumber(metrics.contactForm.totalSubmissions)}
+              helper={
+                metrics.contactForm.unavailableReason
+                  ? metrics.contactForm.unavailableReason
+                  : `${formatNumber(metrics.contactForm.uniqueContacts)} unique email${metrics.contactForm.uniqueContacts === 1 ? '' : 's'}`
+              }
+              tone={metrics.contactForm.unavailableReason ? 'neutral' : 'positive'}
+              suppressed={Boolean(metrics.contactForm.unavailableReason)}
             />
           </section>
 
+          <section className="mb-4 grid grid-cols-1 gap-3 2xl:grid-cols-3" aria-label="Website performance charts">
+            {/* Month-over-month growth */}
+            <Card className="gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
+              <div>
+                <h2 className="text-[17px] font-semibold text-foreground">Growth, month over month</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Active and new users for each of the last {metrics.growth.length} months.
+                </p>
+              </div>
+              <GrowthChart data={metrics.growth} series={GROWTH_SERIES} ariaLabel="Monthly active and new users trend" />
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer select-none">View as table</summary>
+                <div className="mt-2 overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">Month</TableHead>
+                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">Active users</TableHead>
+                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">New users</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {metrics.growth.map((point) => (
+                        <TableRow key={point.month} className="hover:bg-transparent">
+                          <TableCell className="font-medium text-foreground">{point.month}</TableCell>
+                          <TableCell>{formatNumber(point.activeUsers)}</TableCell>
+                          <TableCell>{formatNumber(point.newUsers)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </details>
+            </Card>
+
+            {/* Traffic by channel over time */}
+            <Card className="gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
+              <div>
+                <h2 className="text-[17px] font-semibold text-foreground">Traffic by channel</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Where sessions came from, by month — the top {metrics.channelGrowth.channels.length > 1 ? metrics.channelGrowth.channels.length - 1 : metrics.channelGrowth.channels.length} channel
+                  {metrics.channelGrowth.channels.length > 2 ? 's' : ''}
+                  {metrics.channelGrowth.channels.includes('Other') ? ', everything else grouped as Other' : ''}.
+                </p>
+              </div>
+              <GrowthChart
+                data={metrics.channelGrowth.points}
+                series={metrics.channelGrowth.channels.map((channel, index) => ({
+                  key: channel,
+                  label: channel,
+                  color: CHANNEL_SERIES_COLORS[index],
+                }))}
+                ariaLabel="Monthly sessions by traffic channel"
+              />
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer select-none">View as table</summary>
+                <div className="mt-2 overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">Month</TableHead>
+                        {metrics.channelGrowth.channels.map((channel) => (
+                          <TableHead key={channel} className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                            {channel}
+                          </TableHead>
+                        ))}
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {metrics.channelGrowth.points.map((point) => (
+                        <TableRow key={point.month} className="hover:bg-transparent">
+                          <TableCell className="font-medium text-foreground">{point.month}</TableCell>
+                          {metrics.channelGrowth.channels.map((channel) => (
+                            <TableCell key={channel}>{formatNumber(Number(point[channel]) || 0)}</TableCell>
+                          ))}
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </details>
+            </Card>
+
+            <Card className="gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
+              <div>
+                <h2 className="text-[17px] font-semibold text-foreground">Contact form submissions</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  HubSpot submissions for {metrics.contactForm.form?.name || 'the configured website contact form'}.
+                </p>
+              </div>
+              {metrics.contactForm.unavailableReason ? (
+                <p className="text-xs text-muted-foreground">{metrics.contactForm.unavailableReason}</p>
+              ) : (
+                <>
+                  <GrowthChart
+                    data={metrics.contactForm.byMonth}
+                    series={CONTACT_FORM_SERIES}
+                    ariaLabel="Monthly website contact form submissions"
+                    type="bar"
+                  />
+                  {metrics.contactForm.recentSubmissions.length > 0 ? (
+                    <details className="text-xs text-muted-foreground">
+                      <summary className="cursor-pointer select-none">Recent submissions</summary>
+                      <div className="mt-2 overflow-x-auto">
+                        <Table>
+                          <TableHeader>
+                            <TableRow className="hover:bg-transparent">
+                              <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                                Submitted
+                              </TableHead>
+                              <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                                Email
+                              </TableHead>
+                              <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                                Page
+                              </TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {metrics.contactForm.recentSubmissions.map((submission) => (
+                              <TableRow key={submission.id} className="hover:bg-transparent">
+                                <TableCell>{new Date(submission.submittedAt).toLocaleDateString()}</TableCell>
+                                <TableCell>{submission.email || '—'}</TableCell>
+                                <TableCell>
+                                  {submission.pageUrl ? (
+                                    <a
+                                      href={submission.pageUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="text-primary underline-offset-4 hover:underline"
+                                    >
+                                      {submission.pageUrl}
+                                    </a>
+                                  ) : (
+                                    '—'
+                                  )}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </details>
+                  ) : null}
+                </>
+              )}
+            </Card>
+          </section>
 
           {/* Top Pages Table */}
           <Card className="mb-4 gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
@@ -441,8 +617,10 @@ export default function WebsitePage() {
               </TableHeader>
               <TableBody>
                 {metrics.topPages.map((page) => (
-                  <TableRow key={page.pageTitle} className="hover:bg-transparent">
-                    <TableCell className="font-medium text-foreground">{page.pageTitle}</TableCell>
+                  <TableRow key={`${page.pageTitle}-${page.url || 'no-url'}`} className="hover:bg-transparent">
+                    <TableCell className="font-medium text-foreground">
+                      <PageTitleLink title={page.pageTitle} url={page.url} />
+                    </TableCell>
                     <TableCell>{formatNumber(page.views)}</TableCell>
                     <TableCell>{formatNumber(page.activeUsers)}</TableCell>
                     <TableCell>{formatNumber(page.events)}</TableCell>
@@ -468,40 +646,48 @@ export default function WebsitePage() {
             </Card>
           ) : null}
 
-          <section
-            className={cn(
-              'grid gap-3',
-              metrics.pagesToActOn.fixFirst ? 'grid-cols-2' : 'grid-cols-1',
-            )}
-            aria-label="Pages to act on"
-          >
-            <Card className="gap-1.5 rounded-[3px] px-5 py-4 shadow-none ring-0">
-              <p className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                Largest Entry Point
-              </p>
-              <p className="text-[17px] font-semibold text-foreground">
-                {metrics.pagesToActOn.largestEntryPoint.pageTitle}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {formatNumber(metrics.pagesToActOn.largestEntryPoint.views)} views
-              </p>
-            </Card>
-
-            {metrics.pagesToActOn.fixFirst ? (
+          {metrics.pagesToActOn.largestEntryPoint ? (
+            <section
+              className={cn(
+                'grid gap-3',
+                metrics.pagesToActOn.fixFirst ? 'md:grid-cols-2' : 'grid-cols-1',
+              )}
+              aria-label="Pages to act on"
+            >
               <Card className="gap-1.5 rounded-[3px] px-5 py-4 shadow-none ring-0">
                 <p className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                  Fix First
+                  Largest Entry Point
                 </p>
                 <p className="text-[17px] font-semibold text-foreground">
-                  {metrics.pagesToActOn.fixFirst.pageTitle}
+                  <PageTitleLink
+                    title={metrics.pagesToActOn.largestEntryPoint.pageTitle}
+                    url={metrics.pagesToActOn.largestEntryPoint.url}
+                  />
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {formatNumber(metrics.pagesToActOn.fixFirst.views)} views &middot;{' '}
-                  {formatBounceRate(metrics.pagesToActOn.fixFirst.bounceRate)} bounce rate
+                  {formatNumber(metrics.pagesToActOn.largestEntryPoint.views)} views
                 </p>
               </Card>
-            ) : null}
-          </section>
+
+              {metrics.pagesToActOn.fixFirst ? (
+                <Card className="gap-1.5 rounded-[3px] px-5 py-4 shadow-none ring-0">
+                  <p className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                    Fix First
+                  </p>
+                  <p className="text-[17px] font-semibold text-foreground">
+                    <PageTitleLink
+                      title={metrics.pagesToActOn.fixFirst.pageTitle}
+                      url={metrics.pagesToActOn.fixFirst.url}
+                    />
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatNumber(metrics.pagesToActOn.fixFirst.views)} views &middot;{' '}
+                    {formatBounceRate(metrics.pagesToActOn.fixFirst.bounceRate)} bounce rate
+                  </p>
+                </Card>
+              ) : null}
+            </section>
+          ) : null}
         </>
       ) : null}
     </main>

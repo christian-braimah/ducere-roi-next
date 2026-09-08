@@ -35,7 +35,7 @@ function SocialMetricsSkeleton() {
         <Skeleton className="h-4 w-64" />
       </div>
 
-      <section className="mb-4 grid grid-cols-3 gap-3" aria-label="Loading social summary">
+      <section className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3" aria-label="Loading social summary">
         {Array.from({ length: 3 }).map((_, index) => (
           <Card key={index} className="min-h-[108px] gap-1.5 rounded-[3px] px-3.5 py-3 shadow-none ring-0">
             <Skeleton className="h-3.5 w-20" />
@@ -45,7 +45,7 @@ function SocialMetricsSkeleton() {
         ))}
       </section>
 
-      <div className="mb-4 grid grid-cols-2 gap-3">
+      <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
         {Array.from({ length: 2 }).map((_, cardIndex) => (
           <Card key={cardIndex} className="gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
             <div>
@@ -313,7 +313,7 @@ export default function SocialPage() {
             </p>
           ) : null}
 
-          <section className="mb-4 grid grid-cols-3 gap-3" aria-label="Social summary">
+          <section className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3" aria-label="Social summary">
             <StatCard
               label="Total Social Contacts"
               value={formatNumber(metrics.summary.totalSocialContacts)}
@@ -335,7 +335,7 @@ export default function SocialPage() {
             />
           </section>
 
-          <div className="mb-4 grid grid-cols-2 gap-3">
+          <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
             <Card className="gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
               <div>
                 <h2 className="text-[17px] font-semibold text-foreground">By network</h2>
@@ -439,10 +439,10 @@ export default function SocialPage() {
                   {metrics.contacts.map((contact) => (
                     <TableRow key={contact.id} className="hover:bg-transparent">
                       <TableCell className="font-medium text-foreground">{contact.name}</TableCell>
-                      <TableCell>{contact.email}</TableCell>
+                      <TableCell>{contact.email || '—'}</TableCell>
                       <TableCell>{contact.network}</TableCell>
-                      <TableCell>{new Date(contact.createdAt).toLocaleDateString()}</TableCell>
-                      <TableCell>{contact.lifecycleStage}</TableCell>
+                      <TableCell>{contact.createdAt ? new Date(contact.createdAt).toLocaleDateString() : '—'}</TableCell>
+                      <TableCell>{contact.lifecycleStage || 'Unknown'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

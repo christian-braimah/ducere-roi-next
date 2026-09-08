@@ -26,7 +26,7 @@ type NavEntry = {
 }
 
 const navItems: NavEntry[] = [
-  { label: 'Dashboard', to: '/', end: true, icon: <LayoutDashboard /> },
+  { label: 'Overview', to: '/', end: true, icon: <LayoutDashboard /> },
   { label: 'Website', to: '/website', icon: <Globe /> },
   { label: 'Social', to: '/social', icon: <Share2 /> },
 ]
@@ -53,7 +53,7 @@ export default function Sidebar() {
           <span className="flex size-5.5 shrink-0 items-center justify-center rounded-[3px] bg-sidebar-foreground text-[11px] font-semibold text-sidebar">
             D
           </span>
-          <span className="text-[13.5px] text-sidebar-foreground">Ducere ROI</span>
+          <span className="text-[13.5px] text-sidebar-foreground">Ducere · Marketing Performance</span>
         </div>
       </SidebarHeader>
 
