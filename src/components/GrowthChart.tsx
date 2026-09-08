@@ -2,22 +2,8 @@
 
 import { useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react'
 
-export type GrowthPoint = {
-  month: string // 'YYYY-MM'
-  activeUsers: number
-  newUsers: number
-}
-
-type SeriesKey = 'activeUsers' | 'newUsers'
-type Series = { key: SeriesKey; label: string; color: string }
-
-// Fixed categorical order (never cycled/reassigned) — reuses this app's
-// existing --chart-1/--chart-2 tokens (styles.css), validated colorblind-safe
-// as a pair via the dataviz skill's validator before use here.
-const SERIES: Series[] = [
-  { key: 'activeUsers', label: 'Active users', color: 'var(--chart-1)' },
-  { key: 'newUsers', label: 'New users', color: 'var(--chart-2)' },
-]
+export type TrendSeries = { key: string; label: string; color: string }
+export type TrendPoint = { month: string } & Record<string, number | string>
 
 const WIDTH = 640
 const HEIGHT = 220
@@ -41,16 +27,33 @@ function niceMax(value: number): number {
   return step * magnitude
 }
 
-// Month-over-month line chart for the Website page (Active vs. New users).
-// Plain SVG, no charting library — per the dataviz skill: 2px lines, 4px
-// end-markers with a surface ring, a legend (2 series), direct end-labels,
-// and a crosshair+tooltip hover layer.
-export default function GrowthChart({ data }: { data: GrowthPoint[] }) {
+function numberAt(point: TrendPoint, key: string): number {
+  const value = point[key]
+  return typeof value === 'number' ? value : 0
+}
+
+// Generic month-over-month line chart — used for the Website page's Active/
+// New users, the Website page's traffic-by-channel breakdown, and the
+// Overview page's Investment/Revenue trend. Plain SVG, no charting library.
+// Per the dataviz skill: 2px lines, 4px end-markers with a surface ring, a
+// legend for >= 2 series, direct end-labels, and a crosshair+tooltip hover
+// layer. `series` must be a fixed, pre-validated categorical set (see
+// GrowthChart usages for how each caller picked its colors) — this
+// component doesn't generate or reorder hues itself.
+export default function GrowthChart({
+  data,
+  series,
+  ariaLabel,
+}: {
+  data: TrendPoint[]
+  series: TrendSeries[]
+  ariaLabel: string
+}) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
 
   const maxValue = useMemo(
-    () => niceMax(Math.max(1, ...data.flatMap((d) => [d.activeUsers, d.newUsers]))),
-    [data],
+    () => niceMax(Math.max(1, ...data.flatMap((d) => series.map((s) => numberAt(d, s.key))))),
+    [data, series],
   )
 
   const plotWidth = WIDTH - PAD_LEFT - PAD_RIGHT
@@ -62,8 +65,8 @@ export default function GrowthChart({ data }: { data: GrowthPoint[] }) {
   function y(value: number): number {
     return PAD_TOP + plotHeight - (plotHeight * value) / maxValue
   }
-  function linePath(key: SeriesKey): string {
-    return data.map((d, i) => `${i === 0 ? 'M' : 'L'} ${x(i)} ${y(d[key])}`).join(' ')
+  function linePath(key: string): string {
+    return data.map((d, i) => `${i === 0 ? 'M' : 'L'} ${x(i)} ${y(numberAt(d, key))}`).join(' ')
   }
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => Math.round(maxValue * fraction))
@@ -86,8 +89,8 @@ export default function GrowthChart({ data }: { data: GrowthPoint[] }) {
 
   return (
     <div className="relative">
-      <div className="mb-2 flex items-center gap-4" aria-hidden="true">
-        {SERIES.map((s) => (
+      <div className="mb-2 flex flex-wrap items-center gap-4" aria-hidden="true">
+        {series.map((s) => (
           <div key={s.key} className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <span className="inline-block h-0.5 w-4 rounded-full" style={{ backgroundColor: s.color }} />
             {s.label}
@@ -95,7 +98,7 @@ export default function GrowthChart({ data }: { data: GrowthPoint[] }) {
         ))}
       </div>
 
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width="100%" role="img" aria-label="Monthly active and new users trend">
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width="100%" role="img" aria-label={ariaLabel}>
         {yTicks.map((tick) => (
           <g key={tick}>
             <line
@@ -118,7 +121,7 @@ export default function GrowthChart({ data }: { data: GrowthPoint[] }) {
           </text>
         ))}
 
-        {SERIES.map((s) => (
+        {series.map((s) => (
           <path
             key={s.key}
             d={linePath(s.key)}
@@ -131,18 +134,18 @@ export default function GrowthChart({ data }: { data: GrowthPoint[] }) {
         ))}
 
         {last
-          ? SERIES.map((s) => (
+          ? series.map((s) => (
               <g key={`${s.key}-end`}>
-                <circle cx={x(data.length - 1)} cy={y(last[s.key])} r={4} fill={s.color} stroke="var(--card)" strokeWidth={2} />
+                <circle cx={x(data.length - 1)} cy={y(numberAt(last, s.key))} r={4} fill={s.color} stroke="var(--card)" strokeWidth={2} />
                 <text
                   x={x(data.length - 1) + 8}
-                  y={y(last[s.key])}
+                  y={y(numberAt(last, s.key))}
                   dominantBaseline="middle"
                   fontSize={11}
                   fontWeight={600}
                   fill="var(--foreground)"
                 >
-                  {last[s.key].toLocaleString('en-US')}
+                  {numberAt(last, s.key).toLocaleString('en-US')}
                 </text>
               </g>
             ))
@@ -182,10 +185,10 @@ export default function GrowthChart({ data }: { data: GrowthPoint[] }) {
           <p className="mb-1 font-medium text-foreground">
             {monthLabel(hovered.month)} {hovered.month.split('-')[0]}
           </p>
-          {SERIES.map((s) => (
+          {series.map((s) => (
             <div key={s.key} className="flex items-center gap-1.5">
               <span className="inline-block h-0.5 w-3 rounded-full" style={{ backgroundColor: s.color }} />
-              <span className="font-semibold text-foreground">{hovered[s.key].toLocaleString('en-US')}</span>
+              <span className="font-semibold text-foreground">{numberAt(hovered, s.key).toLocaleString('en-US')}</span>
               <span className="text-muted-foreground">{s.label}</span>
             </div>
           ))}

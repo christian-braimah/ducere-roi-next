@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
+import GrowthChart, { type TrendSeries } from '../components/GrowthChart'
 import {
   getOverview,
   updatePeriod,
@@ -33,6 +34,15 @@ import { Skeleton } from '@/components/ui/skeleton'
 type PageStatus = 'loading' | 'loaded' | 'error'
 
 const OUTCOMES = ['Not yet marked', 'In conversation', 'Became client', 'Not a fit', 'No response']
+
+// Fixed categorical order, validated as a colorblind-safe pair via the
+// dataviz skill's script before use here (same tokens as GrowthChart's
+// other usages — see WebsitePage.tsx for why a 3rd series here would need
+// --chart-4, not --chart-3).
+const TREND_SERIES: TrendSeries[] = [
+  { key: 'investment', label: 'Invested to date', color: 'var(--chart-1)' },
+  { key: 'revenueYear1', label: 'Revenue to date (modelled)', color: 'var(--chart-2)' },
+]
 
 const numberFormatter = new Intl.NumberFormat('en-US')
 const currencyFormatter = new Intl.NumberFormat('en-US', {
@@ -413,6 +423,21 @@ export default function DashboardPage() {
                 <StatCard label="Payback after" value={overview.return.paybackMonths === null ? 'not yet' : `${overview.return.paybackMonths} months`} tone="neutral" />
                 <StatCard label="Cost per household acquired" value={formatOrDash(overview.return.costPerHousehold, formatCurrency)} tone="neutral" />
                 <StatCard label="Households acquired" value={formatNumber(overview.return.households)} tone="neutral" />
+              </div>
+
+              <div className="border-t border-border pt-4">
+                <h3 className="mb-2 text-[13px] font-semibold text-foreground">
+                  Invested vs. revenue, last {overview.trend.length} months
+                </h3>
+                <GrowthChart
+                  data={overview.trend.map((point) => ({
+                    month: point.month,
+                    investment: point.investment,
+                    revenueYear1: point.revenueYear1,
+                  }))}
+                  series={TREND_SERIES}
+                  ariaLabel="Cumulative investment vs. modelled revenue by month"
+                />
               </div>
 
               <div className="grid grid-cols-4 gap-4 border-t border-border pt-4">

@@ -64,6 +64,7 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
     const clientsToDate = Object.values(outcomes).filter((o) => o.outcome === 'Became client').length
     const investedToDate = allPeriods.reduce((sum, p) => sum + (Number(p.investment) || 0), 0)
     const returnResult = computeReturn(investedToDate, clientsToDate, period.assumptions as Assumptions)
+    const trend = await periodsService.getPeriodTrend(projectId)
 
     return NextResponse.json({
       ...base,
@@ -71,6 +72,7 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
       costPerLead: qualifiedCount > 0 ? investment / qualifiedCount : null,
       assumptions: period.assumptions,
       return: returnResult,
+      trend,
     })
   }
 

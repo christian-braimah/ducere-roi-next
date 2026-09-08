@@ -54,8 +54,11 @@ type OverviewBase = {
   reach: Reach
 }
 
+export type PeriodTrendPoint = { month: string; investment: number; revenueYear1: number }
+
 export type CeoOverview = OverviewBase & {
   role: 'ceo'
+  trend: PeriodTrendPoint[]
   investment: number
   costPerLead: number | null
   assumptions: Assumptions

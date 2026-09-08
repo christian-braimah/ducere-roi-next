@@ -7,8 +7,10 @@
 import { AppError } from './AppError'
 import * as periodsRepo from './firestore/periods.repo'
 import type { PeriodRecord } from './firestore/periods.repo'
+import * as leadOutcomesRepo from './firestore/leadOutcomes.repo'
+import type { Assumptions } from './metrics'
 
-const DEFAULT_ASSUMPTIONS = { avgHouseholdAum: 2500000, feePct: 1.0, tenureYears: 10, priorClients: 0 }
+const DEFAULT_ASSUMPTIONS: Assumptions = { avgHouseholdAum: 2500000, feePct: 1.0, tenureYears: 10, priorClients: 0 }
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -130,4 +132,60 @@ export async function saveRestatement(projectId: string, periodId: string, reaso
     restatedBy,
   })
   return withLabel(updated)
+}
+
+export type PeriodTrendPoint = { month: string; investment: number; revenueYear1: number }
+
+// Cumulative Investment-to-date vs. modelled Revenue-to-date, one point per
+// trailing calendar month — the Overview page's "is the return line
+// catching up to the investment line" chart. Doesn't require a period doc
+// to exist for every month: missing months just contribute zero investment
+// (same "fill the gaps" treatment as the Website growth chart), and
+// investment from before the displayed window is folded into the first
+// point's baseline so early months aren't shown as an artificial reset to
+// zero.
+//
+// Revenue-to-date at month M is derived from how many leads were marked
+// "Became client" ON OR BEFORE the end of month M (leadOutcomes.repo.ts's
+// outcomeUpdatedAt) — an approximation, since a retroactively-corrected
+// outcome shifts the timeline slightly, but it's the best signal available
+// given outcomes are deliberately decoupled from any period (see 10.1).
+// Uses the most recent period's assumptions throughout, same convention the
+// main GET /overview route already uses for the current cumulative return.
+export async function getPeriodTrend(projectId: string, months = 6): Promise<PeriodTrendPoint[]> {
+  const allPeriods = await listPeriods(projectId)
+
+  const today = new Date()
+  const monthIds: string[] = []
+  for (let i = months - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - i, 1))
+    monthIds.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`)
+  }
+
+  const windowStart = monthIds[0]
+  const baselineInvestment = allPeriods
+    .filter((p) => p.id < windowStart)
+    .reduce((sum, p) => sum + (Number(p.investment) || 0), 0)
+  const investmentByMonth = new Map(allPeriods.map((p) => [p.id, Number(p.investment) || 0]))
+
+  const assumptions = (allPeriods[0]?.assumptions as Assumptions | undefined) || DEFAULT_ASSUMPTIONS
+  const annualRevenuePerHousehold = assumptions.avgHouseholdAum * (assumptions.feePct / 100)
+
+  const outcomes = await leadOutcomesRepo.getAll()
+  const becameClientDates = Object.values(outcomes)
+    .filter((o) => o.outcome === 'Became client' && o.outcomeUpdatedAt)
+    .map((o) => o.outcomeUpdatedAt as string)
+    .sort()
+
+  let cumulativeInvestment = baselineInvestment
+  return monthIds.map((month) => {
+    cumulativeInvestment += investmentByMonth.get(month) || 0
+    const endOfMonth = `${periodDateRange(month).to}T23:59:59.999Z`
+    const clientsToDate = becameClientDates.filter((d) => d <= endOfMonth).length + assumptions.priorClients
+    return {
+      month,
+      investment: cumulativeInvestment,
+      revenueYear1: clientsToDate * annualRevenuePerHousehold,
+    }
+  })
 }

@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
-import GrowthChart from '../components/GrowthChart'
+import GrowthChart, { type TrendSeries } from '../components/GrowthChart'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import {
   connectGoogleAnalytics,
@@ -101,6 +101,20 @@ function defaultDateRange(): DateRange {
   from.setDate(from.getDate() - 28)
   return { from: toDateInputValue(from), to: toDateInputValue(to) }
 }
+
+// Fixed categorical order, validated as a colorblind-safe pair via the
+// dataviz skill's script before use here — never reorder or add a slot
+// without re-validating (this app's --chart-3/--chart-2 pair fails CVD
+// separation, so a 3rd series here would need --chart-4, not --chart-3).
+const GROWTH_SERIES: TrendSeries[] = [
+  { key: 'activeUsers', label: 'Active users', color: 'var(--chart-1)' },
+  { key: 'newUsers', label: 'New users', color: 'var(--chart-2)' },
+]
+
+// Traffic-by-channel is capped at 2 named channels + "Other" (3 series
+// total) for the same reason — this app's chart token set only has one
+// fully colorblind-safe 3-color combination (chart-1/chart-2/chart-4).
+const CHANNEL_SERIES_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-4)']
 
 const numberFormatter = new Intl.NumberFormat('en-US')
 
@@ -419,7 +433,7 @@ export default function WebsitePage() {
                 Active and new users for each of the last {metrics.growth.length} months.
               </p>
             </div>
-            <GrowthChart data={metrics.growth} />
+            <GrowthChart data={metrics.growth} series={GROWTH_SERIES} ariaLabel="Monthly active and new users trend" />
             <details className="text-xs text-muted-foreground">
               <summary className="cursor-pointer select-none">View as table</summary>
               <div className="mt-2 overflow-x-auto">
@@ -437,6 +451,54 @@ export default function WebsitePage() {
                         <TableCell className="font-medium text-foreground">{point.month}</TableCell>
                         <TableCell>{formatNumber(point.activeUsers)}</TableCell>
                         <TableCell>{formatNumber(point.newUsers)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </details>
+          </Card>
+
+          {/* Traffic by channel over time */}
+          <Card className="mb-4 gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
+            <div>
+              <h2 className="text-[17px] font-semibold text-foreground">Traffic by channel</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Where sessions came from, by month — the top {metrics.channelGrowth.channels.length > 1 ? metrics.channelGrowth.channels.length - 1 : metrics.channelGrowth.channels.length} channel
+                {metrics.channelGrowth.channels.length > 2 ? 's' : ''}
+                {metrics.channelGrowth.channels.includes('Other') ? ', everything else grouped as Other' : ''}.
+              </p>
+            </div>
+            <GrowthChart
+              data={metrics.channelGrowth.points}
+              series={metrics.channelGrowth.channels.map((channel, index) => ({
+                key: channel,
+                label: channel,
+                color: CHANNEL_SERIES_COLORS[index],
+              }))}
+              ariaLabel="Monthly sessions by traffic channel"
+            />
+            <details className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer select-none">View as table</summary>
+              <div className="mt-2 overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">Month</TableHead>
+                      {metrics.channelGrowth.channels.map((channel) => (
+                        <TableHead key={channel} className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                          {channel}
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {metrics.channelGrowth.points.map((point) => (
+                      <TableRow key={point.month} className="hover:bg-transparent">
+                        <TableCell className="font-medium text-foreground">{point.month}</TableCell>
+                        {metrics.channelGrowth.channels.map((channel) => (
+                          <TableCell key={channel}>{formatNumber(Number(point[channel]) || 0)}</TableCell>
+                        ))}
                       </TableRow>
                     ))}
                   </TableBody>

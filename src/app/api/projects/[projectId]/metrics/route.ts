@@ -40,7 +40,7 @@ export const GET = withApi<Context>(async (request, { params }) => {
       )
     }
 
-    const [metrics, growth] = await Promise.all([
+    const [metrics, growth, channelGrowth] = await Promise.all([
       googleAnalyticsService.getWebsiteMetrics(integration.propertyId as string, {
         startDate: searchParams.get('from') ?? undefined,
         endDate: searchParams.get('to') ?? undefined,
@@ -50,8 +50,9 @@ export const GET = withApi<Context>(async (request, { params }) => {
       // reasoning as WebsitePage's separate "at a glance" vs. "over time"
       // sections.
       googleAnalyticsService.getWebsiteGrowth(integration.propertyId as string),
+      googleAnalyticsService.getTrafficByChannel(integration.propertyId as string),
     ])
-    return NextResponse.json({ provider, metrics: { ...metrics, growth } })
+    return NextResponse.json({ provider, metrics: { ...metrics, growth, channelGrowth } })
   }
 
   if (provider === 'hubspot') {

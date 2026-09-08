@@ -49,6 +49,11 @@ export type MonthlyGrowth = {
   newUsers: number
 }
 
+export type ChannelGrowth = {
+  channels: string[]
+  points: Array<{ month: string; [channel: string]: number | string }>
+}
+
 export type WebsiteMetrics = {
   range: MetricsDateRange
   summary: WebsiteSummary
@@ -56,6 +61,7 @@ export type WebsiteMetrics = {
   notFoundWarning: NotFoundWarning | null
   pagesToActOn: PagesToActOn
   growth: MonthlyGrowth[]
+  channelGrowth: ChannelGrowth
 }
 
 export type WebsiteMetricsResponse = {
