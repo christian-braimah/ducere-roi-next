@@ -43,12 +43,19 @@ export type PagesToActOn = {
   fixFirst: FixFirstPage | null
 }
 
+export type MonthlyGrowth = {
+  month: string
+  activeUsers: number
+  newUsers: number
+}
+
 export type WebsiteMetrics = {
   range: MetricsDateRange
   summary: WebsiteSummary
   topPages: TopPageMetric[]
   notFoundWarning: NotFoundWarning | null
   pagesToActOn: PagesToActOn
+  growth: MonthlyGrowth[]
 }
 
 export type WebsiteMetricsResponse = {

@@ -40,11 +40,18 @@ export const GET = withApi<Context>(async (request, { params }) => {
       )
     }
 
-    const metrics = await googleAnalyticsService.getWebsiteMetrics(integration.propertyId as string, {
-      startDate: searchParams.get('from') ?? undefined,
-      endDate: searchParams.get('to') ?? undefined,
-    })
-    return NextResponse.json({ provider, metrics })
+    const [metrics, growth] = await Promise.all([
+      googleAnalyticsService.getWebsiteMetrics(integration.propertyId as string, {
+        startDate: searchParams.get('from') ?? undefined,
+        endDate: searchParams.get('to') ?? undefined,
+      }),
+      // Month-over-month growth trend for the chart — independent of the
+      // from/to range above (always a fixed trailing window), same
+      // reasoning as WebsitePage's separate "at a glance" vs. "over time"
+      // sections.
+      googleAnalyticsService.getWebsiteGrowth(integration.propertyId as string),
+    ])
+    return NextResponse.json({ provider, metrics: { ...metrics, growth } })
   }
 
   if (provider === 'hubspot') {

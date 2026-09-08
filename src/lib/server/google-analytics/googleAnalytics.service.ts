@@ -204,6 +204,50 @@ export async function getWebsiteMetrics(
   }
 }
 
+export type MonthlyGrowth = {
+  month: string // 'YYYY-MM'
+  activeUsers: number
+  newUsers: number
+}
+
+// Month-over-month growth trend for the Website page's chart — a longer
+// trailing window bucketed by GA4's `yearMonth` dimension, separate from
+// getWebsiteMetrics()'s single-range totals above. GA4 only returns rows for
+// months that had any activity, so months with zero activity are filled in
+// here rather than left as gaps in the chart's x-axis.
+export async function getWebsiteGrowth(propertyId: string, months = 6): Promise<MonthlyGrowth[]> {
+  const today = new Date()
+  const startOfRange = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - (months - 1), 1))
+
+  const [report] = await analyticsDataClient.runReport({
+    property: `properties/${propertyId}`,
+    dateRanges: [{ startDate: toIsoDate(startOfRange), endDate: toIsoDate(today) }],
+    dimensions: [{ name: 'yearMonth' }],
+    metrics: [{ name: 'activeUsers' }, { name: 'newUsers' }],
+  })
+
+  // GA4's yearMonth dimension comes back as an unpadded numeric string like
+  // "202601" — sliced into 'YYYY-MM' rather than reformatted via Date
+  // parsing, since it's not a real date (no day component).
+  const byMonth = new Map<string, { activeUsers: number; newUsers: number }>()
+  ;(report.rows || []).forEach((row) => {
+    const raw = String(row.dimensionValues?.[0]?.value)
+    const month = `${raw.slice(0, 4)}-${raw.slice(4, 6)}`
+    byMonth.set(month, {
+      activeUsers: Number(row.metricValues?.[0]?.value) || 0,
+      newUsers: Number(row.metricValues?.[1]?.value) || 0,
+    })
+  })
+
+  const result: MonthlyGrowth[] = []
+  for (let i = 0; i < months; i++) {
+    const d = new Date(Date.UTC(startOfRange.getUTCFullYear(), startOfRange.getUTCMonth() + i, 1))
+    const month = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+    result.push({ month, ...(byMonth.get(month) || { activeUsers: 0, newUsers: 0 }) })
+  }
+  return result
+}
+
 // "Sync" for GA4 is a freshness/health check, not a data-copy step: unlike
 // HubSpot/LinkedIn (where sync pulls campaigns/deals/ad spend into our own
 // costs/returns records), GA4 metrics are queried live on every

@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
+import GrowthChart from '../components/GrowthChart'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import {
   connectGoogleAnalytics,
@@ -410,6 +411,39 @@ export default function WebsitePage() {
             />
           </section>
 
+          {/* Month-over-month growth */}
+          <Card className="mb-4 gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
+            <div>
+              <h2 className="text-[17px] font-semibold text-foreground">Growth, month over month</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Active and new users for each of the last {metrics.growth.length} months.
+              </p>
+            </div>
+            <GrowthChart data={metrics.growth} />
+            <details className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer select-none">View as table</summary>
+              <div className="mt-2 overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">Month</TableHead>
+                      <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">Active users</TableHead>
+                      <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">New users</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {metrics.growth.map((point) => (
+                      <TableRow key={point.month} className="hover:bg-transparent">
+                        <TableCell className="font-medium text-foreground">{point.month}</TableCell>
+                        <TableCell>{formatNumber(point.activeUsers)}</TableCell>
+                        <TableCell>{formatNumber(point.newUsers)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </details>
+          </Card>
 
           {/* Top Pages Table */}
           <Card className="mb-4 gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
