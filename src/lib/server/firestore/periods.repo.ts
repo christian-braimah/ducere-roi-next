@@ -3,6 +3,7 @@
 // 'YYYY-MM', so lookups never need a query, just a direct doc read/write —
 // same shape as costs.repo.ts/returns.repo.ts, just no `from`/`to` range
 // query since a caller always knows the exact period id it wants.
+import { FieldPath } from 'firebase-admin/firestore'
 import { getFirestore } from '../firebaseAdmin'
 
 export type PeriodRecord = { id: string; [key: string]: unknown }
@@ -18,9 +19,12 @@ export async function get(projectId: string, periodId: string): Promise<PeriodRe
 }
 
 // Newest first (period ids sort lexicographically the same as
-// chronologically, since they're all 'YYYY-MM').
+// chronologically, since they're all 'YYYY-MM'). Ordering by
+// FieldPath.documentId() (not the literal string '__name__', which
+// Firestore treats as a regular field and demands a composite index for)
+// is natively supported in either direction with no index needed.
 export async function list(projectId: string): Promise<PeriodRecord[]> {
-  const snap = await collection(projectId).orderBy('__name__', 'desc').get()
+  const snap = await collection(projectId).orderBy(FieldPath.documentId(), 'desc').get()
   return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
 }
 
