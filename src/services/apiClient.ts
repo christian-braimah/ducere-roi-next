@@ -19,10 +19,15 @@ export async function apiFetch<T>(
   idToken: string,
   options: RequestInit = {},
 ): Promise<T> {
+  // A FormData body (file uploads) must NOT get an explicit Content-Type —
+  // the browser needs to set its own multipart boundary. Forcing
+  // application/json here would silently break the upload server-side.
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData
+
   const res = await fetch(`${BASE_URL}${path}`, {
     ...options,
     headers: {
-      'Content-Type': 'application/json',
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       Authorization: `Bearer ${idToken}`,
       ...options.headers,
     },

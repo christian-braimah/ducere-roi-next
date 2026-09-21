@@ -1,12 +1,19 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import { getSocialMetrics, type DateRange, type SocialMetrics } from '../services/metricsService'
+import {
+  getLinkedInImports,
+  uploadLinkedInExport,
+  type LinkedInDailyRow,
+  type LinkedInImports,
+} from '../services/linkedinImportService'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -115,6 +122,22 @@ function formatNumber(value: number) {
   return numberFormatter.format(value)
 }
 
+// Sums one numeric field across whatever daily rows fall within
+// [from, to] — ISO 'YYYY-MM-DD' strings sort lexicographically the same as
+// chronologically, so this is a plain string comparison, no Date parsing
+// needed.
+function sumInRange(rows: LinkedInDailyRow[] | undefined, key: string, from: string, to: string): number {
+  if (!rows) return 0
+  return rows
+    .filter((row) => row.date >= from && row.date <= to)
+    .reduce((sum, row) => sum + (Number(row[key]) || 0), 0)
+}
+
+function formatUploadedAt(iso: string | undefined): string | null {
+  if (!iso) return null
+  return new Date(iso).toLocaleString()
+}
+
 export default function SocialPage() {
   const { idToken } = useAuth()
   const { currentProject, loading: projectLoading, createProject } = useProject()
@@ -130,6 +153,58 @@ export default function SocialPage() {
 
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
+
+  // LinkedIn Page Analytics — manually-uploaded stopgap while the LinkedIn
+  // API app is still pending LinkedIn's review (see linkedinImportService.ts
+  // / lib/server/linkedin/parseImport.ts). Independent of the HubSpot
+  // fetch/status above: it has its own loading state and isn't gated on
+  // HubSpot being connected.
+  const [linkedinImports, setLinkedinImports] = useState<LinkedInImports | null>(null)
+  const [linkedinLoading, setLinkedinLoading] = useState(true)
+  const [uploading, setUploading] = useState(false)
+  const [uploadMessage, setUploadMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const fetchLinkedInImports = useCallback(async () => {
+    if (!idToken || !currentProject) return
+    setLinkedinLoading(true)
+    try {
+      const imports = await getLinkedInImports(idToken, currentProject.id)
+      setLinkedinImports(imports)
+    } catch {
+      // Non-fatal: the rest of the page (HubSpot data) still works without
+      // LinkedIn imports, so this just leaves the upload prompt showing
+      // rather than surfacing a hard page error.
+      setLinkedinImports(null)
+    } finally {
+      setLinkedinLoading(false)
+    }
+  }, [idToken, currentProject])
+
+  useEffect(() => {
+    fetchLinkedInImports()
+  }, [fetchLinkedInImports])
+
+  async function handleFileSelected(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !idToken || !currentProject) return
+
+    setUploading(true)
+    setUploadMessage(null)
+    try {
+      const imported = await uploadLinkedInExport(idToken, currentProject.id, file)
+      setUploadMessage({ type: 'success', text: `Imported LinkedIn ${imported.kind} data from "${file.name}".` })
+      await fetchLinkedInImports()
+    } catch (err) {
+      setUploadMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to import this file',
+      })
+    } finally {
+      setUploading(false)
+    }
+  }
 
   const fetchMetrics = useCallback(
     async (range: DateRange) => {
@@ -178,6 +253,23 @@ export default function SocialPage() {
   function handleRangeChange(next: DateRangeValue) {
     setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
   }
+
+  // LinkedIn content posts within the current date range, sorted by
+  // impressions — declared here (not further down, after the early
+  // returns below) since it's a hook and every hook in this component must
+  // run unconditionally on every render.
+  const topLinkedInPosts = useMemo(() => {
+    const from = dateRange.from ?? ''
+    const to = dateRange.to ?? '9999-12-31'
+    const posts = linkedinImports?.content?.posts ?? []
+    return posts
+      .filter((post) => {
+        const date = typeof post.createdDate === 'string' ? post.createdDate : ''
+        return date >= from && date <= to
+      })
+      .sort((a, b) => (Number(b.impressions) || 0) - (Number(a.impressions) || 0))
+      .slice(0, 5)
+  }, [linkedinImports, dateRange.from, dateRange.to])
 
   // Create a project in the database
   async function handleCreateProject(event: FormEvent) {
@@ -268,6 +360,29 @@ export default function SocialPage() {
   const topLifecycleStage =
     metrics && metrics.summary.byLifecycleStage.length > 0 ? metrics.summary.byLifecycleStage[0] : null
 
+  const linkedinFrom = dateRange.from ?? ''
+  const linkedinTo = dateRange.to ?? '9999-12-31'
+  const hasAnyLinkedInImport = Boolean(
+    linkedinImports?.followers || linkedinImports?.content || linkedinImports?.visitors,
+  )
+
+  const newFollowersInRange = sumInRange(linkedinImports?.followers?.daily, 'totalFollowers', linkedinFrom, linkedinTo)
+  const pageViewsInRange = sumInRange(linkedinImports?.visitors?.daily, 'totalPageViewsTotal', linkedinFrom, linkedinTo)
+  const uniqueVisitorsInRange = sumInRange(
+    linkedinImports?.visitors?.daily,
+    'totalUniqueVisitorsTotal',
+    linkedinFrom,
+    linkedinTo,
+  )
+  const impressionsInRange = sumInRange(linkedinImports?.content?.daily, 'impressionsTotal', linkedinFrom, linkedinTo)
+
+  // Audience breakdowns (Location/Job function/Seniority/Industry/Company
+  // size) aren't a time series in LinkedIn's export — they're a snapshot as
+  // of whenever the file was downloaded, so these are the top row of each
+  // category from the most recent import, not filtered by the date range.
+  const topLocation = linkedinImports?.followers?.breakdowns.location?.[0] ?? null
+  const topIndustry = linkedinImports?.followers?.breakdowns.industry?.[0] ?? null
+
   return (
     <main className="mx-auto w-full max-w-[1180px] px-4 py-6">
       <header className="mb-5">
@@ -277,6 +392,161 @@ export default function SocialPage() {
           selected date range.
         </p>
       </header>
+
+      {/* LinkedIn Page Analytics — manually imported (see header comment on
+          the LinkedIn state above for why this isn't live yet). Rendered
+          independent of the HubSpot status below. */}
+      <Card className="mb-4 gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[17px] font-semibold text-foreground">LinkedIn Page Analytics</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Manually imported from LinkedIn Page Analytics exports, until live API access is
+              approved.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xls,.xlsx"
+              className="hidden"
+              onChange={handleFileSelected}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9.5 rounded-[3px]"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploading ? 'Importing...' : 'Import LinkedIn export'}
+            </Button>
+          </div>
+        </div>
+
+        {uploadMessage ? (
+          <p className={`text-xs ${uploadMessage.type === 'error' ? 'text-destructive' : 'text-positive'}`}>
+            {uploadMessage.text}
+          </p>
+        ) : null}
+
+        {linkedinLoading ? (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <Skeleton key={index} className="h-[108px] rounded-[3px]" />
+            ))}
+          </div>
+        ) : !hasAnyLinkedInImport ? (
+          <p className="text-xs text-muted-foreground">
+            No LinkedIn data imported yet. Download a Followers, Content, or Visitors export from
+            your LinkedIn Page&apos;s Analytics tab and import it above — the file type is
+            detected automatically.
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {linkedinImports?.followers ? (
+                <Badge variant="neutral">
+                  Followers updated {formatUploadedAt(linkedinImports.followers.uploadedAt)}
+                </Badge>
+              ) : null}
+              {linkedinImports?.visitors ? (
+                <Badge variant="neutral">
+                  Visitors updated {formatUploadedAt(linkedinImports.visitors.uploadedAt)}
+                </Badge>
+              ) : null}
+              {linkedinImports?.content ? (
+                <Badge variant="neutral">
+                  Content updated {formatUploadedAt(linkedinImports.content.uploadedAt)}
+                </Badge>
+              ) : null}
+            </div>
+
+            <section className="grid grid-cols-1 gap-3 md:grid-cols-4" aria-label="LinkedIn summary">
+              <StatCard
+                label="New Followers"
+                value={linkedinImports?.followers ? formatNumber(newFollowersInRange) : '—'}
+                suppressed={!linkedinImports?.followers}
+                helper={linkedinImports?.followers ? undefined : 'Import a Followers export'}
+                tone="positive"
+              />
+              <StatCard
+                label="Page Views"
+                value={linkedinImports?.visitors ? formatNumber(pageViewsInRange) : '—'}
+                suppressed={!linkedinImports?.visitors}
+                helper={linkedinImports?.visitors ? `${formatNumber(uniqueVisitorsInRange)} unique visitors` : 'Import a Visitors export'}
+                tone="neutral"
+              />
+              <StatCard
+                label="Post Impressions"
+                value={linkedinImports?.content ? formatNumber(impressionsInRange) : '—'}
+                suppressed={!linkedinImports?.content}
+                helper={linkedinImports?.content ? undefined : 'Import a Content export'}
+                tone="neutral"
+              />
+              <StatCard
+                label="Top Follower Location"
+                value={topLocation ? topLocation.label : '—'}
+                suppressed={!topLocation}
+                helper={topLocation ? `${formatNumber(topLocation.count)} followers · as of last import` : undefined}
+                tone="neutral"
+              />
+            </section>
+
+            {topIndustry ? (
+              <p className="text-xs text-muted-foreground">
+                Top follower industry (as of last import): <span className="font-medium text-foreground">{topIndustry.label}</span>{' '}
+                ({formatNumber(topIndustry.count)} followers)
+              </p>
+            ) : null}
+
+            {linkedinImports?.content ? (
+              <div>
+                <p className="mb-2 text-xs font-medium text-foreground">Top posts in this date range</p>
+                {topLinkedInPosts.length > 0 ? (
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                          Post
+                        </TableHead>
+                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                          Posted
+                        </TableHead>
+                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                          Impressions
+                        </TableHead>
+                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                          Likes
+                        </TableHead>
+                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                          Comments
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {topLinkedInPosts.map((post) => (
+                        <TableRow key={String(post.id)} className="hover:bg-transparent">
+                          <TableCell className="max-w-80 truncate font-medium text-foreground">
+                            {String(post.postTitle ?? 'Untitled post')}
+                          </TableCell>
+                          <TableCell>{post.createdDate ? String(post.createdDate) : '—'}</TableCell>
+                          <TableCell>{formatNumber(Number(post.impressions) || 0)}</TableCell>
+                          <TableCell>{formatNumber(Number(post.likes) || 0)}</TableCell>
+                          <TableCell>{formatNumber(Number(post.comments) || 0)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <p className="text-xs text-muted-foreground">No posts in this date range.</p>
+                )}
+              </div>
+            ) : null}
+          </>
+        )}
+      </Card>
 
       {status === 'loading' ? <SocialMetricsSkeleton /> : null}
 
