@@ -77,7 +77,22 @@ function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
-type TopPage = { pageTitle: string; views: number; activeUsers: number; events: number; bounceRate: number }
+type TopPage = {
+  pageTitle: string
+  url: string | null
+  views: number
+  activeUsers: number
+  events: number
+  bounceRate: number
+}
+
+function pageUrl(hostName: string, path: string): string | null {
+  if (!path || path === '(not set)') return null
+  if (/^https?:\/\//i.test(path)) return path
+  if (!hostName || hostName === '(not set)') return path.startsWith('/') ? path : `/${path}`
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`
+  return `https://${hostName}${normalizedPath}`
+}
 
 // Live GA4 report data for the Executive Website Summary view — queried on
 // demand rather than cached/copied into Firestore, since GA4's Data API is
@@ -123,7 +138,7 @@ export async function getWebsiteMetrics(
     analyticsDataClient.runReport({
       property: `properties/${propertyId}`,
       dateRanges: [range],
-      dimensions: [{ name: 'pageTitle' }],
+      dimensions: [{ name: 'pageTitle' }, { name: 'hostName' }, { name: 'pagePathPlusQueryString' }],
       metrics: [
         { name: 'screenPageViews' },
         { name: 'activeUsers' },
@@ -158,6 +173,7 @@ export async function getWebsiteMetrics(
 
   const topPages: TopPage[] = (pageResponse.rows || []).map((row) => ({
     pageTitle: String(row.dimensionValues?.[0]?.value),
+    url: pageUrl(String(row.dimensionValues?.[1]?.value || ''), String(row.dimensionValues?.[2]?.value || '')),
     views: Number(row.metricValues?.[0]?.value),
     activeUsers: Number(row.metricValues?.[1]?.value),
     events: Number(row.metricValues?.[2]?.value),
@@ -175,7 +191,7 @@ export async function getWebsiteMetrics(
   const notFoundWarning = topPages.find((page) => /not.?found/i.test(page.pageTitle)) || null
 
   const largestEntryPoint =
-    topPages.length > 0 ? { pageTitle: topPages[0].pageTitle, views: topPages[0].views } : null
+    topPages.length > 0 ? { pageTitle: topPages[0].pageTitle, url: topPages[0].url, views: topPages[0].views } : null
 
   // "Fix first" surfaces whichever top-10 page has the worst bounce rate,
   // but only when that rate clears FIX_FIRST_BOUNCE_RATE_THRESHOLD.
@@ -202,6 +218,127 @@ export async function getWebsiteMetrics(
       fixFirst,
     },
   }
+}
+
+export type MonthlyGrowth = {
+  month: string // 'YYYY-MM'
+  activeUsers: number
+  newUsers: number
+}
+
+// Month-over-month growth trend for the Website page's chart — a longer
+// trailing window bucketed by GA4's `yearMonth` dimension, separate from
+// getWebsiteMetrics()'s single-range totals above. GA4 only returns rows for
+// months that had any activity, so months with zero activity are filled in
+// here rather than left as gaps in the chart's x-axis.
+export async function getWebsiteGrowth(propertyId: string, months = 6): Promise<MonthlyGrowth[]> {
+  const today = new Date()
+  const startOfRange = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - (months - 1), 1))
+
+  const [report] = await analyticsDataClient.runReport({
+    property: `properties/${propertyId}`,
+    dateRanges: [{ startDate: toIsoDate(startOfRange), endDate: toIsoDate(today) }],
+    dimensions: [{ name: 'yearMonth' }],
+    metrics: [{ name: 'activeUsers' }, { name: 'newUsers' }],
+  })
+
+  // GA4's yearMonth dimension comes back as an unpadded numeric string like
+  // "202601" — sliced into 'YYYY-MM' rather than reformatted via Date
+  // parsing, since it's not a real date (no day component).
+  const byMonth = new Map<string, { activeUsers: number; newUsers: number }>()
+  ;(report.rows || []).forEach((row) => {
+    const raw = String(row.dimensionValues?.[0]?.value)
+    const month = `${raw.slice(0, 4)}-${raw.slice(4, 6)}`
+    byMonth.set(month, {
+      activeUsers: Number(row.metricValues?.[0]?.value) || 0,
+      newUsers: Number(row.metricValues?.[1]?.value) || 0,
+    })
+  })
+
+  const result: MonthlyGrowth[] = []
+  for (let i = 0; i < months; i++) {
+    const d = new Date(Date.UTC(startOfRange.getUTCFullYear(), startOfRange.getUTCMonth() + i, 1))
+    const month = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+    result.push({ month, ...(byMonth.get(month) || { activeUsers: 0, newUsers: 0 }) })
+  }
+  return result
+}
+
+// Capped at 2 named channels + "Other" (3 series total): this app's
+// --chart-1/2/3/4/5 tokens only have one fully colorblind-safe 3-color
+// combination (1/2/4 — validated via the dataviz skill's script), so the
+// chart can't safely carry more categorical series than that without
+// picking colors outside the app's existing chart palette.
+const TOP_CHANNEL_COUNT = 2
+const OTHER_CHANNEL_LABEL = 'Other'
+
+export type ChannelGrowth = {
+  channels: string[]
+  points: Array<{ month: string; [channel: string]: number | string }>
+}
+
+// Sessions per month, broken down by GA4's channel grouping — for the
+// Website page's "where did traffic come from" chart. Ranks channels by
+// total sessions across the whole window and keeps only the top
+// TOP_CHANNEL_COUNT, folding everything else into "Other" (never generate/
+// cycle past the app's validated categorical set — see anti-patterns).
+export async function getTrafficByChannel(propertyId: string, months = 6): Promise<ChannelGrowth> {
+  const today = new Date()
+  const startOfRange = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - (months - 1), 1))
+
+  const [report] = await analyticsDataClient.runReport({
+    property: `properties/${propertyId}`,
+    dateRanges: [{ startDate: toIsoDate(startOfRange), endDate: toIsoDate(today) }],
+    dimensions: [{ name: 'yearMonth' }, { name: 'sessionDefaultChannelGroup' }],
+    metrics: [{ name: 'sessions' }],
+  })
+
+  const rows = (report.rows || []).map((row) => {
+    const raw = String(row.dimensionValues?.[0]?.value)
+    return {
+      month: `${raw.slice(0, 4)}-${raw.slice(4, 6)}`,
+      channel: String(row.dimensionValues?.[1]?.value) || 'Unassigned',
+      sessions: Number(row.metricValues?.[0]?.value) || 0,
+    }
+  })
+
+  const totalsByChannel = new Map<string, number>()
+  rows.forEach((row) => totalsByChannel.set(row.channel, (totalsByChannel.get(row.channel) || 0) + row.sessions))
+
+  const topChannels = [...totalsByChannel.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, TOP_CHANNEL_COUNT)
+    .map(([channel]) => channel)
+  const hasOther = totalsByChannel.size > topChannels.length
+  const channels = hasOther ? [...topChannels, OTHER_CHANNEL_LABEL] : topChannels
+
+  function bucketFor(channel: string): string {
+    return topChannels.includes(channel) ? channel : OTHER_CHANNEL_LABEL
+  }
+
+  const monthIds: string[] = []
+  for (let i = 0; i < months; i++) {
+    const d = new Date(Date.UTC(startOfRange.getUTCFullYear(), startOfRange.getUTCMonth() + i, 1))
+    monthIds.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`)
+  }
+
+  const points = monthIds.map((month) => {
+    const point: { month: string; [channel: string]: number | string } = { month }
+    channels.forEach((channel) => {
+      point[channel] = 0
+    })
+    return point
+  })
+  const pointByMonth = new Map(points.map((point) => [point.month, point]))
+
+  rows.forEach((row) => {
+    const point = pointByMonth.get(row.month)
+    if (!point) return
+    const bucket = bucketFor(row.channel)
+    point[bucket] = (Number(point[bucket]) || 0) + row.sessions
+  })
+
+  return { channels, points }
 }
 
 // "Sync" for GA4 is a freshness/health check, not a data-copy step: unlike
