@@ -175,6 +175,71 @@ export async function getSocialMetrics(
   )
 }
 
+export type CampaignInventoryRow = {
+  campaignId: string
+  campaignName: string
+  channelType: string
+  impressions: number
+  clicks: number
+  cost: number
+  sessions: number | null
+  newContacts: number
+  qualifiedLeads: number
+  costPerLead: number | null
+}
+
+export type ReconciliationRow = {
+  campaignId: string
+  campaignName: string
+  adsConversions: number
+  crmQualifiedLeads: number
+  variance: number
+}
+
+export type SearchTermRow = {
+  searchTerm: string
+  spend: number
+  clicks: number
+  costPerClick: number | null
+  negativeCandidate: boolean
+}
+
+export type AdvertisingInsights = {
+  range: MetricsDateRange
+  topStats: {
+    costPerQualifiedLead: number | null
+    qualifiedLeads: number
+    displayWaste: number
+    governingSource: string
+  }
+  staleNotice: string | null
+  topCampaigns: CampaignInventoryRow[]
+  campaignInventory: { rows: CampaignInventoryRow[]; total: CampaignInventoryRow }
+  conversionReconciliation: {
+    rows: ReconciliationRow[]
+    total: { adsConversions: number; crmQualifiedLeads: number; variance: number }
+  }
+  searchTerms: SearchTermRow[]
+}
+
+// Get the Advertising page's cross-system insights (Google Ads + HubSpot +
+// GA4) from the API
+export async function getAdvertisingInsights(
+  idToken: string,
+  projectId: string,
+  range: DateRange = {},
+): Promise<{ insights: AdvertisingInsights }> {
+  const params = new URLSearchParams()
+  if (range.from) params.set('from', range.from)
+  if (range.to) params.set('to', range.to)
+
+  const query = params.toString()
+  return apiFetch<{ insights: AdvertisingInsights }>(
+    `/api/projects/${projectId}/advertising${query ? `?${query}` : ''}`,
+    idToken,
+  )
+}
+
 export type SyncStatus = {
   provider: string
   connected: boolean

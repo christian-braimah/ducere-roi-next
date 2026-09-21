@@ -1,5 +1,5 @@
 // Shared across the /api/integrations routes.
-export const PROVIDERS = ['hubspot', 'google-analytics'] as const
+export const PROVIDERS = ['hubspot', 'google-analytics', 'google-ads'] as const
 export type Provider = (typeof PROVIDERS)[number]
 
 // The route/PROVIDERS spelling is kebab-case ('google-analytics', matching
@@ -11,4 +11,5 @@ export type Provider = (typeof PROVIDERS)[number]
 export const PROVIDER_FIELD: Record<Provider, string> = {
   hubspot: 'hubspot',
   'google-analytics': 'googleAnalytics',
+  'google-ads': 'googleAds',
 }
