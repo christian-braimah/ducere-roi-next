@@ -341,6 +341,44 @@ export async function getTrafficByChannel(propertyId: string, months = 6): Promi
   return { channels, points }
 }
 
+export type CampaignSessionStat = {
+  campaignName: string
+  sessions: number
+}
+
+// Sessions grouped by GA4's `sessionCampaignName` dimension — for the
+// Advertising page's "sessions per campaign" column. This only comes back
+// populated for sessions that carried a UTM `utm_campaign` (or Google
+// Ads' own auto-tagging, if GA4 and the Google Ads account are linked in
+// Google's UI) matching the Ads campaign name; unmatched traffic groups
+// under GA4's own '(not set)' bucket, which callers should treat as "no
+// attributable sessions" rather than a real campaign.
+export async function getSessionsByCampaign(
+  propertyId: string,
+  { startDate, endDate }: { startDate?: string; endDate?: string } = {},
+): Promise<{ range: { from: string; to: string }; byCampaign: CampaignSessionStat[] }> {
+  const today = new Date()
+  const twentyEightDaysAgo = new Date(today)
+  twentyEightDaysAgo.setUTCDate(twentyEightDaysAgo.getUTCDate() - 28)
+
+  const resolvedStartDate = startDate || toIsoDate(twentyEightDaysAgo)
+  const resolvedEndDate = endDate || toIsoDate(today)
+
+  const [report] = await analyticsDataClient.runReport({
+    property: `properties/${propertyId}`,
+    dateRanges: [{ startDate: resolvedStartDate, endDate: resolvedEndDate }],
+    dimensions: [{ name: 'sessionCampaignName' }],
+    metrics: [{ name: 'sessions' }],
+  })
+
+  const byCampaign: CampaignSessionStat[] = (report.rows || []).map((row) => ({
+    campaignName: String(row.dimensionValues?.[0]?.value),
+    sessions: Number(row.metricValues?.[0]?.value) || 0,
+  }))
+
+  return { range: { from: resolvedStartDate, to: resolvedEndDate }, byCampaign }
+}
+
 // "Sync" for GA4 is a freshness/health check, not a data-copy step: unlike
 // HubSpot/LinkedIn (where sync pulls campaigns/deals/ad spend into our own
 // costs/returns records), GA4 metrics are queried live on every

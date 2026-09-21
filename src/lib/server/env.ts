@@ -10,6 +10,8 @@ type Env = {
   frontendUrl: string
   firebaseProjectId: string
   hubspotServiceKey: string
+  googleAdsBigQueryDatasetId: string
+  googleAdsBigQueryProjectId: string
   ceoEmails: string[]
 }
 
@@ -39,6 +41,23 @@ export function getEnv(): Env {
     // hubspot/client.ts throws a clear error the moment something actually
     // tries to call HubSpot without it configured.
     hubspotServiceKey: process.env.HUBSPOT_SERVICE_KEY || '',
+    // Single account-wide BigQuery dataset ID (the output of BigQuery Data
+    // Transfer Service for Google Ads, set up once outside this app) — same
+    // "one org, one account-wide credential" model as hubspotServiceKey
+    // above, not a per-user value collected through the UI. Not in
+    // `required`: the rest of the app boots fine without it, and
+    // google-ads/googleAds.service.ts's isConfigured() is what every caller
+    // checks before using it.
+    googleAdsBigQueryDatasetId: process.env.GOOGLE_ADS_BIGQUERY_DATASET_ID || '',
+    // The GCP project the Ads BigQuery dataset actually lives in — NOT
+    // necessarily this app's own Firebase project. BigQuery Data Transfer
+    // Service for Google Ads is commonly set up under its own dedicated
+    // project (often an auto-generated project id), separate from
+    // whatever project runs Firestore/Firebase Auth. Defaults to
+    // firebaseProjectId only for the case where someone deliberately put
+    // the transfer in the same project; see google-ads/client.ts for where
+    // this is actually used.
+    googleAdsBigQueryProjectId: process.env.GOOGLE_ADS_BIGQUERY_PROJECT_ID || '',
     // Fixed CEO-role allowlist (comma-separated emails, case-insensitive) —
     // see roles.ts. No admin UI; anyone else who successfully logs in is
     // 'staff'.
