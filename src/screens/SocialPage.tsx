@@ -15,9 +15,19 @@ import {
 } from '../services/linkedinImportService'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { CircleAlert } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   Table,
   TableBody,
@@ -38,45 +48,44 @@ type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
 function SocialMetricsSkeleton() {
   return (
     <>
-      <div className="mb-4 flex items-center gap-2">
-        <Skeleton className="h-4 w-64" />
-      </div>
+      <Skeleton className="h-4 w-64" />
 
-      <section className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3" aria-label="Loading social summary">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Loading social summary">
         {Array.from({ length: 3 }).map((_, index) => (
-          <Card key={index} className="min-h-[108px] gap-1.5 rounded-[3px] px-3.5 py-3 shadow-none ring-0">
-            <Skeleton className="h-3.5 w-20" />
-            <Skeleton className="h-7 w-16" />
-            <Skeleton className="mt-auto h-3 w-24" />
+          <Card key={index} size="sm">
+            <CardHeader>
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-8 w-16" />
+            </CardHeader>
           </Card>
         ))}
       </section>
 
-      <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2">
         {Array.from({ length: 2 }).map((_, cardIndex) => (
-          <Card key={cardIndex} className="gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
-            <div>
-              <Skeleton className="h-[17px] w-32" />
-              <Skeleton className="mt-1.5 h-3 w-48" />
-            </div>
-            <div className="flex flex-col gap-3">
+          <Card key={cardIndex}>
+            <CardHeader>
+              <Skeleton className="h-5 w-32" />
+              <Skeleton className="h-4 w-48" />
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
               {Array.from({ length: 4 }).map((_, index) => (
                 <div key={index} className="flex items-center gap-4">
                   <Skeleton className="h-4 flex-[3]" />
                   <Skeleton className="h-4 flex-1" />
                 </div>
               ))}
-            </div>
+            </CardContent>
           </Card>
         ))}
       </div>
 
-      <Card className="mb-4 gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
-        <div>
-          <Skeleton className="h-[17px] w-48" />
-          <Skeleton className="mt-1.5 h-3 w-72" />
-        </div>
-        <div className="flex flex-col gap-3">
+      <Card>
+        <CardHeader>
+          <Skeleton className="h-5 w-48" />
+          <Skeleton className="h-4 w-72" />
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
           {Array.from({ length: 6 }).map((_, index) => (
             <div key={index} className="flex items-center gap-4">
               <Skeleton className="h-4 flex-[3]" />
@@ -86,7 +95,7 @@ function SocialMetricsSkeleton() {
               <Skeleton className="h-4 flex-1" />
             </div>
           ))}
-        </div>
+        </CardContent>
       </Card>
     </>
   )
@@ -162,7 +171,6 @@ export default function SocialPage() {
   const [linkedinImports, setLinkedinImports] = useState<LinkedInImports | null>(null)
   const [linkedinLoading, setLinkedinLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
-  const [uploadMessage, setUploadMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const fetchLinkedInImports = useCallback(async () => {
@@ -191,16 +199,12 @@ export default function SocialPage() {
     if (!file || !idToken || !currentProject) return
 
     setUploading(true)
-    setUploadMessage(null)
     try {
       const imported = await uploadLinkedInExport(idToken, currentProject.id, file)
-      setUploadMessage({ type: 'success', text: `Imported LinkedIn ${imported.kind} data from "${file.name}".` })
+      toast.success(`Imported LinkedIn ${imported.kind} data from "${file.name}".`)
       await fetchLinkedInImports()
     } catch (err) {
-      setUploadMessage({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to import this file',
-      })
+      toast.error(err instanceof Error ? err.message : 'Unable to import this file')
     } finally {
       setUploading(false)
     }
@@ -294,12 +298,7 @@ export default function SocialPage() {
     showDateRangeControls ? (
       <>
         <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
-        <Button
-          type="button"
-          onClick={handleApplyRange}
-          disabled={status === 'loading'}
-          className="h-9.5 rounded-[3px] bg-primary text-primary-foreground hover:bg-primary/90"
-        >
+        <Button type="button" onClick={handleApplyRange} disabled={status === 'loading'}>
           Apply
         </Button>
       </>
@@ -308,7 +307,7 @@ export default function SocialPage() {
 
   if (projectLoading) {
     return (
-      <main className="mx-auto w-full max-w-[1180px] px-4 py-6">
+      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
         <Spinner />
       </main>
     )
@@ -316,41 +315,34 @@ export default function SocialPage() {
 
   if (!currentProject) {
     return (
-      <main className="mx-auto w-full max-w-[1180px] px-4 py-6">
-        <header className="mb-5">
-          <h1 className="text-2xl font-semibold text-foreground">Social</h1>
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+        <header>
+          <h1 className="text-2xl font-semibold">Social</h1>
         </header>
-        <Card className="gap-4 rounded-[3px] px-5 py-4 shadow-none ring-0">
-          <div>
-            <h2 className="text-[17px] font-semibold text-foreground">
-              Create a project to get started
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+        <Card>
+          <CardHeader>
+            <CardTitle>Create a project to get started</CardTitle>
+            <CardDescription>
               Social analytics are tracked per project. Create your first project below.
-            </p>
-          </div>
-          <form className="flex flex-wrap items-end gap-3" onSubmit={handleCreateProject}>
-            <div className="flex min-w-55 flex-1 flex-col gap-1.5">
-              <Label htmlFor="project-name" className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                Project name
-              </Label>
-              <Input
-                id="project-name"
-                type="text"
-                required
-                value={newProjectName}
-                onChange={(event) => setNewProjectName(event.target.value)}
-                className="h-9.5 rounded-[3px]"
-              />
-            </div>
-            <Button
-              type="submit"
-              disabled={creatingProject}
-              className="h-9.5 rounded-[3px] bg-primary text-primary-foreground hover:bg-primary/90"
-            >
-              {creatingProject ? 'Creating...' : 'Create project'}
-            </Button>
-          </form>
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form className="flex flex-wrap items-end gap-3" onSubmit={handleCreateProject}>
+              <Field className="min-w-55 flex-1">
+                <FieldLabel htmlFor="project-name">Project name</FieldLabel>
+                <Input
+                  id="project-name"
+                  type="text"
+                  required
+                  value={newProjectName}
+                  onChange={(event) => setNewProjectName(event.target.value)}
+                />
+              </Field>
+              <Button type="submit" disabled={creatingProject}>
+                {creatingProject ? 'Creating...' : 'Create project'}
+              </Button>
+            </form>
+          </CardContent>
         </Card>
       </main>
     )
@@ -384,10 +376,10 @@ export default function SocialPage() {
   const topIndustry = linkedinImports?.followers?.breakdowns.industry?.[0] ?? null
 
   return (
-    <main className="mx-auto w-full max-w-[1180px] px-4 py-6">
-      <header className="mb-5">
-        <h1 className="text-2xl font-semibold text-foreground">Social</h1>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+      <header>
+        <h1 className="text-2xl font-semibold">Social</h1>
+        <p className="text-sm text-muted-foreground">
           HubSpot contacts and leads whose original traffic source was social media, for the
           selected date range.
         </p>
@@ -396,16 +388,14 @@ export default function SocialPage() {
       {/* LinkedIn Page Analytics — manually imported (see header comment on
           the LinkedIn state above for why this isn't live yet). Rendered
           independent of the HubSpot status below. */}
-      <Card className="mb-4 gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-[17px] font-semibold text-foreground">LinkedIn Page Analytics</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Manually imported from LinkedIn Page Analytics exports, until live API access is
-              approved.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
+      <Card>
+        <CardHeader>
+          <CardTitle>LinkedIn Page Analytics</CardTitle>
+          <CardDescription>
+            Manually imported from LinkedIn Page Analytics exports, until live API access is
+            approved.
+          </CardDescription>
+          <CardAction>
             <input
               ref={fileInputRef}
               type="file"
@@ -416,160 +406,154 @@ export default function SocialPage() {
             <Button
               type="button"
               variant="outline"
-              className="h-9.5 rounded-[3px]"
               disabled={uploading}
               onClick={() => fileInputRef.current?.click()}
             >
               {uploading ? 'Importing...' : 'Import LinkedIn export'}
             </Button>
-          </div>
-        </div>
+          </CardAction>
+        </CardHeader>
 
-        {uploadMessage ? (
-          <p className={`text-xs ${uploadMessage.type === 'error' ? 'text-destructive' : 'text-positive'}`}>
-            {uploadMessage.text}
-          </p>
-        ) : null}
-
-        {linkedinLoading ? (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, index) => (
-              <Skeleton key={index} className="h-[108px] rounded-[3px]" />
-            ))}
-          </div>
-        ) : !hasAnyLinkedInImport ? (
-          <p className="text-xs text-muted-foreground">
-            No LinkedIn data imported yet. Download a Followers, Content, or Visitors export from
-            your LinkedIn Page&apos;s Analytics tab and import it above — the file type is
-            detected automatically.
-          </p>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              {linkedinImports?.followers ? (
-                <Badge variant="secondary">
-                  Followers updated {formatUploadedAt(linkedinImports.followers.uploadedAt)}
-                </Badge>
-              ) : null}
-              {linkedinImports?.visitors ? (
-                <Badge variant="secondary">
-                  Visitors updated {formatUploadedAt(linkedinImports.visitors.uploadedAt)}
-                </Badge>
-              ) : null}
-              {linkedinImports?.content ? (
-                <Badge variant="secondary">
-                  Content updated {formatUploadedAt(linkedinImports.content.uploadedAt)}
-                </Badge>
-              ) : null}
+        <CardContent className="flex flex-col gap-4">
+          {linkedinLoading ? (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <Card key={index} size="sm">
+                  <CardHeader>
+                    <Skeleton className="h-4 w-20" />
+                    <Skeleton className="h-8 w-16" />
+                  </CardHeader>
+                </Card>
+              ))}
             </div>
-
-            <section className="grid grid-cols-1 gap-3 md:grid-cols-4" aria-label="LinkedIn summary">
-              <StatCard
-                label="New Followers"
-                value={linkedinImports?.followers ? formatNumber(newFollowersInRange) : '—'}
-                suppressed={!linkedinImports?.followers}
-                helper={linkedinImports?.followers ? undefined : 'Import a Followers export'}
-                tone="positive"
-              />
-              <StatCard
-                label="Page Views"
-                value={linkedinImports?.visitors ? formatNumber(pageViewsInRange) : '—'}
-                suppressed={!linkedinImports?.visitors}
-                helper={linkedinImports?.visitors ? `${formatNumber(uniqueVisitorsInRange)} unique visitors` : 'Import a Visitors export'}
-                tone="neutral"
-              />
-              <StatCard
-                label="Post Impressions"
-                value={linkedinImports?.content ? formatNumber(impressionsInRange) : '—'}
-                suppressed={!linkedinImports?.content}
-                helper={linkedinImports?.content ? undefined : 'Import a Content export'}
-                tone="neutral"
-              />
-              <StatCard
-                label="Top Follower Location"
-                value={topLocation ? topLocation.label : '—'}
-                suppressed={!topLocation}
-                helper={topLocation ? `${formatNumber(topLocation.count)} followers · as of last import` : undefined}
-                tone="neutral"
-              />
-            </section>
-
-            {topIndustry ? (
-              <p className="text-xs text-muted-foreground">
-                Top follower industry (as of last import): <span className="font-medium text-foreground">{topIndustry.label}</span>{' '}
-                ({formatNumber(topIndustry.count)} followers)
-              </p>
-            ) : null}
-
-            {linkedinImports?.content ? (
-              <div>
-                <p className="mb-2 text-xs font-medium text-foreground">Top posts in this date range</p>
-                {topLinkedInPosts.length > 0 ? (
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="hover:bg-transparent">
-                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                          Post
-                        </TableHead>
-                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                          Posted
-                        </TableHead>
-                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                          Impressions
-                        </TableHead>
-                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                          Likes
-                        </TableHead>
-                        <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                          Comments
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {topLinkedInPosts.map((post) => (
-                        <TableRow key={String(post.id)} className="hover:bg-transparent">
-                          <TableCell className="max-w-80 truncate font-medium text-foreground">
-                            {String(post.postTitle ?? 'Untitled post')}
-                          </TableCell>
-                          <TableCell>{post.createdDate ? String(post.createdDate) : '—'}</TableCell>
-                          <TableCell>{formatNumber(Number(post.impressions) || 0)}</TableCell>
-                          <TableCell>{formatNumber(Number(post.likes) || 0)}</TableCell>
-                          <TableCell>{formatNumber(Number(post.comments) || 0)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                ) : (
-                  <p className="text-xs text-muted-foreground">No posts in this date range.</p>
-                )}
+          ) : !hasAnyLinkedInImport ? (
+            <p className="text-muted-foreground">
+              No LinkedIn data imported yet. Download a Followers, Content, or Visitors export from
+              your LinkedIn Page&apos;s Analytics tab and import it above — the file type is
+              detected automatically.
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                {linkedinImports?.followers ? (
+                  <Badge variant="secondary">
+                    Followers updated {formatUploadedAt(linkedinImports.followers.uploadedAt)}
+                  </Badge>
+                ) : null}
+                {linkedinImports?.visitors ? (
+                  <Badge variant="secondary">
+                    Visitors updated {formatUploadedAt(linkedinImports.visitors.uploadedAt)}
+                  </Badge>
+                ) : null}
+                {linkedinImports?.content ? (
+                  <Badge variant="secondary">
+                    Content updated {formatUploadedAt(linkedinImports.content.uploadedAt)}
+                  </Badge>
+                ) : null}
               </div>
-            ) : null}
-          </>
-        )}
+
+              <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="LinkedIn summary">
+                <StatCard
+                  label="New Followers"
+                  value={linkedinImports?.followers ? formatNumber(newFollowersInRange) : '—'}
+                  suppressed={!linkedinImports?.followers}
+                  helper={linkedinImports?.followers ? undefined : 'Import a Followers export'}
+                  tone="positive"
+                />
+                <StatCard
+                  label="Page Views"
+                  value={linkedinImports?.visitors ? formatNumber(pageViewsInRange) : '—'}
+                  suppressed={!linkedinImports?.visitors}
+                  helper={linkedinImports?.visitors ? `${formatNumber(uniqueVisitorsInRange)} unique visitors` : 'Import a Visitors export'}
+                  tone="neutral"
+                />
+                <StatCard
+                  label="Post Impressions"
+                  value={linkedinImports?.content ? formatNumber(impressionsInRange) : '—'}
+                  suppressed={!linkedinImports?.content}
+                  helper={linkedinImports?.content ? undefined : 'Import a Content export'}
+                  tone="neutral"
+                />
+                <StatCard
+                  label="Top Follower Location"
+                  value={topLocation ? topLocation.label : '—'}
+                  suppressed={!topLocation}
+                  helper={topLocation ? `${formatNumber(topLocation.count)} followers · as of last import` : undefined}
+                  tone="neutral"
+                />
+              </section>
+
+              {topIndustry ? (
+                <p className="text-muted-foreground">
+                  Top follower industry (as of last import): <span className="font-medium text-foreground">{topIndustry.label}</span>{' '}
+                  ({formatNumber(topIndustry.count)} followers)
+                </p>
+              ) : null}
+
+              {linkedinImports?.content ? (
+                <div className="flex flex-col gap-2">
+                  <p className="font-medium">Top posts in this date range</p>
+                  {topLinkedInPosts.length > 0 ? (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Post</TableHead>
+                          <TableHead>Posted</TableHead>
+                          <TableHead>Impressions</TableHead>
+                          <TableHead>Likes</TableHead>
+                          <TableHead>Comments</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {topLinkedInPosts.map((post) => (
+                          <TableRow key={String(post.id)}>
+                            <TableCell className="max-w-80 truncate font-medium">
+                              {String(post.postTitle ?? 'Untitled post')}
+                            </TableCell>
+                            <TableCell>{post.createdDate ? String(post.createdDate) : '—'}</TableCell>
+                            <TableCell>{formatNumber(Number(post.impressions) || 0)}</TableCell>
+                            <TableCell>{formatNumber(Number(post.likes) || 0)}</TableCell>
+                            <TableCell>{formatNumber(Number(post.comments) || 0)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <p className="text-muted-foreground">No posts in this date range.</p>
+                  )}
+                </div>
+              ) : null}
+            </>
+          )}
+        </CardContent>
       </Card>
 
       {status === 'loading' ? <SocialMetricsSkeleton /> : null}
 
       {status === 'error' ? (
-        <Card className="rounded-[3px] px-5 py-4 shadow-none ring-0">
-          <p className="text-xs text-destructive">{errorMessage}</p>
-        </Card>
+        <Alert variant="destructive">
+          <CircleAlert />
+          <AlertTitle>Unable to load social metrics</AlertTitle>
+          <AlertDescription>{errorMessage}</AlertDescription>
+        </Alert>
       ) : null}
 
       {status === 'not-connected' ? (
-        <Card className="gap-2 rounded-[3px] px-5 py-4 shadow-none ring-0">
-          <h2 className="text-[17px] font-semibold text-foreground">HubSpot isn&apos;t connected</h2>
-          <p className="text-xs text-muted-foreground">
-            This app connects to HubSpot with one account-wide Service Key set at deploy time,
-            not a key entered here. Set the <code>HUBSPOT_SERVICE_KEY</code> environment variable
-            and redeploy to start pulling social contact metrics.
-          </p>
+        <Card>
+          <CardHeader>
+            <CardTitle>HubSpot isn&apos;t connected</CardTitle>
+            <CardDescription>
+              This app connects to HubSpot with one account-wide Service Key set at deploy time,
+              not a key entered here. Set the <code>HUBSPOT_SERVICE_KEY</code> environment variable
+              and redeploy to start pulling social contact metrics.
+            </CardDescription>
+          </CardHeader>
         </Card>
       ) : null}
 
       {status === 'loaded' && metrics ? (
         <>
-          <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">Data note:</span>
             <span>
               HubSpot social-sourced contacts for {metrics.range.from} to {metrics.range.to}.
@@ -577,13 +561,13 @@ export default function SocialPage() {
           </div>
 
           {metrics.truncated ? (
-            <p className="mb-4 text-xs text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               Showing the most recent 100 of {formatNumber(metrics.summary.totalSocialContacts)}{' '}
               social contacts; network/lifecycle breakdowns reflect this sample.
             </p>
           ) : null}
 
-          <section className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3" aria-label="Social summary">
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Social summary">
             <StatCard
               label="Total Social Contacts"
               value={formatNumber(metrics.summary.totalSocialContacts)}
@@ -605,123 +589,107 @@ export default function SocialPage() {
             />
           </section>
 
-          <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Card className="gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
-              <div>
-                <h2 className="text-[17px] font-semibold text-foreground">By network</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Social contacts grouped by originating network.
-                </p>
-              </div>
-              {metrics.summary.byNetwork.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow className="hover:bg-transparent">
-                      <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                        Network
-                      </TableHead>
-                      <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                        Contacts
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {metrics.summary.byNetwork.map((entry) => (
-                      <TableRow key={entry.network} className="hover:bg-transparent">
-                        <TableCell className="font-medium text-foreground">{entry.network}</TableCell>
-                        <TableCell>{formatNumber(entry.count)}</TableCell>
+          <div className="grid gap-4 md:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>By network</CardTitle>
+                <CardDescription>Social contacts grouped by originating network.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {metrics.summary.byNetwork.length > 0 ? (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Network</TableHead>
+                        <TableHead>Contacts</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  No social-sourced contacts in this date range.
-                </p>
-              )}
+                    </TableHeader>
+                    <TableBody>
+                      {metrics.summary.byNetwork.map((entry) => (
+                        <TableRow key={entry.network}>
+                          <TableCell className="font-medium">{entry.network}</TableCell>
+                          <TableCell>{formatNumber(entry.count)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <p className="text-muted-foreground">
+                    No social-sourced contacts in this date range.
+                  </p>
+                )}
+              </CardContent>
             </Card>
 
-            <Card className="gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
-              <div>
-                <h2 className="text-[17px] font-semibold text-foreground">By lifecycle stage</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Social contacts grouped by HubSpot lifecycle stage.
-                </p>
-              </div>
-              {metrics.summary.byLifecycleStage.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow className="hover:bg-transparent">
-                      <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                        Stage
-                      </TableHead>
-                      <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                        Contacts
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {metrics.summary.byLifecycleStage.map((entry) => (
-                      <TableRow key={entry.stage} className="hover:bg-transparent">
-                        <TableCell className="font-medium text-foreground">{entry.stage}</TableCell>
-                        <TableCell>{formatNumber(entry.count)}</TableCell>
+            <Card>
+              <CardHeader>
+                <CardTitle>By lifecycle stage</CardTitle>
+                <CardDescription>Social contacts grouped by HubSpot lifecycle stage.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {metrics.summary.byLifecycleStage.length > 0 ? (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Stage</TableHead>
+                        <TableHead>Contacts</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  No social-sourced contacts in this date range.
-                </p>
-              )}
+                    </TableHeader>
+                    <TableBody>
+                      {metrics.summary.byLifecycleStage.map((entry) => (
+                        <TableRow key={entry.stage}>
+                          <TableCell className="font-medium">{entry.stage}</TableCell>
+                          <TableCell>{formatNumber(entry.count)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <p className="text-muted-foreground">
+                    No social-sourced contacts in this date range.
+                  </p>
+                )}
+              </CardContent>
             </Card>
           </div>
 
-          <Card className="mb-4 gap-3 rounded-[3px] px-5 py-4 shadow-none ring-0">
-            <div>
-              <h2 className="text-[17px] font-semibold text-foreground">Recent social contacts</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+          <Card>
+            <CardHeader>
+              <CardTitle>Recent social contacts</CardTitle>
+              <CardDescription>
                 Name, email, network, and lifecycle stage for the current period.
-              </p>
-            </div>
-            {metrics.contacts.length > 0 ? (
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                      Name
-                    </TableHead>
-                    <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                      Email
-                    </TableHead>
-                    <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                      Network
-                    </TableHead>
-                    <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                      Created
-                    </TableHead>
-                    <TableHead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-                      Lifecycle Stage
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {metrics.contacts.map((contact) => (
-                    <TableRow key={contact.id} className="hover:bg-transparent">
-                      <TableCell className="font-medium text-foreground">{contact.name}</TableCell>
-                      <TableCell>{contact.email || '—'}</TableCell>
-                      <TableCell>{contact.network}</TableCell>
-                      <TableCell>{contact.createdAt ? new Date(contact.createdAt).toLocaleDateString() : '—'}</TableCell>
-                      <TableCell>{contact.lifecycleStage || 'Unknown'}</TableCell>
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {metrics.contacts.length > 0 ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Email</TableHead>
+                      <TableHead>Network</TableHead>
+                      <TableHead>Created</TableHead>
+                      <TableHead>Lifecycle Stage</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                No social-sourced contacts in this date range.
-              </p>
-            )}
+                  </TableHeader>
+                  <TableBody>
+                    {metrics.contacts.map((contact) => (
+                      <TableRow key={contact.id}>
+                        <TableCell className="font-medium">{contact.name}</TableCell>
+                        <TableCell>{contact.email || '—'}</TableCell>
+                        <TableCell>{contact.network}</TableCell>
+                        <TableCell>{contact.createdAt ? new Date(contact.createdAt).toLocaleDateString() : '—'}</TableCell>
+                        <TableCell>{contact.lifecycleStage || 'Unknown'}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <p className="text-muted-foreground">
+                  No social-sourced contacts in this date range.
+                </p>
+              )}
+            </CardContent>
           </Card>
         </>
       ) : null}
