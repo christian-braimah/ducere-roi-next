@@ -1,0 +1,77 @@
+// Decides when the Overview page's AI overview is regenerated, so the model
+// is called roughly once a day per project — never per page view:
+//   - any period doc or lead outcome it was built from changed → regenerate
+//   - the year still has live data coming in and it's a new day → regenerate
+//   - otherwise → serve the stored overview
+// Complete quarters additionally reuse their stored raw figures (see
+// facts.ts), so a closed quarter reads the same until its inputs change.
+import { createHash } from 'node:crypto'
+import type { AiOverview } from '@/lib/aiOverview/types'
+import { AppError } from '../AppError'
+import * as periodsService from '../periods.service'
+import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
+import * as aiOverviewsRepo from '../firestore/aiOverviews.repo'
+import { quarterRange, todayIso } from '../quarters'
+import { buildQuarterFacts } from './facts'
+import { generateNarrative } from './narrative'
+
+// Minimum gap between manual regenerations, to stay well inside the
+// Gemini free tier's rate limits.
+const REGENERATE_COOLDOWN_MS = 5 * 60 * 1000
+
+function sha1(value: unknown): string {
+  return createHash('sha1').update(JSON.stringify(value)).digest('hex')
+}
+
+export async function getAiOverview({
+  uid,
+  projectId,
+  year,
+  force = false,
+}: {
+  uid: string
+  projectId: string
+  year: number
+  force?: boolean
+}): Promise<AiOverview> {
+  const today = todayIso()
+  if (quarterRange(year, 1).from > today) throw new AppError(400, `${year} hasn't started yet`)
+
+  // The previous Q4 is included because it's Q1's comparison baseline.
+  const [periods, outcomes, stored] = await Promise.all([
+    periodsService.listPeriods(projectId),
+    leadOutcomesRepo.getAll(),
+    aiOverviewsRepo.get(projectId, year),
+  ])
+  const relevantPeriods = periods.filter((p) => p.id >= `${year - 1}-10` && p.id <= `${year}-12`)
+  const outcomesKey = sha1(
+    Object.values(outcomes)
+      .map((o) => [o.id, o.outcome, o.outcomeUpdatedAt])
+      .sort(),
+  )
+  const inputsKey = sha1({ relevantPeriods, outcomesKey })
+  const yearStillLive = quarterRange(year, 4).to >= today
+
+  if (stored && !force) {
+    const inputsUnchanged = stored.inputsKey === inputsKey
+    const freshToday = !yearStillLive || stored.dayKey === today
+    if (inputsUnchanged && freshToday) return stored.overview
+  }
+
+  if (force && stored && Date.now() - Date.parse(stored.overview.generatedAt) < REGENERATE_COOLDOWN_MS) {
+    throw new AppError(429, 'The overview was regenerated a few minutes ago. Try again shortly.')
+  }
+
+  const { facts, rawCache } = await buildQuarterFacts({
+    uid,
+    year,
+    periods: relevantPeriods,
+    outcomesKey,
+    cache: stored?.rawCache ?? {},
+  })
+  const { narrative, source, model } = await generateNarrative(facts)
+  const overview: AiOverview = { facts, narrative, source, model, generatedAt: new Date().toISOString() }
+
+  await aiOverviewsRepo.set(projectId, year, { overview, rawCache, inputsKey, dayKey: today })
+  return overview
+}

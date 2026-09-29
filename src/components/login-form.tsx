@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useAuth } from '@/context/AuthContext'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Field,
   FieldDescription,
@@ -58,19 +58,29 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
 
   return (
     <div className={cn('flex flex-col gap-6', className)} {...props}>
-      <Card className="overflow-hidden rounded-[3px] p-0 shadow-none ring-0">
-        <CardContent className="grid p-0 md:grid-cols-2">
-          <form onSubmit={handleSubmit} className="p-6 md:p-8">
+      <Card>
+        <CardHeader className="text-center">
+          <CardTitle className="text-xl">Welcome back</CardTitle>
+          <CardDescription>Sign in to Ducere Marketing Performance</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit}>
             <FieldGroup>
-              <div className="flex flex-col items-center gap-2 text-center">
-                <h1 className="text-2xl font-semibold text-foreground">Sign in</h1>
-                <p className="text-balance text-muted-foreground">
-                  Use your existing account to access Ducere Marketing Performance.
-                </p>
-              </div>
-
+              {GOOGLE_LOGIN_ENABLED ? (
+                <>
+                  <Field>
+                    <Button variant="outline" type="button">
+                      <GoogleIcon />
+                      Continue with Google
+                    </Button>
+                  </Field>
+                  <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card">
+                    Or continue with
+                  </FieldSeparator>
+                </>
+              ) : null}
               <Field>
-                <FieldLabel htmlFor="email">Email address</FieldLabel>
+                <FieldLabel htmlFor="email">Email</FieldLabel>
                 <Input
                   id="email"
                   type="email"
@@ -78,10 +88,8 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
                   required
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  className="h-10 rounded-[3px]"
                 />
               </Field>
-
               <Field>
                 <FieldLabel htmlFor="password">Password</FieldLabel>
                 <Input
@@ -91,49 +99,23 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
                   required
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  className="h-10 rounded-[3px]"
                 />
               </Field>
-
               <FieldError errors={error ? [{ message: error }] : undefined} />
-
               <Field>
-                <Button
-                  type="submit"
-                  disabled={submitting}
-                  className="h-10.5 rounded-[3px] bg-primary text-primary-foreground hover:bg-primary/90"
-                >
+                <Button type="submit" disabled={submitting}>
                   {submitting ? 'Signing in...' : 'Sign in'}
                 </Button>
+                <FieldDescription className="text-center">
+                  Having trouble signing in? Contact your Grayjoy administrator.
+                </FieldDescription>
               </Field>
-
-              {GOOGLE_LOGIN_ENABLED ? (
-                <>
-                  <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card">
-                    Or continue with
-                  </FieldSeparator>
-                  <Field>
-                    <Button variant="outline" type="button" className="rounded-[3px]">
-                      <GoogleIcon className="size-4" />
-                      Continue with Google
-                    </Button>
-                  </Field>
-                </>
-              ) : null}
-
-              <FieldDescription className="text-center">
-                Having trouble signing in? Contact your Grayjoy administrator.
-              </FieldDescription>
             </FieldGroup>
           </form>
-
-        
         </CardContent>
       </Card>
-
       <FieldDescription className="px-6 text-center">
-        Marketing performance only. This dashboard contains no client investment or portfolio
-        data.
+        Marketing performance only. This dashboard contains no client investment or portfolio data.
       </FieldDescription>
     </div>
   )

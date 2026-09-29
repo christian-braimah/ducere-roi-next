@@ -10,7 +10,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     <SidebarProvider>
       <Sidebar />
       <SidebarInset>
-        <div className="flex items-center gap-2 border-b border-border px-4 py-2 md:hidden">
+        <div className="flex items-center gap-2 border-b px-4 py-2 md:hidden">
           <SidebarTrigger />
           <span className="text-sm font-medium">Ducere · Marketing Performance</span>
         </div>

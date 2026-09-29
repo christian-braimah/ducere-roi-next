@@ -46,7 +46,7 @@ function numberAt(point: TrendPoint, key: string): number {
 
 // Generic month-over-month line chart — used for the Website page's Active/
 // New users, the Website page's traffic-by-channel breakdown, and the
-// Overview page's Investment/Revenue trend. Plain SVG, no charting library.
+// Overview page's Investment/Revenue trend. Built on shadcn Chart (Recharts).
 // Per the dataviz skill: 2px lines, 4px end-markers with a surface ring, a
 // legend for >= 2 series, direct end-labels, and a crosshair+tooltip hover
 // layer. `series` must be a fixed, pre-validated categorical set (see
@@ -106,7 +106,6 @@ export default function GrowthChart({
               const month = String(label)
               return `${monthLabel(month)} ${month.split('-')[0]}`
             }}
-            valueFormatter={(value) => Number(value || 0).toLocaleString('en-US')}
           />
         }
       />
@@ -116,7 +115,7 @@ export default function GrowthChart({
 
   if (type === 'area') {
     return (
-      <ChartContainer config={chartConfig} aria-label={ariaLabel}>
+      <ChartContainer config={chartConfig} aria-label={ariaLabel} className="aspect-auto h-64 w-full">
         <AreaChart data={data} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
           {commonAxes}
           {series.map((item) => (
@@ -138,7 +137,7 @@ export default function GrowthChart({
 
   if (type === 'bar') {
     return (
-      <ChartContainer config={chartConfig} aria-label={ariaLabel}>
+      <ChartContainer config={chartConfig} aria-label={ariaLabel} className="aspect-auto h-64 w-full">
         <BarChart data={data} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
           {commonAxes}
           {series.map((item) => (
@@ -147,7 +146,7 @@ export default function GrowthChart({
               dataKey={item.key}
               name={item.label}
               fill={item.color}
-              radius={[3, 3, 0, 0]}
+              radius={4}
             />
           ))}
         </BarChart>
@@ -156,7 +155,7 @@ export default function GrowthChart({
   }
 
   return (
-    <ChartContainer config={chartConfig} aria-label={ariaLabel}>
+    <ChartContainer config={chartConfig} aria-label={ariaLabel} className="aspect-auto h-64 w-full">
       <LineChart data={data} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
         {commonAxes}
         {series.map((item) => (

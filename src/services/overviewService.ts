@@ -56,25 +56,22 @@ type OverviewBase = {
 
 export type PeriodTrendPoint = { month: string; investment: number; revenueYear1: number }
 
-export type CeoOverview = OverviewBase & {
-  role: 'ceo'
+export type Overview = OverviewBase & {
   trend: PeriodTrendPoint[]
   investment: number
   agreedFee: number
+  /** All-in: total investment per qualified lead. */
   costPerLead: number | null
+  mediaSpend: number
+  mediaSpendBySource: MediaSpend
+  /** Where the Google Ads part of mediaSpend came from. */
+  googleAdsSpendSource: 'bigquery' | 'manual'
+  /** Media only: media spend per qualified lead. */
+  mediaCostPerLead: number | null
+  mediaDriftGap: number | null
   assumptions: Assumptions
   return: ReturnResult
 }
-
-export type StaffOverview = OverviewBase & {
-  role: 'staff'
-  mediaSpend: number
-  mediaSpendBySource: MediaSpend
-  costPerLead: number | null
-  mediaDriftGap: number | null
-}
-
-export type Overview = CeoOverview | StaffOverview
 
 export async function getOverview(idToken: string, projectId: string, periodId?: string): Promise<Overview> {
   const params = new URLSearchParams()
@@ -87,7 +84,9 @@ export async function updatePeriod(
   idToken: string,
   projectId: string,
   periodId: string,
-  data: Partial<{ investment: number; agreedFee: number; assumptions: Assumptions; commentary: Commentary; mediaSpend: MediaSpend; reach: Reach }>,
+  // mediaSpend may be partial: the period is merge-saved, so sending only
+  // `linkedin` leaves the stored Google Ads figure untouched.
+  data: Partial<{ investment: number; agreedFee: number; assumptions: Assumptions; commentary: Commentary; mediaSpend: Partial<MediaSpend>; reach: Reach }>,
 ) {
   return apiFetch<{ period: PeriodInfo }>(`/api/projects/${projectId}/overview/periods/${periodId}`, idToken, {
     method: 'PATCH',

@@ -1,0 +1,117 @@
+// Shared (server + browser) shapes for the Overview page's AI overview.
+// Kept free of any server-only imports so the client can import the types.
+//
+// The split that matters: `QuarterFacts` is computed deterministically in
+// code (every number, delta and direction), and `AiNarrative` is the only
+// part a language model writes. The UI renders the facts table straight
+// from `QuarterFacts`, so the narrative can always be checked against it.
+
+export type QuarterKey = `${number}-Q${1 | 2 | 3 | 4}`
+
+export type QuarterStatus = 'complete' | 'inProgress' | 'notStarted'
+
+export type MetricKey =
+  | 'investment'
+  | 'mediaSpend'
+  | 'qualifiedLeads'
+  | 'becameClient'
+  | 'costPerLead'
+  | 'mediaCostPerLead'
+  | 'websiteActiveUsers'
+  | 'websiteNewUsers'
+  | 'contactFormSubmissions'
+  | 'socialContacts'
+  | 'linkedinReach'
+  | 'adsSpend'
+  | 'adsClicks'
+  | 'adsConversions'
+
+export type MetricUnit = 'count' | 'usd'
+
+// live = pulled from an integration (GA4/HubSpot/Google Ads);
+// manual = typed in by staff on the Overview page; computed = derived here.
+export type MetricKind = 'live' | 'manual' | 'computed'
+
+// Whether "up" is good news. Spend is neutral — more or less of it isn't
+// inherently good or bad on its own.
+export type MetricPolarity = 'upIsGood' | 'downIsGood' | 'neutral'
+
+export type Direction = 'up' | 'down' | 'flat'
+
+export type MetricChange = {
+  abs: number
+  /** Null when the baseline is zero (a percentage would be meaningless). */
+  pct: number | null
+  direction: Direction
+  /** Null for neutral-polarity metrics. */
+  good: boolean | null
+  /** Pre-formatted, e.g. "+21%" or "+3" when pct is null. */
+  display: string
+}
+
+export type QuarterValue = {
+  value: number | null
+  display: string
+  /** Set when the figure is known to be incomplete for this quarter. */
+  note?: string
+}
+
+export type MetricFacts = {
+  key: MetricKey
+  label: string
+  unit: MetricUnit
+  kind: MetricKind
+  polarity: MetricPolarity
+  /** One entry per `QuarterFacts.quarters`, same order. */
+  values: QuarterValue[]
+  /** Change for the focus quarter against its comparison baseline. */
+  change: MetricChange | null
+  /** The baseline the focus-quarter change was measured against. */
+  baseline: QuarterValue | null
+}
+
+export type QuarterInfo = {
+  key: QuarterKey
+  label: string
+  from: string
+  to: string
+  status: QuarterStatus
+}
+
+export type QuarterFacts = {
+  year: number
+  asOf: string
+  quarters: QuarterInfo[]
+  /** The latest quarter with data — in progress, or the last complete one. */
+  focus: {
+    key: QuarterKey
+    label: string
+    toDate: boolean
+    comparedTo: string
+    comparedToDetail: string
+  }
+  metrics: MetricFacts[]
+  /** Sources that couldn't be read, e.g. "Google Ads is not configured". */
+  unavailable: string[]
+}
+
+export type AiNarrativePoint = {
+  metric: MetricKey
+  direction: Direction
+  text: string
+}
+
+export type AiNarrative = {
+  headline: string
+  points: AiNarrativePoint[]
+  watch: string | null
+}
+
+export type AiOverview = {
+  facts: QuarterFacts
+  narrative: AiNarrative
+  /** 'template' when no model is configured or the model's output failed checks. */
+  source: 'gemini' | 'template'
+  model: string | null
+  generatedAt: string
+}
