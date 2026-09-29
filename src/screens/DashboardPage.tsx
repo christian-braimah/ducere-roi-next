@@ -515,7 +515,7 @@ export default function DashboardPage() {
               <CardTitle>Investment and output</CardTitle>
               <CardDescription>Spend for the month is entered on the Advertising page.</CardDescription>
               <CardAction>
-                <Button variant="outline" size="sm" render={<Link href="/ads#monthly-inputs" />}>
+                <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/ads#monthly-inputs" />}>
                   Edit monthly inputs
                 </Button>
               </CardAction>
