@@ -29,6 +29,14 @@ import {
   type DateRange,
 } from '../quarters'
 
+// Every source failure below is logged before it becomes a "—" in the
+// table, so a missing figure can always be traced to its cause.
+function logFailure(source: string, range: DateRange) {
+  return (err: unknown) => {
+    console.error(`AI overview: ${source} failed for ${range.from}..${range.to}`, err instanceof Error ? err.message : err)
+  }
+}
+
 type Raw = Partial<Record<MetricKey, { value: number | null; note?: string }>>
 
 // What one quarter's raw figures were computed from, so a complete
@@ -139,7 +147,8 @@ async function collectRaw(
         const note = truncated ? 'May be understated (HubSpot search limit)' : undefined
         raw.qualifiedLeads = { value: leads.length, note }
         raw.becameClient = { value: leads.filter((l) => l.outcome === 'Became client').length, note }
-      })().catch(() => {
+      })().catch((err) => {
+        logFailure('HubSpot qualified leads', range)(err)
         raw.qualifiedLeads = { value: null, note: 'Unavailable' }
         raw.becameClient = { value: null, note: 'Unavailable' }
       }),
@@ -148,7 +157,8 @@ async function collectRaw(
         .then((r) => {
           raw.contactFormSubmissions = r.unavailableReason ? { value: null, note: 'Unavailable' } : { value: r.totalSubmissions }
         })
-        .catch(() => {
+        .catch((err) => {
+          logFailure('HubSpot contact forms', range)(err)
           raw.contactFormSubmissions = { value: null, note: 'Unavailable' }
         }),
       hubspotService
@@ -157,7 +167,8 @@ async function collectRaw(
           // `totalSocialContacts` is HubSpot's true total, not the page size.
           raw.socialContacts = { value: r.summary.totalSocialContacts }
         })
-        .catch(() => {
+        .catch((err) => {
+          logFailure('HubSpot social contacts', range)(err)
           raw.socialContacts = { value: null, note: 'Unavailable' }
         }),
     )
@@ -171,7 +182,8 @@ async function collectRaw(
           raw.websiteActiveUsers = { value: r.activeUsers }
           raw.websiteNewUsers = { value: r.newUsers }
         })
-        .catch(() => {
+        .catch((err) => {
+          logFailure('GA4 user totals', range)(err)
           raw.websiteActiveUsers = { value: null, note: 'Unavailable' }
           raw.websiteNewUsers = { value: null, note: 'Unavailable' }
         }),
@@ -188,7 +200,8 @@ async function collectRaw(
           raw.adsClicks = { value: campaigns.reduce((s, c) => s + c.clicks, 0) }
           raw.adsConversions = { value: campaigns.reduce((s, c) => s + c.conversions, 0) }
         })
-        .catch(() => {
+        .catch((err) => {
+          logFailure('Google Ads campaign stats', range)(err)
           raw.adsSpend = { value: null, note: 'Unavailable' }
           raw.adsClicks = { value: null, note: 'Unavailable' }
           raw.adsConversions = { value: null, note: 'Unavailable' }
@@ -218,6 +231,10 @@ async function collectRaw(
   raw.mediaCostPerLead = perLead(raw.mediaSpend)
 
   return raw
+}
+
+function hasFailures(raw: Raw): boolean {
+  return Object.values(raw).some((entry) => entry?.note === 'Unavailable')
 }
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
@@ -297,8 +314,11 @@ export async function buildQuarterFacts({
   async function rawFor(key: string, range: DateRange, frozen: boolean): Promise<Raw> {
     const hash = hashInputs(periodsById, monthIdsInRange(range), outcomesKey)
     const cached = cache[key]
-    const raw = frozen && cached?.hash === hash ? cached.raw : await collectRaw(range, periodsById, sources)
-    if (frozen) rawCache[key] = { hash, raw }
+    const reusable = frozen && cached?.hash === hash && !hasFailures(cached.raw)
+    const raw = reusable ? cached.raw : await collectRaw(range, periodsById, sources)
+    // Never freeze a quarter with a failed source in it, or the failure
+    // would be served until that quarter's inputs next change.
+    if (frozen && !hasFailures(raw)) rawCache[key] = { hash, raw }
     return raw
   }
 
