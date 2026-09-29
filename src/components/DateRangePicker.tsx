@@ -64,7 +64,7 @@ export function DateRangePicker({ range, onRangeChange, className }: DateRangePi
         render={
           <Button
             variant="outline"
-            className={cn('h-9.5 justify-start rounded-[3px] font-normal', className)}
+            className={cn('justify-start font-normal', className)}
           />
         }
       >
@@ -78,7 +78,6 @@ export function DateRangePicker({ range, onRangeChange, className }: DateRangePi
             type="button"
             variant={isAllTime(range) ? 'default' : 'outline'}
             size="sm"
-            className="h-7 rounded-[3px] text-xs"
             onClick={handleAllTime}
           >
             All time
