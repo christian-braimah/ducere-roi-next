@@ -116,12 +116,12 @@ function OverviewSkeleton() {
 
 function SourceBadge({ snapshot, label }: { snapshot: SourceSnapshot<unknown>; label: string }) {
   if (snapshot.status === 'loading') {
-    return <Badge variant="neutral">{label}: loading</Badge>
+    return <Badge variant="secondary">{label}: loading</Badge>
   }
   if (snapshot.status === 'loaded') {
-    return <Badge variant="accent">{label}: live</Badge>
+    return <Badge variant="default">{label}: live</Badge>
   }
-  return <Badge variant="caution">{label}: unavailable</Badge>
+  return <Badge variant="outline">{label}: unavailable</Badge>
 }
 
 function ExecutiveSnapshot({
@@ -164,8 +164,8 @@ function ExecutiveSnapshot({
         <div className="flex flex-wrap gap-1.5">
           <SourceBadge snapshot={channelSnapshot.website} label="GA4" />
           <SourceBadge snapshot={channelSnapshot.social} label="HubSpot" />
-          <Badge variant="neutral">LinkedIn reach: manual</Badge>
-          <Badge variant="neutral">Return: modelled</Badge>
+          <Badge variant="secondary">LinkedIn reach: manual</Badge>
+          <Badge variant="secondary">Return: modelled</Badge>
         </div>
       </div>
 
@@ -485,10 +485,10 @@ export default function DashboardPage() {
       {status === 'loaded' && overview ? (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <Badge variant={overview.period.status === 'open' ? 'accent' : 'neutral'}>
+            <Badge variant={overview.period.status === 'open' ? 'default' : 'secondary'}>
               {overview.period.status === 'open' ? 'live, not closed' : `closed ${overview.period.closedAt}`}
             </Badge>
-            {overview.period.restated ? <Badge variant="caution">restated</Badge> : null}
+            {overview.period.restated ? <Badge variant="outline">restated</Badge> : null}
             <Badge variant="outline">Viewing as {overview.role === 'ceo' ? 'CEO' : 'Staff'}</Badge>
             {overview.period.restated && overview.period.restateReason ? (
               <span>

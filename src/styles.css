@@ -4,100 +4,93 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* ---------------------------------------------------------------------
-   Design tokens extracted from Figma file 93oiZRd4i2yTEz8ZBaHN7u
-   (App Shell / Sidebar, App Shell / Top Bar, KPI Card, Status Chip,
-   Nav Item, Sign In, Website, Executive Overview), re-homed into
-   shadcn/ui's CSS-variable theming scheme. Light mode only — the Figma
-   file has no dark variant.
-   --------------------------------------------------------------------- */
+/* Stock shadcn/ui neutral theme. Customize tokens here rather than
+   overriding component classes at the call site. */
 
 :root {
-  --background: #f8f9fa; /* surface/ground */
-  --foreground: #1b2733; /* ink/primary */
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
 
-  --card: #ffffff; /* surface/paper */
-  --card-foreground: #1b2733;
-
-  --popover: #ffffff;
-  --popover-foreground: #1b2733;
-
-  --primary: #1077ce; /* accent/base */
-  --primary-foreground: #ffffff;
-
-  --secondary: #e9edf1; /* surface/sunken */
-  --secondary-foreground: #1b2733;
-
-  --muted: #e9edf1; /* surface/sunken */
-  --muted-foreground: #5a6773; /* ink/soft */
-
-  --accent: #e3f0fb; /* surface/accent */
-  --accent-foreground: #1077ce; /* accent/base */
-
-  --destructive: #c8102e; /* semantic/critical */
-
-  --border: #dce1e6; /* line/rule */
-  --input: #dce1e6;
-  --ring: #1077ce;
-
-  --chart-1: #1077ce;
-  --chart-2: #0e9f4f;
-  --chart-3: #b26b00;
-  --chart-4: #c8102e;
-  --chart-5: #c8d0d8;
-
-  /* Figma uses one uniform small radius everywhere (cards, buttons, chips,
-     inputs) rather than a graduated scale. Tuning the base token to 3px
-     keeps every derived --radius-* step (sm/md/lg/xl/2xl/3xl/4xl) small
-     enough to read as "sharp corners", matching that flat, minimal-radius
-     aesthetic without needing a rounded-[3px] override on every element. */
-  --radius: 3px;
-
-  --sidebar: #f8f9fa; /* surface/ground — sidebar matches page bg in Figma */
-  --sidebar-foreground: #1b2733;
-  --sidebar-primary: #1077ce;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e3f0fb; /* active nav item background */
-  --sidebar-accent-foreground: #1077ce; /* active nav item text */
-  --sidebar-border: #dce1e6;
-  --sidebar-ring: #1077ce;
-
-  /* Semantic tones Figma uses that shadcn's default palette has no slot
-     for (only "destructive"/red is built in). Registered as real Tailwind
-     color tokens below so `text-positive` / `bg-surface-caution` etc. work. */
-  --positive: #0e9f4f; /* semantic/positive */
-  --caution: #b26b00; /* semantic/caution */
-  --surface-caution: #fdf3e4;
+  /* Semantic tones shadcn has no slot for (only destructive is built in).
+     Used for up/down deltas and stale/partial states. */
+  --positive: oklch(0.527 0.154 150.069);
+  --caution: oklch(0.555 0.163 48.998);
 }
 
-html {
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
 
-  font-size: calc(0.625rem + 0.41666666666666663vw); }
-  @media screen and (max-width:1920px) { html { font-size: calc(0.635rem + 0.41666666666666674vw); } }
-  @media screen and (max-width:1440px) { html { font-size: calc(0.8126951092611863rem + 0.20811654526534862vw); } }
-  @media screen and (max-width:479px) { html { font-size: calc(0.7494769874476988rem + 0.8368200836820083vw); } 
-
-}
-
-body {
-  min-width: 320px;
-  min-height: 100vh;
+  --positive: oklch(0.723 0.219 149.579);
+  --caution: oklch(0.769 0.188 70.08);
 }
 
 @theme inline {
-  --font-sans:
-    'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    sans-serif;
-  --font-condensed: 'Inter Condensed', 'Inter', sans-serif;
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
 
   --color-positive: var(--positive);
   --color-caution: var(--caution);
-  --color-surface-caution: var(--surface-caution);
 
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -144,7 +137,7 @@ body {
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
   }
   html {
     @apply font-sans;

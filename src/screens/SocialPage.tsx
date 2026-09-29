@@ -447,17 +447,17 @@ export default function SocialPage() {
           <>
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               {linkedinImports?.followers ? (
-                <Badge variant="neutral">
+                <Badge variant="secondary">
                   Followers updated {formatUploadedAt(linkedinImports.followers.uploadedAt)}
                 </Badge>
               ) : null}
               {linkedinImports?.visitors ? (
-                <Badge variant="neutral">
+                <Badge variant="secondary">
                   Visitors updated {formatUploadedAt(linkedinImports.visitors.uploadedAt)}
                 </Badge>
               ) : null}
               {linkedinImports?.content ? (
-                <Badge variant="neutral">
+                <Badge variant="secondary">
                   Content updated {formatUploadedAt(linkedinImports.content.uploadedAt)}
                 </Badge>
               ) : null}

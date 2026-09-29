@@ -154,7 +154,7 @@ function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
   if (!status || !status.connected) return null
 
   if (!status.lastSyncedAt) {
-    return <Badge variant="neutral">Not synced yet</Badge>
+    return <Badge variant="secondary">Not synced yet</Badge>
   }
 
   const syncedAt = new Date(status.lastSyncedAt)
@@ -163,7 +163,7 @@ function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
 
   return (
     <Badge
-      variant={isFresh ? 'accent' : 'caution'}
+      variant={isFresh ? 'default' : 'outline'}
       title={`GA4 data last synced ${syncedAt.toLocaleString()}`}
     >
       {isFresh ? 'Fresh' : 'Stale'} &middot; synced {syncedAt.toLocaleDateString()}
@@ -634,7 +634,7 @@ export default function WebsitePage() {
           {metrics.notFoundWarning ? (
             <Card className="mb-4 gap-1.5 rounded-[3px] border border-caution/30 bg-surface-caution px-5 py-4 shadow-none ring-0">
               <div className="flex items-center gap-2">
-                <Badge variant="caution">404 Warning</Badge>
+                <Badge variant="outline">404 Warning</Badge>
                 <h2 className="text-[15px] font-semibold text-foreground">
                   {metrics.notFoundWarning.pageTitle}
                 </h2>

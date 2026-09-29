@@ -1,7 +1,6 @@
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 import { cva, type VariantProps } from "class-variance-authority"
-
 import { cn } from "@/lib/utils"
 
 const badgeVariants = cva(
@@ -19,15 +18,6 @@ const badgeVariants = cva(
         ghost:
           "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
         link: "text-primary underline-offset-4 hover:underline",
-        // Figma "Status Chip" (7:15) tones — coverage/freshness/confidence
-        // state. Neutral = suppressed, Accent = complete/fresh, Caution =
-        // stale/partial. Rectangular (not pill) per the Figma spec.
-        neutral:
-          "h-auto rounded-[3px] bg-muted px-1.75 py-1 text-[10px] tracking-wide text-muted-foreground uppercase",
-        accent:
-          "h-auto rounded-[3px] bg-accent px-1.75 py-1 text-[10px] tracking-wide text-accent-foreground uppercase",
-        caution:
-          "h-auto rounded-[3px] bg-surface-caution px-1.75 py-1 text-[10px] tracking-wide text-caution uppercase",
       },
     },
     defaultVariants: {

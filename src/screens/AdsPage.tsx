@@ -126,7 +126,7 @@ function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
   if (!status || !status.connected) return null
 
   if (!status.lastSyncedAt) {
-    return <Badge variant="neutral">Not synced yet</Badge>
+    return <Badge variant="secondary">Not synced yet</Badge>
   }
 
   const syncedAt = new Date(status.lastSyncedAt)
@@ -134,7 +134,7 @@ function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
   const isFresh = hoursAgo <= 24
 
   return (
-    <Badge variant={isFresh ? 'accent' : 'caution'} title={`Google Ads data last synced ${syncedAt.toLocaleString()}`}>
+    <Badge variant={isFresh ? 'default' : 'outline'} title={`Google Ads data last synced ${syncedAt.toLocaleString()}`}>
       {isFresh ? 'Fresh' : 'Stale'} &middot; synced {syncedAt.toLocaleDateString()}
     </Badge>
   )
@@ -360,7 +360,7 @@ export default function AdsPage() {
 
             {insights.staleNotice ? (
               <div className="flex items-start gap-2">
-                <Badge variant="caution">Partial</Badge>
+                <Badge variant="outline">Partial</Badge>
                 <p className="text-xs text-muted-foreground">{insights.staleNotice}</p>
               </div>
             ) : null}
@@ -555,7 +555,7 @@ export default function AdsPage() {
                       <TableCell>{formatNumber(term.clicks)}</TableCell>
                       <TableCell>{formatOrDash(term.costPerClick, formatPreciseCurrency)}</TableCell>
                       <TableCell>
-                        {term.negativeCandidate ? <Badge variant="caution">Review</Badge> : null}
+                        {term.negativeCandidate ? <Badge variant="outline">Review</Badge> : null}
                       </TableCell>
                     </TableRow>
                   ))}

@@ -106,7 +106,6 @@ export default function GrowthChart({
               const month = String(label)
               return `${monthLabel(month)} ${month.split('-')[0]}`
             }}
-            valueFormatter={(value) => Number(value || 0).toLocaleString('en-US')}
           />
         }
       />
