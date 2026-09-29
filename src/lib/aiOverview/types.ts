@@ -16,6 +16,7 @@ export type MetricKey =
   | 'qualifiedLeads'
   | 'becameClient'
   | 'costPerLead'
+  | 'mediaCostPerLead'
   | 'websiteActiveUsers'
   | 'websiteNewUsers'
   | 'contactFormSubmissions'
@@ -78,7 +79,6 @@ export type QuarterInfo = {
 }
 
 export type QuarterFacts = {
-  role: 'ceo' | 'staff'
   year: number
   asOf: string
   quarters: QuarterInfo[]

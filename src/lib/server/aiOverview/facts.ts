@@ -13,7 +13,6 @@ import type {
   QuarterInfo,
   QuarterValue,
 } from '@/lib/aiOverview/types'
-import type { Role } from '../roles'
 import type { PeriodRecord } from '../firestore/periods.repo'
 import * as integrationsRepo from '../firestore/integrations.repo'
 import * as hubspotService from '../hubspot/hubspot.service'
@@ -52,29 +51,24 @@ type MetricDef = {
   source: 'periods' | 'hubspot' | 'ga' | 'ads' | 'computed'
 }
 
-// Order here is the order the comparison table shows. Role-shaped the same
-// way as GET /overview: the CEO sees total investment, staff see media
-// spend — neither ever receives the other's figure.
-function metricDefs(role: Role): MetricDef[] {
-  const spend: MetricDef =
-    role === 'ceo'
-      ? { key: 'investment', label: 'Total investment', unit: 'usd', kind: 'manual', polarity: 'neutral', source: 'periods' }
-      : { key: 'mediaSpend', label: 'Media spend', unit: 'usd', kind: 'manual', polarity: 'neutral', source: 'periods' }
-  return [
-    spend,
-    { key: 'qualifiedLeads', label: 'Qualified leads', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
-    { key: 'costPerLead', label: role === 'ceo' ? 'Cost per lead, all in' : 'Cost per lead, media only', unit: 'usd', kind: 'computed', polarity: 'downIsGood', source: 'computed' },
-    { key: 'becameClient', label: 'Leads marked became client', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
-    { key: 'websiteActiveUsers', label: 'Website active users', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ga' },
-    { key: 'websiteNewUsers', label: 'Website new users', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ga' },
-    { key: 'contactFormSubmissions', label: 'Contact form submissions', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
-    { key: 'socialContacts', label: 'Social contacts', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
-    { key: 'linkedinReach', label: 'LinkedIn reach', unit: 'count', kind: 'manual', polarity: 'upIsGood', source: 'periods' },
-    { key: 'adsSpend', label: 'Google Ads spend', unit: 'usd', kind: 'live', polarity: 'neutral', source: 'ads' },
-    { key: 'adsClicks', label: 'Google Ads clicks', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ads' },
-    { key: 'adsConversions', label: 'Google Ads conversions', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ads' },
-  ]
-}
+// Order here is the order the comparison table shows. Both spend figures
+// are shown, matching GET /overview's single shared view.
+const METRIC_DEFS: MetricDef[] = [
+  { key: 'investment', label: 'Total investment', unit: 'usd', kind: 'manual', polarity: 'neutral', source: 'periods' },
+  { key: 'mediaSpend', label: 'Media spend', unit: 'usd', kind: 'computed', polarity: 'neutral', source: 'computed' },
+  { key: 'qualifiedLeads', label: 'Qualified leads', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
+  { key: 'costPerLead', label: 'Cost per lead, all in', unit: 'usd', kind: 'computed', polarity: 'downIsGood', source: 'computed' },
+  { key: 'mediaCostPerLead', label: 'Cost per lead, media only', unit: 'usd', kind: 'computed', polarity: 'downIsGood', source: 'computed' },
+  { key: 'becameClient', label: 'Leads marked became client', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
+  { key: 'websiteActiveUsers', label: 'Website active users', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ga' },
+  { key: 'websiteNewUsers', label: 'Website new users', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ga' },
+  { key: 'contactFormSubmissions', label: 'Contact form submissions', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
+  { key: 'socialContacts', label: 'Social contacts', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
+  { key: 'linkedinReach', label: 'LinkedIn reach', unit: 'count', kind: 'manual', polarity: 'upIsGood', source: 'periods' },
+  { key: 'adsSpend', label: 'Google Ads spend', unit: 'usd', kind: 'live', polarity: 'neutral', source: 'ads' },
+  { key: 'adsClicks', label: 'Google Ads clicks', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ads' },
+  { key: 'adsConversions', label: 'Google Ads conversions', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ads' },
+]
 
 async function resolveSources(uid: string): Promise<Sources> {
   const unavailable: string[] = []
@@ -116,7 +110,6 @@ function sumManual(
 }
 
 async function collectRaw(
-  role: Role,
   range: DateRange,
   periodsById: Map<string, PeriodRecord>,
   sources: Sources,
@@ -124,14 +117,11 @@ async function collectRaw(
   const raw: Raw = {}
   const months = monthIdsInRange(range)
 
-  if (role === 'ceo') {
-    raw.investment = sumManual(periodsById, months, (p) => Number(p.investment) || 0)
-  } else {
-    raw.mediaSpend = sumManual(periodsById, months, (p) => {
-      const spend = (p.mediaSpend as { googleAds?: number; linkedin?: number } | undefined) || {}
-      return (Number(spend.googleAds) || 0) + (Number(spend.linkedin) || 0)
-    })
-  }
+  raw.investment = sumManual(periodsById, months, (p) => Number(p.investment) || 0)
+  const storedSpend = (p: PeriodRecord) =>
+    (p.mediaSpend as { googleAds?: number; linkedin?: number } | undefined) || {}
+  const linkedinSpend = sumManual(periodsById, months, (p) => Number(storedSpend(p).linkedin) || 0)
+  const manualGoogleAdsSpend = sumManual(periodsById, months, (p) => Number(storedSpend(p).googleAds) || 0)
   raw.linkedinReach = sumManual(periodsById, months, (p) => {
     const reach = (p.reach as { rickLinkedInReach?: number; zaneLinkedInReach?: number } | undefined) || {}
     return (Number(reach.rickLinkedInReach) || 0) + (Number(reach.zaneLinkedInReach) || 0)
@@ -208,12 +198,24 @@ async function collectRaw(
 
   await Promise.all(tasks)
 
-  const spend = role === 'ceo' ? raw.investment : raw.mediaSpend
+  // Media spend = LinkedIn Ads (manual) + Google Ads, taking Google Ads from
+  // BigQuery when it's configured — the same rule as GET /overview, so the
+  // two never disagree or double count.
+  const googleAds = sources.ads ? raw.adsSpend : manualGoogleAdsSpend
+  if (googleAds?.value == null && linkedinSpend.value == null) {
+    raw.mediaSpend = { value: null, note: 'Not entered' }
+  } else {
+    const note = linkedinSpend.value == null ? 'LinkedIn Ads spend not entered' : linkedinSpend.note
+    raw.mediaSpend = { value: (googleAds?.value ?? 0) + (linkedinSpend.value ?? 0), ...(note ? { note } : {}) }
+  }
+
   const leads = raw.qualifiedLeads?.value
-  raw.costPerLead =
+  const perLead = (spend: { value: number | null; note?: string } | undefined) =>
     spend?.value != null && leads != null && leads > 0
       ? { value: spend.value / leads, note: spend.note }
       : { value: null, note: leads === 0 ? 'No qualified leads' : spend?.note ?? 'Unavailable' }
+  raw.costPerLead = perLead(raw.investment)
+  raw.mediaCostPerLead = perLead(raw.mediaSpend)
 
   return raw
 }
@@ -253,14 +255,12 @@ function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], ou
 
 export async function buildQuarterFacts({
   uid,
-  role,
   year,
   periods,
   outcomesKey,
   cache,
 }: {
   uid: string
-  role: Role
   year: number
   periods: PeriodRecord[]
   /** Changes whenever any lead outcome changes (see service.ts). */
@@ -271,7 +271,7 @@ export async function buildQuarterFacts({
   const today = todayIso()
   const periodsById = new Map(periods.map((p) => [p.id, p]))
   const sources = await resolveSources(uid)
-  const defs = metricDefs(role).filter(
+  const defs = METRIC_DEFS.filter(
     (d) => (d.source !== 'hubspot' || sources.hubspot) && (d.source !== 'ga' || sources.gaPropertyId) && (d.source !== 'ads' || sources.ads),
   )
 
@@ -297,7 +297,7 @@ export async function buildQuarterFacts({
   async function rawFor(key: string, range: DateRange, frozen: boolean): Promise<Raw> {
     const hash = hashInputs(periodsById, monthIdsInRange(range), outcomesKey)
     const cached = cache[key]
-    const raw = frozen && cached?.hash === hash ? cached.raw : await collectRaw(role, range, periodsById, sources)
+    const raw = frozen && cached?.hash === hash ? cached.raw : await collectRaw(range, periodsById, sources)
     if (frozen) rawCache[key] = { hash, raw }
     return raw
   }
@@ -331,7 +331,6 @@ export async function buildQuarterFacts({
 
   return {
     facts: {
-      role,
       year,
       asOf: today,
       quarters,

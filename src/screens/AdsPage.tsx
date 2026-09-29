@@ -5,6 +5,7 @@ import { Info, TriangleAlert, CircleAlert } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
+import { MonthlyInputs } from '@/components/advertising/MonthlyInputs'
 import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import {
@@ -585,6 +586,10 @@ export default function AdsPage() {
           </Card>
         </>
       ) : null}
+
+      {/* Shown whatever Google Ads' state is: spend, assumptions and
+          commentary are entered here even when BigQuery isn't set up. */}
+      {idToken ? <MonthlyInputs idToken={idToken} projectId={currentProject.id} /> : null}
     </main>
   )
 }

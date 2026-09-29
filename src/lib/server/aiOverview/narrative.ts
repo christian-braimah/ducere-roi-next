@@ -7,7 +7,7 @@ import type { AiNarrative, MetricFacts, MetricKey, QuarterFacts } from '@/lib/ai
 import { getEnv } from '../env'
 
 const METRIC_KEYS = [
-  'investment', 'mediaSpend', 'qualifiedLeads', 'becameClient', 'costPerLead', 'websiteActiveUsers',
+  'investment', 'mediaSpend', 'qualifiedLeads', 'becameClient', 'costPerLead', 'mediaCostPerLead', 'websiteActiveUsers',
   'websiteNewUsers', 'contactFormSubmissions', 'socialContacts', 'linkedinReach', 'adsSpend', 'adsClicks',
   'adsConversions',
 ] as const satisfies readonly MetricKey[]
@@ -60,9 +60,8 @@ Rules:
 
 Reply with JSON only.`
 
-// The subset of facts the model needs — no role-inappropriate data ever
-// reaches this point (facts are already role-shaped by facts.ts), and no
-// lead names or contact details are ever included.
+// The subset of facts the model needs — only totals and pre-formatted
+// figures; no lead names or contact details are ever included.
 function promptFacts(facts: QuarterFacts) {
   return {
     asOf: facts.asOf,

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
@@ -40,13 +41,14 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -55,7 +57,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import {
   Table,
   TableBody,
@@ -191,11 +192,17 @@ function ExecutiveSnapshot({
       </CardHeader>
 
       <CardContent className="flex flex-col gap-4">
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Executive performance summary">
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Spend and leads">
           <StatCard
-            label={overview.role === 'ceo' ? 'Investment this month' : 'Media spend this month'}
-            value={formatCurrency(overview.role === 'ceo' ? overview.investment : overview.mediaSpend)}
-            helper={overview.period.status === 'open' ? 'Current open period' : 'Closed period'}
+            label="Investment this month"
+            value={formatCurrency(overview.investment)}
+            helper={overview.period.status === 'open' ? 'All-in, current open period' : 'All-in, closed period'}
+            tone="neutral"
+          />
+          <StatCard
+            label="Media spend this month"
+            value={formatCurrency(overview.mediaSpend)}
+            helper={overview.googleAdsSpendSource === 'bigquery' ? 'Google Ads from BigQuery + LinkedIn' : 'Entered by hand'}
             tone="neutral"
           />
           <StatCard
@@ -204,21 +211,33 @@ function ExecutiveSnapshot({
             helper={`${formatNumber(becameClients)} marked became client`}
             tone="positive"
           />
-          {overview.role === 'ceo' ? (
-            <StatCard
-              label="Modelled year-one return"
-              value={overview.return.returnMultipleYear1 === null ? '—' : `${overview.return.returnMultipleYear1.toFixed(2)}x`}
-              helper={`${formatCurrency(overview.return.revenueYear1)} projected revenue`}
-              tone="positive"
-            />
-          ) : (
-            <StatCard
-              label="Cost per lead"
-              value={formatOrDash(overview.costPerLead, formatCurrency)}
-              helper="Media only"
-              tone="neutral"
-            />
-          )}
+          <StatCard
+            label="Cost per lead, all in"
+            value={formatOrDash(overview.costPerLead, formatCurrency)}
+            helper={`Media only: ${formatOrDash(overview.mediaCostPerLead, formatCurrency)}`}
+            tone="neutral"
+          />
+        </section>
+
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Return and budget">
+          <StatCard
+            label="Modelled year-one return"
+            value={overview.return.returnMultipleYear1 === null ? '—' : `${overview.return.returnMultipleYear1.toFixed(2)}x`}
+            helper={`${formatCurrency(overview.return.revenueYear1)} projected revenue`}
+            tone="neutral"
+          />
+          <StatCard
+            label="Modelled payback"
+            value={overview.return.paybackMonths === null ? 'Not yet' : `${overview.return.paybackMonths} months`}
+            helper={`${formatNumber(overview.return.households)} households in model`}
+            tone="neutral"
+          />
+          <StatCard
+            label="Budget drift"
+            value={overview.mediaDriftGap === null ? 'On track' : formatCurrency(Math.abs(overview.mediaDriftGap))}
+            helper={overview.mediaDriftGap === null ? 'Within threshold' : overview.mediaDriftGap > 0 ? 'Above budget' : 'Below budget'}
+            tone={overview.mediaDriftGap === null ? 'neutral' : 'warning'}
+          />
           <StatCard
             label="Manual LinkedIn reach"
             value={formatCompact(totalReach)}
@@ -226,50 +245,29 @@ function ExecutiveSnapshot({
             tone="neutral"
           />
         </section>
-  
-        <section className="grid gap-4 sm:grid-cols-2 sm:*:last:col-span-2 xl:grid-cols-5 xl:*:last:col-span-1" aria-label="Cross-channel growth summary">
+
+        <section className="grid gap-4 sm:grid-cols-3" aria-label="Channel activity">
           <StatCard
             label="Website active users"
             value={websiteActiveUsers === null ? '—' : formatNumber(websiteActiveUsers)}
             helper={channelSnapshot.website.status === 'unavailable' ? 'GA4 not connected' : 'Current period'}
-            tone={channelSnapshot.website.status === 'loaded' ? 'positive' : 'neutral'}
+            tone="neutral"
             suppressed={channelSnapshot.website.status === 'unavailable'}
           />
           <StatCard
             label="Social contacts"
             value={socialContacts === null ? '—' : formatNumber(socialContacts)}
             helper={channelSnapshot.social.status === 'unavailable' ? 'HubSpot not connected' : 'Current period'}
-            tone={channelSnapshot.social.status === 'loaded' ? 'positive' : 'neutral'}
+            tone="neutral"
             suppressed={channelSnapshot.social.status === 'unavailable'}
           />
           <StatCard
             label="Contact form submissions"
             value={contactFormSubmissions === null ? '—' : formatNumber(contactFormSubmissions)}
             helper={contactFormUnavailable || 'HubSpot form submissions'}
-            tone={contactFormUnavailable ? 'neutral' : 'positive'}
+            tone="neutral"
             suppressed={Boolean(contactFormUnavailable)}
           />
-          <StatCard
-            label="Cost per qualified lead"
-            value={formatOrDash(overview.costPerLead, formatCurrency)}
-            helper={overview.role === 'ceo' ? 'All-in investment' : 'Media spend only'}
-            tone="neutral"
-          />
-          {overview.role === 'ceo' ? (
-            <StatCard
-              label="Payback"
-              value={overview.return.paybackMonths === null ? 'Not yet' : `${overview.return.paybackMonths} months`}
-              helper={`${formatNumber(overview.return.households)} households in model`}
-              tone="neutral"
-            />
-          ) : (
-            <StatCard
-              label="Budget drift"
-              value={overview.mediaDriftGap === null ? 'On track' : formatCurrency(Math.abs(overview.mediaDriftGap))}
-              helper={overview.mediaDriftGap === null ? 'Within threshold' : overview.mediaDriftGap > 0 ? 'Above budget' : 'Below budget'}
-              tone={overview.mediaDriftGap === null ? 'positive' : 'warning'}
-            />
-          )}
         </section>
       </CardContent>
     </Card>
@@ -289,25 +287,14 @@ export default function DashboardPage() {
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
 
-  // Local edit buffers, re-seeded from `overview` whenever the viewed
-  // period changes (see the effect below) — kept separate from `overview`
-  // itself so typing doesn't refetch on every keystroke.
-  const [investmentInput, setInvestmentInput] = useState('')
-  const [agreedFeeInput, setAgreedFeeInput] = useState('')
-  const [aumInput, setAumInput] = useState('')
-  const [feeInput, setFeeInput] = useState('')
-  const [tenureInput, setTenureInput] = useState('')
-  const [priorInput, setPriorInput] = useState('')
-  const [googleAdsSpendInput, setGoogleAdsSpendInput] = useState('')
-  const [changedInput, setChangedInput] = useState('')
-  const [nextInput, setNextInput] = useState('')
-  const [needInput, setNeedInput] = useState('')
+  // Local edit buffers for the inputs still on this page (reach), re-seeded
+  // from `overview` whenever the viewed period changes — kept separate from
+  // `overview` itself so typing doesn't refetch on every keystroke. Spend,
+  // assumptions and commentary are edited on the Advertising page.
   const [rickReachInput, setRickReachInput] = useState('')
   const [zaneReachInput, setZaneReachInput] = useState('')
   const [articlesInput, setArticlesInput] = useState('')
   const [restateReason, setRestateReason] = useState('')
-  const [linkedinPaste, setLinkedinPaste] = useState('metric,value\nspend,0')
-  const [savingKey, setSavingKey] = useState<string | null>(null)
   // Which period-lock confirmation dialog is open, if any.
   const [confirming, setConfirming] = useState<'close' | 'unlock' | null>(null)
 
@@ -337,23 +324,9 @@ export default function DashboardPage() {
   // switch, or after any save that refetches).
   useEffect(() => {
     if (!overview) return
-    setChangedInput(overview.commentary.changed)
-    setNextInput(overview.commentary.next)
-    setNeedInput(overview.commentary.need)
     setRickReachInput(String(overview.reach.rickLinkedInReach))
     setZaneReachInput(String(overview.reach.zaneLinkedInReach))
     setArticlesInput(String(overview.reach.articlesPublished))
-
-    if (overview.role === 'ceo') {
-      setInvestmentInput(String(overview.investment))
-      setAgreedFeeInput(String(overview.agreedFee))
-      setAumInput(String(overview.assumptions.avgHouseholdAum))
-      setFeeInput(String(overview.assumptions.feePct))
-      setTenureInput(String(overview.assumptions.tenureYears))
-      setPriorInput(String(overview.assumptions.priorClients))
-    } else {
-      setGoogleAdsSpendInput('')
-    }
   }, [overview])
 
   useEffect(() => {
@@ -438,16 +411,13 @@ export default function DashboardPage() {
     }
   }
 
-  async function saveField(key: string, action: () => Promise<unknown>) {
+  async function saveField(action: () => Promise<unknown>) {
     if (!idToken || !currentProject || !overview) return
-    setSavingKey(key)
     try {
       await action()
       await fetchOverview(overview.period.id)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to save')
-    } finally {
-      setSavingKey(null)
     }
   }
 
@@ -522,7 +492,6 @@ export default function DashboardPage() {
               {overview.period.status === 'open' ? 'live, not closed' : `closed ${overview.period.closedAt}`}
             </Badge>
             {overview.period.restated ? <Badge variant="outline">restated</Badge> : null}
-            <Badge variant="outline">Viewing as {overview.role === 'ceo' ? 'CEO' : 'Staff'}</Badge>
             {overview.period.restated && overview.period.restateReason ? (
               <span>
                 Restated {overview.period.restatedAt} by {overview.period.restatedBy}: {overview.period.restateReason}
@@ -544,273 +513,193 @@ export default function DashboardPage() {
           <Card>
             <CardHeader>
               <CardTitle>Investment and output</CardTitle>
+              <CardDescription>Spend for the month is entered on the Advertising page.</CardDescription>
+              <CardAction>
+                <Button variant="outline" size="sm" render={<Link href="/ads#monthly-inputs" />}>
+                  Edit monthly inputs
+                </Button>
+              </CardAction>
             </CardHeader>
 
             <CardContent className="flex flex-col gap-4">
-              {overview.role === 'ceo' ? (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field>
-                    <FieldLabel htmlFor="overview-investment">Your total investment this month</FieldLabel>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        id="overview-investment"
-                        type="text"
-                        inputMode="numeric"
-                        value={investmentInput}
-                        disabled={overview.period.locked}
-                        onChange={(e) => setInvestmentInput(e.target.value)}
-                        onBlur={() => saveField('investment', () => updatePeriod(idToken!, currentProject.id, overview.period.id, { investment: num(investmentInput) }))}
-                      />
-                      {savingKey === 'investment' ? <Spinner /> : null}
-                    </div>
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="overview-agreed-fee">Agreed agency fee</FieldLabel>
-                    <Input
-                      id="overview-agreed-fee"
-                      type="text"
-                      inputMode="numeric"
-                      value={agreedFeeInput}
-                      disabled={overview.period.locked}
-                      onChange={(e) => setAgreedFeeInput(e.target.value)}
-                      onBlur={() => saveField('agreedFee', () => updatePeriod(idToken!, currentProject.id, overview.period.id, { agreedFee: num(agreedFeeInput) }))}
-                    />
-                  </Field>
-                </div>
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel htmlFor="overview-google-ads-spend">
-                      Google Ads spend (manual, until BigQuery is connected)
-                    </FieldLabel>
-                    <Input
-                      id="overview-google-ads-spend"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="0"
-                      value={googleAdsSpendInput}
-                      disabled={overview.period.locked}
-                      onChange={(e) => setGoogleAdsSpendInput(e.target.value)}
-                      onBlur={() =>
-                        googleAdsSpendInput.trim() &&
-                        saveField('googleAdsSpend', () =>
-                          updatePeriod(idToken!, currentProject.id, overview.period.id, {
-                            mediaSpend: { ...overview.mediaSpendBySource, googleAds: num(googleAdsSpendInput) },
-                          }),
-                        )
-                      }
-                    />
-                    <FieldDescription>Current total: {formatCurrency(overview.mediaSpend)}</FieldDescription>
-                  </Field>
-                </div>
-              )}
-
               <p className="max-w-2xl text-lg leading-snug">
-                In {overview.period.label.split(' ')[0]}, <b>{formatCurrency(overview.role === 'ceo' ? overview.investment : overview.mediaSpend)}</b> produced{' '}
-                <b>{overview.leads.length}</b> qualified lead{overview.leads.length === 1 ? '' : 's'}
+                In {overview.period.label.split(' ')[0]}, <b>{formatCurrency(overview.investment)}</b> in total
+                (<b>{formatCurrency(overview.mediaSpend)}</b> of it media) produced <b>{overview.leads.length}</b>{' '}
+                qualified lead{overview.leads.length === 1 ? '' : 's'}
                 {overview.leads.length > 0
-                  ? `, at ${formatCurrency((overview.role === 'ceo' ? overview.investment : overview.mediaSpend) / overview.leads.length)} each.`
+                  ? `, at ${formatCurrency(overview.investment / overview.leads.length)} each all in.`
                   : '.'}
               </p>
 
-              <section className="grid gap-4 sm:grid-cols-3" aria-label="Investment and output summary">
-                <StatCard
-                  label={overview.role === 'ceo' ? 'Investment this month' : 'Media this month'}
-                  value={formatCurrency(overview.role === 'ceo' ? overview.investment : overview.mediaSpend)}
-                  tone="neutral"
-                />
-                <StatCard label="Qualified leads" value={formatNumber(overview.leads.length)} tone="positive" />
-                <StatCard
-                  label={overview.role === 'ceo' ? 'Cost per lead, all in' : 'Cost per lead, media only'}
-                  value={formatOrDash(overview.costPerLead, formatCurrency)}
-                  tone="neutral"
-                />
-              </section>
-
-              {overview.role === 'staff' && overview.mediaDriftGap !== null ? (
+              {overview.mediaDriftGap !== null ? (
                 <Alert>
                   <TriangleAlert />
                   <AlertDescription>
                     Media is running {formatCurrency(Math.abs(overview.mediaDriftGap))}{' '}
-                    {overview.mediaDriftGap > 0 ? 'above' : 'below'} the budget for this month. Reconcile before the
-                    period closes.
+                    {overview.mediaDriftGap > 0 ? 'above' : 'below'} the budget for this month (investment minus the
+                    agreed agency fee). Reconcile before the period closes.
                   </AlertDescription>
                 </Alert>
               ) : null}
             </CardContent>
           </Card>
 
-          {/* Return block — CEO only */}
-          {overview.role === 'ceo' ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Return</CardTitle>
-                <CardDescription>Based on the outcomes marked below</CardDescription>
-              </CardHeader>
+          {/* Return block */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Return</CardTitle>
+              <CardDescription>Based on the outcomes marked below</CardDescription>
+            </CardHeader>
 
-              <CardContent className="flex flex-col gap-4">
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <StatCard label="Invested to date" value={formatCurrency(overview.return.invested)} tone="neutral" />
-                  <StatCard
-                    label="Revenue in year one"
-                    value={formatCurrency(overview.return.revenueYear1)}
-                    helper={`Over ${overview.assumptions.tenureYears} years: ${formatCurrency(overview.return.revenueOverTenure)}`}
-                    tone="neutral"
+            <CardContent className="flex flex-col gap-4">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <StatCard label="Invested to date" value={formatCurrency(overview.return.invested)} tone="neutral" />
+                <StatCard
+                  label="Revenue in year one"
+                  value={formatCurrency(overview.return.revenueYear1)}
+                  helper={`Over ${overview.assumptions.tenureYears} years: ${formatCurrency(overview.return.revenueOverTenure)}`}
+                  tone="neutral"
+                />
+                <StatCard
+                  label="Return in year one"
+                  value={overview.return.returnMultipleYear1 === null ? '—' : `${overview.return.returnMultipleYear1.toFixed(2)}x`}
+                  helper={
+                    overview.return.returnMultipleTenure === null
+                      ? undefined
+                      : `Over ${overview.assumptions.tenureYears} years: ${overview.return.returnMultipleTenure.toFixed(1)}x`
+                  }
+                  tone="positive"
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <StatCard label="Payback after" value={overview.return.paybackMonths === null ? 'not yet' : `${overview.return.paybackMonths} months`} tone="neutral" />
+                <StatCard label="Cost per household acquired" value={formatOrDash(overview.return.costPerHousehold, formatCurrency)} tone="neutral" />
+                <StatCard label="Households acquired" value={formatNumber(overview.return.households)} tone="neutral" />
+              </div>
+
+              <div className="flex flex-col gap-2 border-t pt-4">
+                <h3 className="font-medium">
+                  Invested vs. revenue, last {overview.trend.length} months
+                </h3>
+                <GrowthChart
+                  data={overview.trend.map((point) => ({
+                    month: point.month,
+                    investment: point.investment,
+                    revenueYear1: point.revenueYear1,
+                  }))}
+                  series={TREND_SERIES}
+                  ariaLabel="Cumulative investment vs. modelled revenue by month"
+                />
+              </div>
+
+              <p className="border-t pt-4 text-muted-foreground">
+                Assumptions for {overview.period.label}: average new household{' '}
+                {formatCurrency(overview.assumptions.avgHouseholdAum)}, advisory fee {overview.assumptions.feePct}%,
+                tenure {overview.assumptions.tenureYears} years, {formatNumber(overview.assumptions.priorClients)}{' '}
+                households before tracking began.{' '}
+                <Link href="/ads#monthly-inputs" className="text-primary underline-offset-4 hover:underline">
+                  Edit on Advertising
+                </Link>
+              </p>
+
+              <p className="text-muted-foreground">
+                Grayjoy cannot see who becomes a client, so this is built from the outcomes marked below, using the
+                assumptions saved against {overview.period.label}. Return over tenure is a projection, not booked
+                revenue.
+              </p>
+            </CardContent>
+
+            <CardFooter className="flex-wrap gap-3 text-muted-foreground">
+              {overview.period.status === 'open' ? (
+                <>
+                  <span>This month is still open. Closing it freezes every figure above and below.</span>
+                  <AlertDialog
+                    open={confirming === 'close'}
+                    onOpenChange={(open) => setConfirming(open ? 'close' : null)}
+                  >
+                    <AlertDialogTrigger render={<Button className="ml-auto" />}>
+                      Close {overview.period.label}
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Close {overview.period.label}?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          Closing freezes every figure for the month. It can be restated later, but every
+                          restatement is recorded.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={() => {
+                            setConfirming(null)
+                            saveField(() => closePeriod(idToken!, currentProject.id, overview.period.id))
+                          }}
+                        >
+                          Close {overview.period.label}
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </>
+              ) : overview.period.unlocked ? (
+                <>
+                  <span>Restating a closed month. Give a reason, then save.</span>
+                  <Input
+                    value={restateReason}
+                    onChange={(e) => setRestateReason(e.target.value)}
+                    placeholder="Google Ads backfilled conversions"
+                    aria-label="Restatement reason"
+                    className="min-w-48 flex-1"
                   />
-                  <StatCard
-                    label="Return in year one"
-                    value={overview.return.returnMultipleYear1 === null ? '—' : `${overview.return.returnMultipleYear1.toFixed(2)}x`}
-                    helper={
-                      overview.return.returnMultipleTenure === null
-                        ? undefined
-                        : `Over ${overview.assumptions.tenureYears} years: ${overview.return.returnMultipleTenure.toFixed(1)}x`
+                  <Button
+                    disabled={!restateReason.trim()}
+                    onClick={() =>
+                      saveField(async () => {
+                        await restatePeriod(idToken!, currentProject.id, overview.period.id, restateReason)
+                        setRestateReason('')
+                      })
                     }
-                    tone="positive"
-                  />
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <StatCard label="Payback after" value={overview.return.paybackMonths === null ? 'not yet' : `${overview.return.paybackMonths} months`} tone="neutral" />
-                  <StatCard label="Cost per household acquired" value={formatOrDash(overview.return.costPerHousehold, formatCurrency)} tone="neutral" />
-                  <StatCard label="Households acquired" value={formatNumber(overview.return.households)} tone="neutral" />
-                </div>
-
-                <div className="flex flex-col gap-2 border-t pt-4">
-                  <h3 className="font-medium">
-                    Invested vs. revenue, last {overview.trend.length} months
-                  </h3>
-                  <GrowthChart
-                    data={overview.trend.map((point) => ({
-                      month: point.month,
-                      investment: point.investment,
-                      revenueYear1: point.revenueYear1,
-                    }))}
-                    series={TREND_SERIES}
-                    ariaLabel="Cumulative investment vs. modelled revenue by month"
-                  />
-                </div>
-
-                <div className="grid gap-4 border-t pt-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field>
-                    <FieldLabel htmlFor="overview-aum">Average new household</FieldLabel>
-                    <Input id="overview-aum" type="text" inputMode="numeric" disabled={overview.period.locked} value={aumInput} onChange={(e) => setAumInput(e.target.value)}
-                      onBlur={() => saveField('aum', () => updatePeriod(idToken!, currentProject.id, overview.period.id, { assumptions: { ...overview.assumptions, avgHouseholdAum: num(aumInput) } }))} />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="overview-fee">Advisory fee, percent</FieldLabel>
-                    <Input id="overview-fee" type="text" inputMode="decimal" disabled={overview.period.locked} value={feeInput} onChange={(e) => setFeeInput(e.target.value)}
-                      onBlur={() => saveField('fee', () => updatePeriod(idToken!, currentProject.id, overview.period.id, { assumptions: { ...overview.assumptions, feePct: num(feeInput) } }))} />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="overview-tenure">Expected tenure, years</FieldLabel>
-                    <Input id="overview-tenure" type="text" inputMode="numeric" disabled={overview.period.locked} value={tenureInput} onChange={(e) => setTenureInput(e.target.value)}
-                      onBlur={() => saveField('tenure', () => updatePeriod(idToken!, currentProject.id, overview.period.id, { assumptions: { ...overview.assumptions, tenureYears: num(tenureInput) } }))} />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="overview-prior">Households before tracking began</FieldLabel>
-                    <Input id="overview-prior" type="text" inputMode="numeric" disabled={overview.period.locked} value={priorInput} onChange={(e) => setPriorInput(e.target.value)}
-                      onBlur={() => saveField('prior', () => updatePeriod(idToken!, currentProject.id, overview.period.id, { assumptions: { ...overview.assumptions, priorClients: num(priorInput) } }))} />
-                  </Field>
-                </div>
-
-                <p className="text-muted-foreground">
-                  Grayjoy cannot see who becomes a client, so this is built from the outcomes marked below, using the
-                  assumptions saved against {overview.period.label}. Changing them here does not change any other
-                  month. Return over tenure is a projection, not booked revenue.
-                </p>
-              </CardContent>
-
-              <CardFooter className="flex-wrap gap-3 text-muted-foreground">
-                {overview.period.status === 'open' ? (
-                  <>
-                    <span>This month is still open. Closing it freezes every figure above and below.</span>
-                    <AlertDialog
-                      open={confirming === 'close'}
-                      onOpenChange={(open) => setConfirming(open ? 'close' : null)}
-                    >
-                      <AlertDialogTrigger render={<Button className="ml-auto" />}>
-                        Close {overview.period.label}
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Close {overview.period.label}?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            Closing freezes every figure for the month. It can be restated later, but every
-                            restatement is recorded.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction
-                            onClick={() => {
-                              setConfirming(null)
-                              saveField('close', () => closePeriod(idToken!, currentProject.id, overview.period.id))
-                            }}
-                          >
-                            Close {overview.period.label}
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  </>
-                ) : overview.period.unlocked ? (
-                  <>
-                    <span>Restating a closed month. Give a reason, then save.</span>
-                    <Input
-                      value={restateReason}
-                      onChange={(e) => setRestateReason(e.target.value)}
-                      placeholder="Google Ads backfilled conversions"
-                      aria-label="Restatement reason"
-                      className="min-w-48 flex-1"
-                    />
-                    <Button
-                      disabled={!restateReason.trim()}
-                      onClick={() =>
-                        saveField('restate', async () => {
-                          await restatePeriod(idToken!, currentProject.id, overview.period.id, restateReason)
-                          setRestateReason('')
-                        })
-                      }
-                    >
-                      Save restatement
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <span>{overview.period.label} is closed, so these figures are read only.</span>
-                    <AlertDialog
-                      open={confirming === 'unlock'}
-                      onOpenChange={(open) => setConfirming(open ? 'unlock' : null)}
-                    >
-                      <AlertDialogTrigger render={<Button className="ml-auto" />}>
-                        Restate this month
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Restate {overview.period.label}?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            This reopens a closed month for editing. You will need to record a reason for the
-                            restatement before saving it.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction
-                            onClick={() => {
-                              setConfirming(null)
-                              saveField('unlock', () => unlockPeriod(idToken!, currentProject.id, overview.period.id))
-                            }}
-                          >
-                            Restate this month
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  </>
-                )}
-              </CardFooter>
-            </Card>
-          ) : null}
+                  >
+                    Save restatement
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <span>{overview.period.label} is closed, so these figures are read only.</span>
+                  <AlertDialog
+                    open={confirming === 'unlock'}
+                    onOpenChange={(open) => setConfirming(open ? 'unlock' : null)}
+                  >
+                    <AlertDialogTrigger render={<Button className="ml-auto" />}>
+                      Restate this month
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Restate {overview.period.label}?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          This reopens a closed month for editing. You will need to record a reason for the
+                          restatement before saving it.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={() => {
+                            setConfirming(null)
+                            saveField(() => unlockPeriod(idToken!, currentProject.id, overview.period.id))
+                          }}
+                        >
+                          Restate this month
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </>
+              )}
+            </CardFooter>
+          </Card>
 
           {/* Leads delivered */}
           <Card>
@@ -846,10 +735,10 @@ export default function DashboardPage() {
                           <Select
                             items={OUTCOME_ITEMS}
                             value={lead.outcome}
-                            disabled={overview.role !== 'ceo' || overview.period.locked}
+                            disabled={overview.period.locked}
                             onValueChange={(value) => {
                               if (!value) return
-                              saveField(`outcome-${lead.id}`, () =>
+                              saveField(() =>
                                 setLeadOutcome(idToken!, currentProject.id, lead.id, value),
                               )
                             }}
@@ -876,46 +765,6 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
 
-          {/* Add data — staff only */}
-          {overview.role === 'staff' ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Add data</CardTitle>
-                <CardDescription>
-                  LinkedIn Ads has no self-serve API access, so this stays a monthly paste-in. Expected columns:
-                  metric, value.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-3">
-                <Textarea
-                  aria-label="LinkedIn Ads export"
-                  spellCheck={false}
-                  value={linkedinPaste}
-                  disabled={overview.period.locked}
-                  onChange={(e) => setLinkedinPaste(e.target.value)}
-                />
-                <Button
-                  className="w-fit"
-                  disabled={overview.period.locked}
-                  onClick={() => {
-                    const spendLine = linkedinPaste
-                      .split(/\r?\n/)
-                      .map((line) => line.split(','))
-                      .find(([key]) => key?.trim().toLowerCase() === 'spend')
-                    const spend = spendLine ? num(spendLine[1] || '0') : 0
-                    saveField('linkedinSpend', () =>
-                      updatePeriod(idToken!, currentProject.id, overview.period.id, {
-                        mediaSpend: { ...overview.mediaSpendBySource, linkedin: spend },
-                      }),
-                    )
-                  }}
-                >
-                  Apply LinkedIn spend to this period
-                </Button>
-              </CardContent>
-            </Card>
-          ) : null}
-
           {/* Reach */}
           <Card>
             <CardHeader>
@@ -928,56 +777,37 @@ export default function DashboardPage() {
             <CardContent className="grid gap-4 sm:grid-cols-3">
               <Field>
                 <FieldLabel htmlFor="overview-rick-reach">Rick Keller, LinkedIn reach</FieldLabel>
-                <Input id="overview-rick-reach" type="text" inputMode="numeric" disabled={overview.role !== 'staff' || overview.period.locked} value={rickReachInput}
+                <Input id="overview-rick-reach" type="text" inputMode="numeric" disabled={overview.period.locked} value={rickReachInput}
                   onChange={(e) => setRickReachInput(e.target.value)}
-                  onBlur={() => overview.role === 'staff' && saveField('rickReach', () => updatePeriod(idToken!, currentProject.id, overview.period.id, { reach: { ...overview.reach, rickLinkedInReach: num(rickReachInput) } }))} />
+                  onBlur={() => saveField(() => updatePeriod(idToken!, currentProject.id, overview.period.id, { reach: { ...overview.reach, rickLinkedInReach: num(rickReachInput) } }))} />
               </Field>
               <Field>
                 <FieldLabel htmlFor="overview-zane-reach">Zane Keller, LinkedIn reach</FieldLabel>
-                <Input id="overview-zane-reach" type="text" inputMode="numeric" disabled={overview.role !== 'staff' || overview.period.locked} value={zaneReachInput}
+                <Input id="overview-zane-reach" type="text" inputMode="numeric" disabled={overview.period.locked} value={zaneReachInput}
                   onChange={(e) => setZaneReachInput(e.target.value)}
-                  onBlur={() => overview.role === 'staff' && saveField('zaneReach', () => updatePeriod(idToken!, currentProject.id, overview.period.id, { reach: { ...overview.reach, zaneLinkedInReach: num(zaneReachInput) } }))} />
+                  onBlur={() => saveField(() => updatePeriod(idToken!, currentProject.id, overview.period.id, { reach: { ...overview.reach, zaneLinkedInReach: num(zaneReachInput) } }))} />
               </Field>
               <Field>
                 <FieldLabel htmlFor="overview-articles">Articles published to date</FieldLabel>
-                <Input id="overview-articles" type="text" inputMode="numeric" disabled={overview.role !== 'staff' || overview.period.locked} value={articlesInput}
+                <Input id="overview-articles" type="text" inputMode="numeric" disabled={overview.period.locked} value={articlesInput}
                   onChange={(e) => setArticlesInput(e.target.value)}
-                  onBlur={() => overview.role === 'staff' && saveField('articles', () => updatePeriod(idToken!, currentProject.id, overview.period.id, { reach: { ...overview.reach, articlesPublished: num(articlesInput) } }))} />
+                  onBlur={() => saveField(() => updatePeriod(idToken!, currentProject.id, overview.period.id, { reach: { ...overview.reach, articlesPublished: num(articlesInput) } }))} />
               </Field>
             </CardContent>
           </Card>
 
-          {/* Commentary */}
+          {/* Commentary — written on the Advertising page */}
           <footer className="grid gap-4 border-t pt-4 md:grid-cols-3">
             {([
-              ['What changed', changedInput, setChangedInput, 'changed'] as const,
-              ['What we are doing next', nextInput, setNextInput, 'next'] as const,
-              ['What we need from you', needInput, setNeedInput, 'need'] as const,
-            ]).map(([title, value, setValue, key]) =>
-              overview.role === 'staff' ? (
-                <Field key={key}>
-                  <FieldLabel htmlFor={`commentary-${key}`}>{title}</FieldLabel>
-                  <Textarea
-                    id={`commentary-${key}`}
-                    value={value}
-                    disabled={overview.period.locked}
-                    onChange={(e) => setValue(e.target.value)}
-                    onBlur={() =>
-                      saveField(key, () =>
-                        updatePeriod(idToken!, currentProject.id, overview.period.id, {
-                          commentary: { ...overview.commentary, [key]: value },
-                        }),
-                      )
-                    }
-                  />
-                </Field>
-              ) : (
-                <div key={key} className="flex flex-col gap-2">
-                  <h3 className="text-sm font-medium text-muted-foreground">{title}</h3>
-                  <p className="text-sm">{value || 'Nothing recorded.'}</p>
-                </div>
-              ),
-            )}
+              ['What changed', overview.commentary.changed],
+              ['What we are doing next', overview.commentary.next],
+              ['What we need from you', overview.commentary.need],
+            ] as const).map(([title, value]) => (
+              <div key={title} className="flex flex-col gap-2">
+                <h3 className="text-sm font-medium text-muted-foreground">{title}</h3>
+                <p className="text-sm whitespace-pre-line">{value || 'Nothing recorded.'}</p>
+              </div>
+            ))}
           </footer>
         </>
       ) : null}

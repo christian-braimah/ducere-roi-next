@@ -2,7 +2,6 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
 import { requireProjectOwnership } from '@/lib/server/projectOwnership'
-import { getRole } from '@/lib/server/roles'
 import { AppError } from '@/lib/server/AppError'
 import * as aiOverviewService from '@/lib/server/aiOverview/service'
 
@@ -16,18 +15,15 @@ function parseYear(request: NextRequest): number {
 }
 
 // GET /api/projects/:projectId/overview/ai?year=YYYY — the Overview page's
-// quarter comparison plus its AI-written summary. Role-shaped server-side
-// like GET /overview: each role gets its own facts and narrative, so staff
-// never receive the CEO's investment/return figures. Served from Firestore
+// quarter comparison plus its AI-written summary. Served from Firestore
 // unless its inputs changed or a new day's live data is due (see
 // aiOverview/service.ts).
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
   await requireProjectOwnership(uid, projectId)
-  const role = await getRole(uid)
 
-  const overview = await aiOverviewService.getAiOverview({ uid, projectId, role, year: parseYear(request) })
+  const overview = await aiOverviewService.getAiOverview({ uid, projectId, year: parseYear(request) })
   return NextResponse.json(overview)
 })
 
@@ -37,8 +33,7 @@ export const POST = withApi<Context>(async (request: NextRequest, { params }) =>
   const { uid } = await requireAuth(request)
   const { projectId } = await params
   await requireProjectOwnership(uid, projectId)
-  const role = await getRole(uid)
 
-  const overview = await aiOverviewService.getAiOverview({ uid, projectId, role, year: parseYear(request), force: true })
+  const overview = await aiOverviewService.getAiOverview({ uid, projectId, year: parseYear(request), force: true })
   return NextResponse.json(overview)
 })

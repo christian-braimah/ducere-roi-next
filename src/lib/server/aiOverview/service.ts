@@ -1,5 +1,5 @@
 // Decides when the Overview page's AI overview is regenerated, so the model
-// is called roughly once a day per project and role — never per page view:
+// is called roughly once a day per project — never per page view:
 //   - any period doc or lead outcome it was built from changed → regenerate
 //   - the year still has live data coming in and it's a new day → regenerate
 //   - otherwise → serve the stored overview
@@ -8,7 +8,6 @@
 import { createHash } from 'node:crypto'
 import type { AiOverview } from '@/lib/aiOverview/types'
 import { AppError } from '../AppError'
-import type { Role } from '../roles'
 import * as periodsService from '../periods.service'
 import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
 import * as aiOverviewsRepo from '../firestore/aiOverviews.repo'
@@ -27,13 +26,11 @@ function sha1(value: unknown): string {
 export async function getAiOverview({
   uid,
   projectId,
-  role,
   year,
   force = false,
 }: {
   uid: string
   projectId: string
-  role: Role
   year: number
   force?: boolean
 }): Promise<AiOverview> {
@@ -44,7 +41,7 @@ export async function getAiOverview({
   const [periods, outcomes, stored] = await Promise.all([
     periodsService.listPeriods(projectId),
     leadOutcomesRepo.getAll(),
-    aiOverviewsRepo.get(projectId, role, year),
+    aiOverviewsRepo.get(projectId, year),
   ])
   const relevantPeriods = periods.filter((p) => p.id >= `${year - 1}-10` && p.id <= `${year}-12`)
   const outcomesKey = sha1(
@@ -67,7 +64,6 @@ export async function getAiOverview({
 
   const { facts, rawCache } = await buildQuarterFacts({
     uid,
-    role,
     year,
     periods: relevantPeriods,
     outcomesKey,
@@ -76,6 +72,6 @@ export async function getAiOverview({
   const { narrative, source, model } = await generateNarrative(facts)
   const overview: AiOverview = { facts, narrative, source, model, generatedAt: new Date().toISOString() }
 
-  await aiOverviewsRepo.set(projectId, role, year, { overview, rawCache, inputsKey, dayKey: today })
+  await aiOverviewsRepo.set(projectId, year, { overview, rawCache, inputsKey, dayKey: today })
   return overview
 }
