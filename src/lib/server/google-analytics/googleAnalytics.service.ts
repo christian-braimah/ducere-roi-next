@@ -220,6 +220,26 @@ export async function getWebsiteMetrics(
   }
 }
 
+// Just the two user totals for a date range — the AI overview's quarter
+// comparison needs these for up to six ranges, so it skips
+// getWebsiteMetrics()'s per-page report. Active users are unique per range
+// and can't be summed across months, hence one report per range.
+export async function getUserTotals(
+  propertyId: string,
+  { startDate, endDate }: { startDate: string; endDate: string },
+): Promise<{ activeUsers: number; newUsers: number }> {
+  const [report] = await analyticsDataClient.runReport({
+    property: `properties/${propertyId}`,
+    dateRanges: [{ startDate, endDate }],
+    metrics: [{ name: 'activeUsers' }, { name: 'newUsers' }],
+  })
+  const row = (report.rows || [])[0]
+  return {
+    activeUsers: row ? Number(row.metricValues?.[0]?.value) || 0 : 0,
+    newUsers: row ? Number(row.metricValues?.[1]?.value) || 0 : 0,
+  }
+}
+
 export type MonthlyGrowth = {
   month: string // 'YYYY-MM'
   activeUsers: number

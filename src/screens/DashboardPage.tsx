@@ -6,6 +6,7 @@ import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import GrowthChart, { type TrendSeries } from '../components/GrowthChart'
+import { AiOverviewSection } from '@/components/overview/AiOverviewSection'
 import {
   getOverview,
   updatePeriod,
@@ -526,6 +527,14 @@ export default function DashboardPage() {
               </span>
             ) : null}
           </div>
+
+          {idToken ? (
+            <AiOverviewSection
+              idToken={idToken}
+              projectId={currentProject.id}
+              year={Number(overview.period.id.slice(0, 4))}
+            />
+          ) : null}
 
           <ExecutiveSnapshot overview={overview} channelSnapshot={channelSnapshot} />
 
