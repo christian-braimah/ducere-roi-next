@@ -411,3 +411,86 @@ export async function getQualifiedLeads({ from, to }: { from?: string; to?: stri
     truncated: total > results.length,
   }
 }
+
+// Lifecycle stages counted as a "qualified lead" for the Advertising page's
+// reconciliation view. HubSpot's `lifecyclestage` enum also has
+// 'opportunity'/'customer' further down the funnel — deliberately not
+// counted here since "qualified lead" is the specific thing the design
+// tracks, not "anything past lead".
+const QUALIFIED_LIFECYCLE_STAGES = new Set(['marketingqualifiedlead', 'salesqualifiedlead'])
+
+const UNKNOWN_CAMPAIGN_LABEL = 'Unknown'
+
+export type CampaignLeadStat = {
+  campaignKey: string
+  newContacts: number
+  qualifiedLeads: number
+}
+
+// Per-campaign new-contact/qualified-lead counts for contacts HubSpot
+// attributes to Google Ads (hs_analytics_source = PAID_SEARCH), for the
+// Advertising page's cross-system reconciliation (Ads spend/conversions
+// vs. real CRM-verified leads). Grouped by hs_analytics_source_data_2,
+// falling back to _data_1 — HubSpot's own docs are ambiguous about which of
+// the two carries the campaign name vs. network for paid-search sources,
+// so this should be double-checked against real PAID_SEARCH contacts once
+// they exist and swapped if it's the wrong field.
+export async function getQualifiedLeadsByCampaign({
+  from,
+  to,
+}: { from?: string; to?: string } = {}): Promise<{
+  range: { from: string; to: string }
+  byCampaign: CampaignLeadStat[]
+  truncated: boolean
+}> {
+  const { from: resolvedFrom, to: resolvedTo } = resolveRange({ from, to })
+
+  const fromMs = String(Date.parse(`${resolvedFrom}T00:00:00.000Z`))
+  const toMs = String(Date.parse(`${resolvedTo}T23:59:59.999Z`))
+
+  const client = createHubspotClient()
+  const response = await client.post('/crm/v3/objects/contacts/search', {
+    filterGroups: [
+      {
+        filters: [
+          { propertyName: 'hs_analytics_source', operator: 'EQ', value: 'PAID_SEARCH' },
+          { propertyName: 'createdate', operator: 'BETWEEN', value: fromMs, highValue: toMs },
+        ],
+      },
+    ],
+    properties: [
+      'hs_analytics_source_data_1',
+      'hs_analytics_source_data_2',
+      'hs_google_click_id',
+      'lifecyclestage',
+      'createdate',
+    ],
+    sorts: [{ propertyName: 'createdate', direction: 'DESCENDING' }],
+    limit: SEARCH_PAGE_LIMIT,
+  })
+
+  const total = response.data.total || 0
+  const results = response.data.results || []
+
+  const byCampaignMap = new Map<string, CampaignLeadStat>()
+  for (const result of results as Array<{ properties?: Record<string, string | null> }>) {
+    const properties = result.properties || {}
+    const campaignKey = properties.hs_analytics_source_data_2 || properties.hs_analytics_source_data_1 || UNKNOWN_CAMPAIGN_LABEL
+
+    const entry = byCampaignMap.get(campaignKey) || { campaignKey, newContacts: 0, qualifiedLeads: 0 }
+    entry.newContacts += 1
+    if (properties.lifecyclestage && QUALIFIED_LIFECYCLE_STAGES.has(properties.lifecyclestage)) {
+      entry.qualifiedLeads += 1
+    }
+    byCampaignMap.set(campaignKey, entry)
+  }
+
+  return {
+    range: { from: resolvedFrom, to: resolvedTo },
+    byCampaign: Array.from(byCampaignMap.values()),
+    // Same truncation caveat as getSocialContacts: only the first
+    // SEARCH_PAGE_LIMIT contacts are fetched, so counts are only complete
+    // when `total <= results.length`.
+    truncated: total > results.length,
+  }
+}

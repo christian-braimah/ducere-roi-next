@@ -29,12 +29,10 @@ const navItems: NavEntry[] = [
   { label: 'Overview', to: '/', end: true, icon: <LayoutDashboard /> },
   { label: 'Website', to: '/website', icon: <Globe /> },
   { label: 'Social', to: '/social', icon: <Share2 /> },
+  { label: 'Advertising', to: '/ads', icon: <Megaphone /> },
 ]
 
-const disabledNavItems: { label: string; icon: ReactNode }[] = [
-  { label: 'Advertising', icon: <Megaphone /> },
-  { label: 'Leads', icon: <UserPlus /> },
-]
+const disabledNavItems: { label: string; icon: ReactNode }[] = [{ label: 'Leads', icon: <UserPlus /> }]
 
 export default function Sidebar() {
   const { signOut } = useAuth()

@@ -24,14 +24,15 @@ export const GET = withApi<Context>(async (request, { params }) => {
   const { provider } = await params
   assertKnownProvider(provider)
 
-  // GA4 is the one provider with no sub-resource to list: a HubSpot
-  // connection is an account you then map individual campaigns/deals out
-  // of, but a GA4 connection *is* a single property — there's nothing
-  // further underneath it to choose from.
-  if (provider === 'google-analytics') {
+  // GA4 and Google Ads are both providers with no sub-resource to list: a
+  // HubSpot connection is an account you then map individual campaigns/
+  // deals out of, but a GA4 connection *is* a single property and a Google
+  // Ads connection *is* a single BigQuery dataset — there's nothing further
+  // underneath either to choose from.
+  if (provider === 'google-analytics' || provider === 'google-ads') {
     throw new AppError(
       400,
-      'google-analytics has no mappable sub-resources — a GA4 property is connected directly via its propertyId, not mapped to a project',
+      `${provider} has no mappable sub-resources — it's connected directly via its ${provider === 'google-analytics' ? 'propertyId' : 'datasetId'}, not mapped to a project`,
     )
   }
 
