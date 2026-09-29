@@ -39,7 +39,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -188,12 +187,12 @@ function ExecutiveSnapshot({
         <CardDescription>
           Current-period performance using live GA4, live HubSpot, manual reach inputs, and modelled return.
         </CardDescription>
-        <CardAction className="flex flex-wrap justify-end gap-1.5">
+        <div className="mt-2 flex flex-wrap gap-1.5">
           <SourceBadge snapshot={channelSnapshot.website} label="GA4" />
           <SourceBadge snapshot={channelSnapshot.social} label="HubSpot" />
           <Badge variant="secondary">LinkedIn reach: manual</Badge>
           <Badge variant="secondary">Return: modelled</Badge>
-        </CardAction>
+        </div>
       </CardHeader>
 
       <CardContent className="flex flex-col gap-4">
@@ -233,7 +232,7 @@ function ExecutiveSnapshot({
           />
         </section>
   
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5" aria-label="Cross-channel growth summary">
+        <section className="grid gap-4 sm:grid-cols-2 sm:*:last:col-span-2 xl:grid-cols-5 xl:*:last:col-span-1" aria-label="Cross-channel growth summary">
           <StatCard
             label="Website active users"
             value={websiteActiveUsers === null ? '—' : formatNumber(websiteActiveUsers)}

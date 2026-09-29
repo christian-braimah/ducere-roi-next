@@ -34,14 +34,16 @@ export default function StatCard({
 }: StatCardProps) {
   return (
     <Card size="sm">
-      <CardHeader>
+      {/* flex-1 + justify-between keeps values aligned across a row when a
+          label wraps to two lines. */}
+      <CardHeader className="flex flex-1 flex-col justify-between">
         <CardDescription>{label}</CardDescription>
         <CardTitle className={cn('text-2xl font-semibold tabular-nums', suppressed && 'text-muted-foreground')}>
           {suppressed ? '—' : value}
         </CardTitle>
       </CardHeader>
       {helper || status ? (
-        <CardFooter className="mt-auto gap-2 text-xs">
+        <CardFooter className="gap-2 text-xs">
           {helper ? (
             <span className={cn('flex-1', suppressed ? 'text-muted-foreground' : toneClass[tone])}>{helper}</span>
           ) : (
