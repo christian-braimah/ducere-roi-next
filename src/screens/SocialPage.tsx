@@ -316,9 +316,6 @@ export default function SocialPage() {
   if (!currentProject) {
     return (
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
-        <header>
-          <h1 className="text-2xl font-semibold">Social</h1>
-        </header>
         <Card>
           <CardHeader>
             <CardTitle>Create a project to get started</CardTitle>
@@ -378,7 +375,6 @@ export default function SocialPage() {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
       <header>
-        <h1 className="text-2xl font-semibold">Social</h1>
         <p className="text-sm text-muted-foreground">
           HubSpot contacts and leads whose original traffic source was social media, for the
           selected date range.

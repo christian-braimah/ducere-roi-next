@@ -249,9 +249,6 @@ export default function AdsPage() {
   if (!currentProject) {
     return (
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
-        <header>
-          <h1 className="text-2xl font-semibold">Advertising</h1>
-        </header>
         <Card>
           <CardHeader>
             <CardTitle>Create a project to get started</CardTitle>
@@ -284,8 +281,7 @@ export default function AdsPage() {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
       <header>
-        <h1 className="text-2xl font-semibold">Advertising</h1>
-        <p className="mt-0.5 text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Google Ads spend reconciled against HubSpot-verified qualified leads and GA4 sessions
           for the selected date range.
         </p>

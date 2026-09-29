@@ -464,9 +464,6 @@ export default function DashboardPage() {
   if (!currentProject) {
     return (
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
-        <header>
-          <h1 className="text-2xl font-semibold">Overview</h1>
-        </header>
         <Card>
           <CardHeader>
             <CardTitle>Create a project to get started</CardTitle>
