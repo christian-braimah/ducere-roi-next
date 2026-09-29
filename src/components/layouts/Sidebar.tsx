@@ -84,7 +84,7 @@ export default function Sidebar() {
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupLabel>Navigation</SidebarGroupLabel>
-          <SidebarMenu>
+          <SidebarMenu className="gap-2">
             {navItems.map((item) => {
               const isActive = item.end ? pathname === item.to : pathname.startsWith(item.to)
               return (

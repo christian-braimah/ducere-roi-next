@@ -188,12 +188,6 @@ function ExecutiveSnapshot({
         <CardDescription>
           Current-period performance using live GA4, live HubSpot, manual reach inputs, and modelled return.
         </CardDescription>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          <SourceBadge snapshot={channelSnapshot.website} label="GA4" />
-          <SourceBadge snapshot={channelSnapshot.social} label="HubSpot" />
-          <Badge variant="secondary">LinkedIn reach: manual</Badge>
-          <Badge variant="secondary">Return: modelled</Badge>
-        </div>
       </CardHeader>
 
       <CardContent className="flex flex-col gap-4">
@@ -403,24 +397,32 @@ export default function DashboardPage() {
   usePageHeader(
     'Overview',
     overview ? (
-      <Select
-        items={overview.periods.map((p) => ({ label: p.label, value: p.id }))}
-        value={selectedPeriodId ?? null}
-        onValueChange={(value) => {
-          if (value) fetchOverview(value)
-        }}
-      >
-        <SelectTrigger className="min-w-40" aria-label="Reporting period">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {overview.periods.map((p) => (
-            <SelectItem key={p.id} value={p.id}>
-              {p.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5" aria-label="Data source status">
+          <SourceBadge snapshot={channelSnapshot.website} label="GA4" />
+          <SourceBadge snapshot={channelSnapshot.social} label="HubSpot" />
+          <Badge variant="secondary">LinkedIn reach: manual</Badge>
+          <Badge variant="secondary">Return: modelled</Badge>
+        </div>
+        <Select
+          items={overview.periods.map((p) => ({ label: p.label, value: p.id }))}
+          value={selectedPeriodId ?? null}
+          onValueChange={(value) => {
+            if (value) fetchOverview(value)
+          }}
+        >
+          <SelectTrigger className="min-w-40" aria-label="Reporting period">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {overview.periods.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </>
     ) : undefined,
   )
 
