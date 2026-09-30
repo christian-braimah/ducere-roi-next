@@ -5,7 +5,6 @@ import { Info, TriangleAlert, CircleAlert } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
-import { MonthlyInputs } from '@/components/advertising/MonthlyInputs'
 import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import {
@@ -38,6 +37,8 @@ import {
 } from '@/components/ui/table'
 import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
+import { compareMetric } from '@/lib/compare'
+import { currentMonthRange, previousMonthRange } from '@/lib/monthRange'
 
 type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
 
@@ -96,11 +97,9 @@ function fromDateInputValue(value: string | undefined, fallback: Date): Date {
   return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
-function defaultDateRange(): DateRange {
-  const to = new Date()
-  const from = new Date()
-  from.setDate(from.getDate() - 28)
-  return { from: toDateInputValue(from), to: toDateInputValue(to) }
+function isOverviewMonth(from: string, to: string) {
+  const current = currentMonthRange()
+  return from === current.from && to === current.to
 }
 
 const numberFormatter = new Intl.NumberFormat('en-US')
@@ -158,7 +157,8 @@ export default function AdsPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
 
-  const [dateRange, setDateRange] = useState<DateRange>(() => defaultDateRange())
+  const [dateRange, setDateRange] = useState<DateRange>(() => currentMonthRange())
+  const [previousInsights, setPreviousInsights] = useState<AdvertisingInsights | null>(null)
 
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
@@ -168,11 +168,26 @@ export default function AdsPage() {
       if (!idToken || !currentProject) return
       setStatus('loading')
       setErrorMessage(null)
+      setPreviousInsights(null)
+
+      const requested = { from: range.from ?? '', to: range.to ?? '' }
+      const prior = previousMonthRange(requested.from, requested.to)
 
       try {
-        const response = await getAdvertisingInsights(idToken, currentProject.id, range)
+        const [response, priorResponse] = await Promise.all([
+          getAdvertisingInsights(idToken, currentProject.id, range),
+          prior
+            ? getAdvertisingInsights(idToken, currentProject.id, prior).catch(() => null)
+            : Promise.resolve(null),
+        ])
         setInsights(response.insights)
-        setDateRange({ from: response.insights.range.from, to: response.insights.range.to })
+        const resolved = response.insights.range
+        setPreviousInsights(
+          prior && resolved.from === requested.from && resolved.to === requested.to
+            ? (priorResponse?.insights ?? null)
+            : null,
+        )
+        setDateRange({ from: resolved.from, to: resolved.to })
         setStatus('loaded')
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unable to load advertising data'
@@ -188,7 +203,7 @@ export default function AdsPage() {
   )
 
   useEffect(() => {
-    fetchInsights(defaultDateRange())
+    fetchInsights(currentMonthRange())
   }, [fetchInsights])
 
   function handleApplyRange() {
@@ -318,6 +333,9 @@ export default function AdsPage() {
             <span className="font-medium text-foreground">Data note:</span>
             <span>
               Google Ads activity for {insights.range.from} to {insights.range.to}.
+              {isOverviewMonth(insights.range.from, insights.range.to)
+                ? ''
+                : ' This range is not the month shown on Overview.'}
             </span>
             <SyncStatusIndicator status={syncStatus} />
           </div>
@@ -337,17 +355,35 @@ export default function AdsPage() {
                   label="Cost / Qualified Lead"
                   value={formatOrDash(insights.topStats.costPerQualifiedLead, formatCurrency)}
                   tone="neutral"
+                  change={compareMetric(
+                    insights.topStats.costPerQualifiedLead,
+                    previousInsights?.topStats.costPerQualifiedLead ?? null,
+                    'usd',
+                    'downIsGood',
+                  )}
                 />
                 <StatCard
                   label="Qualified Leads"
                   value={formatNumber(insights.topStats.qualifiedLeads)}
                   tone="positive"
+                  change={compareMetric(
+                    insights.topStats.qualifiedLeads,
+                    previousInsights?.topStats.qualifiedLeads ?? null,
+                    'count',
+                    'upIsGood',
+                  )}
                 />
                 <StatCard
                   label="Display Waste"
                   value={formatCurrency(insights.topStats.displayWaste)}
                   helper={insights.topStats.displayWaste > 0 ? 'spend with no qualified leads' : undefined}
                   tone="warning"
+                  change={compareMetric(
+                    insights.topStats.displayWaste,
+                    previousInsights?.topStats.displayWaste ?? null,
+                    'usd',
+                    'downIsGood',
+                  )}
                 />
                 <StatCard
                   label="Governing Source"
@@ -587,9 +623,6 @@ export default function AdsPage() {
         </>
       ) : null}
 
-      {/* Shown whatever Google Ads' state is: spend, assumptions and
-          commentary are entered here even when BigQuery isn't set up. */}
-      {idToken ? <MonthlyInputs idToken={idToken} projectId={currentProject.id} /> : null}
     </main>
   )
 }

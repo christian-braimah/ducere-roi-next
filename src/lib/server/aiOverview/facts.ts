@@ -3,7 +3,6 @@
 // the model is never asked to add, subtract or compare anything itself.
 import { createHash } from 'node:crypto'
 import type {
-  MetricChange,
   MetricFacts,
   MetricKey,
   MetricKind,
@@ -18,6 +17,8 @@ import * as integrationsRepo from '../firestore/integrations.repo'
 import * as hubspotService from '../hubspot/hubspot.service'
 import * as googleAnalyticsService from '../google-analytics/googleAnalytics.service'
 import * as googleAdsService from '../google-ads/googleAds.service'
+import type { LinkedInImport } from '../linkedin/parseImport'
+import { sumDailyInRange, type DailyRow } from '@/lib/linkedinDaily'
 import {
   monthIdsInRange,
   previousQuarter,
@@ -28,6 +29,8 @@ import {
   todayIso,
   type DateRange,
 } from '../quarters'
+import { amountEntered } from '../metrics'
+import { compareMetric } from '@/lib/compare'
 
 // Every source failure below is logged before it becomes a "—" in the
 // table, so a missing figure can always be traced to its cause.
@@ -47,6 +50,8 @@ type Sources = {
   gaPropertyId: string | null
   hubspot: boolean
   ads: Awaited<ReturnType<typeof googleAdsService.getDiscoveredTables>> | null
+  /** Daily rows from each uploaded LinkedIn Page Analytics export, if any. */
+  linkedin: { followers?: DailyRow[]; visitors?: DailyRow[]; content?: DailyRow[] }
   unavailable: string[]
 }
 
@@ -56,7 +61,7 @@ type MetricDef = {
   unit: MetricUnit
   kind: MetricKind
   polarity: MetricPolarity
-  source: 'periods' | 'hubspot' | 'ga' | 'ads' | 'computed'
+  source: 'periods' | 'hubspot' | 'ga' | 'ads' | 'computed' | 'linkedinFollowers' | 'linkedinVisitors' | 'linkedinContent'
 }
 
 // Order here is the order the comparison table shows. Both spend figures
@@ -72,14 +77,27 @@ const METRIC_DEFS: MetricDef[] = [
   { key: 'websiteNewUsers', label: 'Website new users', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ga' },
   { key: 'contactFormSubmissions', label: 'Contact form submissions', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
   { key: 'socialContacts', label: 'Social contacts', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
-  { key: 'linkedinReach', label: 'LinkedIn reach', unit: 'count', kind: 'manual', polarity: 'upIsGood', source: 'periods' },
+  // LinkedIn's export has new followers per day, not the running follower
+  // total, so the quarter figure is followers gained.
+  { key: 'linkedinNewFollowers', label: 'LinkedIn new followers', unit: 'count', kind: 'imported', polarity: 'upIsGood', source: 'linkedinFollowers' },
+  { key: 'linkedinPageViews', label: 'LinkedIn page views', unit: 'count', kind: 'imported', polarity: 'upIsGood', source: 'linkedinVisitors' },
+  { key: 'linkedinImpressions', label: 'LinkedIn post impressions', unit: 'count', kind: 'imported', polarity: 'upIsGood', source: 'linkedinContent' },
   { key: 'adsSpend', label: 'Google Ads spend', unit: 'usd', kind: 'live', polarity: 'neutral', source: 'ads' },
   { key: 'adsClicks', label: 'Google Ads clicks', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ads' },
   { key: 'adsConversions', label: 'Google Ads conversions', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ads' },
 ]
 
-async function resolveSources(uid: string): Promise<Sources> {
+async function resolveSources(uid: string, linkedinImports: Record<string, LinkedInImport>): Promise<Sources> {
   const unavailable: string[] = []
+
+  const dailyOf = (kind: 'followers' | 'visitors' | 'content') => {
+    const imported = linkedinImports[kind]
+    return imported && 'daily' in imported ? (imported.daily as DailyRow[]) : undefined
+  }
+  const linkedin = { followers: dailyOf('followers'), visitors: dailyOf('visitors'), content: dailyOf('content') }
+  if (!linkedin.followers && !linkedin.visitors && !linkedin.content) {
+    unavailable.push('No LinkedIn exports have been imported, so LinkedIn figures are left out.')
+  }
 
   const ga = await integrationsRepo.getIntegration(uid, 'googleAnalytics')
   const gaPropertyId = ga?.connected && ga.propertyId ? String(ga.propertyId) : null
@@ -98,20 +116,20 @@ async function resolveSources(uid: string): Promise<Sources> {
     unavailable.push('Google Ads is not configured, so ad figures are left out.')
   }
 
-  return { gaPropertyId, hubspot, ads, unavailable }
+  return { gaPropertyId, hubspot, ads, linkedin, unavailable }
 }
 
-// Manual monthly figures. A period doc is auto-created with zeros the first
-// time a month is viewed, so "entered" means a non-zero value, not just
-// that the doc exists.
-function sumManual(
+// A month counts as entered when the field was saved, or when an older
+// document already holds a non-zero amount from before that flag existed.
+function sumEntered(
   periodsById: Map<string, PeriodRecord>,
   months: string[],
-  pick: (period: PeriodRecord) => number,
+  read: (period: PeriodRecord) => { amount: number; entered: boolean },
 ): { value: number | null; note?: string } {
-  const entered = months.map((m) => periodsById.get(m)).filter((p): p is PeriodRecord => !!p && pick(p) > 0)
+  const present = months.map((m) => periodsById.get(m)).filter((p): p is PeriodRecord => !!p)
+  const entered = present.filter((p) => read(p).entered)
   if (entered.length === 0) return { value: null, note: 'Not entered' }
-  const value = entered.reduce((sum, p) => sum + pick(p), 0)
+  const value = entered.reduce((sum, p) => sum + read(p).amount, 0)
   return entered.length < months.length
     ? { value, note: `Entered for ${entered.length} of ${months.length} months` }
     : { value }
@@ -125,15 +143,26 @@ async function collectRaw(
   const raw: Raw = {}
   const months = monthIdsInRange(range)
 
-  raw.investment = sumManual(periodsById, months, (p) => Number(p.investment) || 0)
+  raw.investment = sumEntered(periodsById, months, (p) => ({
+    amount: Number(p.investment) || 0,
+    entered: amountEntered(p.investment, p.investmentSet),
+  }))
   const storedSpend = (p: PeriodRecord) =>
     (p.mediaSpend as { googleAds?: number; linkedin?: number } | undefined) || {}
-  const linkedinSpend = sumManual(periodsById, months, (p) => Number(storedSpend(p).linkedin) || 0)
-  const manualGoogleAdsSpend = sumManual(periodsById, months, (p) => Number(storedSpend(p).googleAds) || 0)
-  raw.linkedinReach = sumManual(periodsById, months, (p) => {
-    const reach = (p.reach as { rickLinkedInReach?: number; zaneLinkedInReach?: number } | undefined) || {}
-    return (Number(reach.rickLinkedInReach) || 0) + (Number(reach.zaneLinkedInReach) || 0)
-  })
+  const linkedinSpend = sumEntered(periodsById, months, (p) => ({
+    amount: Number(storedSpend(p).linkedin) || 0,
+    entered: amountEntered(storedSpend(p).linkedin, p.linkedinSet),
+  }))
+  const manualGoogleAdsSpend = sumEntered(periodsById, months, (p) => ({
+    amount: Number(storedSpend(p).googleAds) || 0,
+    entered: amountEntered(storedSpend(p).googleAds, p.googleAdsSet),
+  }))
+
+  // Keys are the camelCased LinkedIn export columns (see parseImport.ts),
+  // the same ones the Social page sums.
+  if (sources.linkedin.followers) raw.linkedinNewFollowers = sumDailyInRange(sources.linkedin.followers, 'totalFollowers', range)
+  if (sources.linkedin.visitors) raw.linkedinPageViews = sumDailyInRange(sources.linkedin.visitors, 'totalPageViewsTotal', range)
+  if (sources.linkedin.content) raw.linkedinImpressions = sumDailyInRange(sources.linkedin.content, 'impressionsTotal', range)
 
   const tasks: Promise<void>[] = []
 
@@ -211,16 +240,26 @@ async function collectRaw(
 
   await Promise.all(tasks)
 
-  // Media spend = LinkedIn Ads (manual) + Google Ads, taking Google Ads from
-  // BigQuery when it's configured — the same rule as GET /overview, so the
-  // two never disagree or double count.
-  const googleAds = sources.ads ? raw.adsSpend : manualGoogleAdsSpend
-  if (googleAds?.value == null && linkedinSpend.value == null) {
-    raw.mediaSpend = { value: null, note: 'Not entered' }
-  } else {
-    const note = linkedinSpend.value == null ? 'LinkedIn Ads spend not entered' : linkedinSpend.note
-    raw.mediaSpend = { value: (googleAds?.value ?? 0) + (linkedinSpend.value ?? 0), ...(note ? { note } : {}) }
+  // Media spend = LinkedIn Ads (manual) + Google Ads. A BigQuery figure,
+  // including zero, wins. A failed or unconfigured read falls back to a
+  // saved manual figure. A missing side is named rather than treated as
+  // a silent zero — the same rule as GET /overview.
+  const bigQueryGoogle = sources.ads ? raw.adsSpend : undefined
+  const googleFromBigQuery = bigQueryGoogle?.value != null
+  const googleSpend = googleFromBigQuery ? bigQueryGoogle : manualGoogleAdsSpend
+  const notes: string[] = []
+  if (googleSpend.value == null) {
+    notes.push(bigQueryGoogle?.note === 'Unavailable' ? 'Google Ads spend unavailable' : 'Google Ads spend not entered')
   }
+  if (linkedinSpend.value == null) notes.push('LinkedIn Ads spend not entered')
+  else if (linkedinSpend.note) notes.push(linkedinSpend.note)
+  raw.mediaSpend =
+    googleSpend.value == null && linkedinSpend.value == null
+      ? { value: null, note: notes.join('. ') }
+      : {
+          value: (googleSpend.value ?? 0) + (linkedinSpend.value ?? 0),
+          ...(notes.length > 0 ? { note: notes.join('. ') } : {}),
+        }
 
   const leads = raw.qualifiedLeads?.value
   const perLead = (spend: { value: number | null; note?: string } | undefined) =>
@@ -249,47 +288,36 @@ function toQuarterValue(entry: { value: number | null; note?: string } | undefin
   return { value: entry.value, display: formatValue(entry.value, unit), ...(entry.note ? { note: entry.note } : {}) }
 }
 
-function computeChange(current: number | null, baseline: number | null, unit: MetricUnit, polarity: MetricPolarity): MetricChange | null {
-  if (current == null || baseline == null) return null
-  // Compare at display precision, so "$355 vs $355" never reads as a change.
-  const abs = Math.round(current) - Math.round(baseline)
-  const pct = baseline === 0 ? null : ((current - baseline) / Math.abs(baseline)) * 100
-  const roundedPct = pct == null ? null : Math.abs(pct) < 1 && pct !== 0 ? Math.round(pct * 10) / 10 : Math.round(pct)
-  const direction = abs === 0 ? 'flat' : abs > 0 ? 'up' : 'down'
-  const good = polarity === 'neutral' || direction === 'flat' ? null : (direction === 'up') === (polarity === 'upIsGood')
-  const sign = abs > 0 ? '+' : abs < 0 ? '−' : ''
-  const display =
-    roundedPct != null
-      ? `${sign}${Math.abs(roundedPct)}%`
-      : `${sign}${formatValue(Math.abs(abs), unit)}`
-  return { abs, pct: roundedPct, direction, good, display }
-}
-
-function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], outcomesKey: string): string {
+function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], inputsVersion: string): string {
   const relevant = months.map((m) => periodsById.get(m) ?? null)
-  return createHash('sha1').update(JSON.stringify({ relevant, outcomesKey })).digest('hex')
+  return createHash('sha1').update(JSON.stringify({ relevant, inputsVersion })).digest('hex')
 }
 
 export async function buildQuarterFacts({
   uid,
   year,
   periods,
-  outcomesKey,
+  linkedinImports,
+  inputsVersion,
   cache,
 }: {
   uid: string
   year: number
   periods: PeriodRecord[]
-  /** Changes whenever any lead outcome changes (see service.ts). */
-  outcomesKey: string
+  linkedinImports: Record<string, LinkedInImport>
+  /** Changes whenever a lead outcome changes or a LinkedIn export is re-uploaded (see service.ts). */
+  inputsVersion: string
   /** Raw figures from the last generation, reused for unchanged complete quarters. */
   cache: RawQuarterCache
 }): Promise<{ facts: QuarterFacts; rawCache: RawQuarterCache }> {
   const today = todayIso()
   const periodsById = new Map(periods.map((p) => [p.id, p]))
-  const sources = await resolveSources(uid)
+  const sources = await resolveSources(uid, linkedinImports)
   const defs = METRIC_DEFS.filter(
-    (d) => (d.source !== 'hubspot' || sources.hubspot) && (d.source !== 'ga' || sources.gaPropertyId) && (d.source !== 'ads' || sources.ads),
+    (d) => (d.source !== 'hubspot' || sources.hubspot) && (d.source !== 'ga' || sources.gaPropertyId) && (d.source !== 'ads' || sources.ads) &&
+      (d.source !== 'linkedinFollowers' || sources.linkedin.followers) &&
+      (d.source !== 'linkedinVisitors' || sources.linkedin.visitors) &&
+      (d.source !== 'linkedinContent' || sources.linkedin.content),
   )
 
   const quarters: QuarterInfo[] = [1, 2, 3, 4].map((q) => quarterInfo(year, q, today))
@@ -312,7 +340,7 @@ export async function buildQuarterFacts({
 
   const rawCache: RawQuarterCache = {}
   async function rawFor(key: string, range: DateRange, frozen: boolean): Promise<Raw> {
-    const hash = hashInputs(periodsById, monthIdsInRange(range), outcomesKey)
+    const hash = hashInputs(periodsById, monthIdsInRange(range), inputsVersion)
     const cached = cache[key]
     const reusable = frozen && cached?.hash === hash && !hasFailures(cached.raw)
     const raw = reusable ? cached.raw : await collectRaw(range, periodsById, sources)
@@ -344,7 +372,7 @@ export async function buildQuarterFacts({
       kind: def.kind,
       polarity: def.polarity,
       values,
-      change: computeChange(current.value, baseline.value, def.unit, def.polarity),
+      change: compareMetric(current.value, baseline.value, def.unit, def.polarity),
       baseline,
     }
   })

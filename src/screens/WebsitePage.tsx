@@ -44,6 +44,8 @@ import {
 } from '@/components/ui/table'
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from '@/components/ui/skeleton'
+import { compareMetric } from '@/lib/compare'
+import { currentMonthRange, previousMonthRange } from '@/lib/monthRange'
 
 
 type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
@@ -122,14 +124,9 @@ function fromDateInputValue(value: string | undefined, fallback: Date): Date {
   return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
-// Sensible default window before the first successful fetch resolves a real
-// `range` from the backend: today and 28 days ago, matching the backend's
-// own trailing-28-day default when `from`/`to` are omitted.
-function defaultDateRange(): DateRange {
-  const to = new Date()
-  const from = new Date()
-  from.setDate(from.getDate() - 28)
-  return { from: toDateInputValue(from), to: toDateInputValue(to) }
+function isOverviewMonth(from: string, to: string) {
+  const current = currentMonthRange()
+  return from === current.from && to === current.to
 }
 
 // Fixed categorical order, validated as a colorblind-safe pair via the
@@ -210,10 +207,10 @@ export default function WebsitePage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
 
-  // Bound to the date-range filter inputs. Seeded with a sensible default
-  // (today / 28 days ago) before the first successful fetch, then kept in
-  // sync with the resolved `range` the backend actually used.
-  const [dateRange, setDateRange] = useState<DateRange>(() => defaultDateRange())
+  // Seeded with the current calendar month, the same window Overview uses,
+  // then kept in sync with the range the backend actually used.
+  const [dateRange, setDateRange] = useState<DateRange>(() => currentMonthRange())
+  const [previousMetrics, setPreviousMetrics] = useState<WebsiteMetrics | null>(null)
 
   const [propertyId, setPropertyId] = useState('')
   const [connecting, setConnecting] = useState(false)
@@ -227,12 +224,26 @@ export default function WebsitePage() {
       if (!idToken || !currentProject) return
       setStatus('loading')
       setErrorMessage(null)
+      setPreviousMetrics(null)
 
-      // Get web metrics from metricsService
+      const requested = { from: range.from ?? '', to: range.to ?? '' }
+      const prior = previousMonthRange(requested.from, requested.to)
+
       try {
-        const response = await getWebsiteMetrics(idToken, currentProject.id, range)
+        const [response, priorResponse] = await Promise.all([
+          getWebsiteMetrics(idToken, currentProject.id, range),
+          prior
+            ? getWebsiteMetrics(idToken, currentProject.id, prior).catch(() => null)
+            : Promise.resolve(null),
+        ])
         setMetrics(response.metrics)
-        setDateRange({ from: response.metrics.range.from, to: response.metrics.range.to })
+        const resolved = response.metrics.range
+        setPreviousMetrics(
+          prior && resolved.from === requested.from && resolved.to === requested.to
+            ? (priorResponse?.metrics ?? null)
+            : null,
+        )
+        setDateRange({ from: resolved.from, to: resolved.to })
         setStatus('loaded')
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unable to load metrics'
@@ -248,7 +259,7 @@ export default function WebsitePage() {
   )
 
   useEffect(() => {
-    fetchMetrics(defaultDateRange())
+    fetchMetrics(currentMonthRange())
   }, [fetchMetrics])
 
   function handleApplyRange() {
@@ -418,6 +429,9 @@ export default function WebsitePage() {
             <span className="font-medium text-foreground">Data note:</span>
             <span>
               Google Analytics activity for {metrics.range.from} to {metrics.range.to}.
+              {isOverviewMonth(metrics.range.from, metrics.range.to)
+                ? ''
+                : ' This range is not the month shown on Overview.'}
             </span>
             <SyncStatusIndicator status={syncStatus} />
           </div>
@@ -427,11 +441,23 @@ export default function WebsitePage() {
               label="Active Users"
               value={formatNumber(metrics.summary.activeUsers)}
               tone="positive"
+              change={compareMetric(
+                metrics.summary.activeUsers,
+                previousMetrics?.summary.activeUsers ?? null,
+                'count',
+                'upIsGood',
+              )}
             />
             <StatCard
               label="New Users"
               value={formatNumber(metrics.summary.newUsers)}
               tone="positive"
+              change={compareMetric(
+                metrics.summary.newUsers,
+                previousMetrics?.summary.newUsers ?? null,
+                'count',
+                'upIsGood',
+              )}
             />
             <StatCard
               label="Top Page Views"
@@ -450,6 +476,14 @@ export default function WebsitePage() {
               }
               tone={metrics.contactForm.unavailableReason ? 'neutral' : 'positive'}
               suppressed={Boolean(metrics.contactForm.unavailableReason)}
+              change={compareMetric(
+                metrics.contactForm.unavailableReason ? null : metrics.contactForm.totalSubmissions,
+                !previousMetrics || previousMetrics.contactForm.unavailableReason
+                  ? null
+                  : previousMetrics.contactForm.totalSubmissions,
+                'count',
+                'upIsGood',
+              )}
             />
           </section>
 

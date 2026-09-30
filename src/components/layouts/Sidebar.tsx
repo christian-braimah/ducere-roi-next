@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { ChevronsUpDown, Globe, LayoutDashboard, LogOut, Megaphone, Share2, UserPlus } from 'lucide-react'
+import { ChevronsUpDown, Globe, LayoutDashboard, LogOut, Megaphone, Share2 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -43,8 +43,6 @@ const navItems: NavEntry[] = [
   { label: 'Social', to: '/social', icon: <Share2 /> },
   { label: 'Advertising', to: '/ads', icon: <Megaphone /> },
 ]
-
-const disabledNavItems: { label: string; icon: ReactNode }[] = [{ label: 'Leads', icon: <UserPlus /> }]
 
 export default function Sidebar() {
   const { user, signOut } = useAuth()
@@ -101,14 +99,6 @@ export default function Sidebar() {
                 </SidebarMenuItem>
               )
             })}
-            {disabledNavItems.map((item) => (
-              <SidebarMenuItem key={item.label}>
-                <SidebarMenuButton disabled tooltip="Coming soon">
-                  {item.icon}
-                  <span>{item.label}</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ))}
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>

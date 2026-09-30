@@ -11,6 +11,7 @@ import { AppError } from '../AppError'
 import * as periodsService from '../periods.service'
 import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
 import * as aiOverviewsRepo from '../firestore/aiOverviews.repo'
+import * as linkedinImportsRepo from '../firestore/linkedinImports.repo'
 import { quarterRange, todayIso } from '../quarters'
 import { buildQuarterFacts } from './facts'
 import { generateNarrative } from './narrative'
@@ -38,18 +39,24 @@ export async function getAiOverview({
   if (quarterRange(year, 1).from > today) throw new AppError(400, `${year} hasn't started yet`)
 
   // The previous Q4 is included because it's Q1's comparison baseline.
-  const [periods, outcomes, stored] = await Promise.all([
+  const [periods, outcomes, stored, linkedinImports] = await Promise.all([
     periodsService.listPeriods(projectId),
     leadOutcomesRepo.getAll(),
     aiOverviewsRepo.get(projectId, year),
+    linkedinImportsRepo.listImports(projectId),
   ])
   const relevantPeriods = periods.filter((p) => p.id >= `${year - 1}-10` && p.id <= `${year}-12`)
-  const outcomesKey = sha1(
-    Object.values(outcomes)
+  // Anything besides period docs that feeds the figures: lead outcomes, and
+  // when each LinkedIn export was last uploaded (a re-upload replaces it).
+  const inputsVersion = sha1({
+    outcomes: Object.values(outcomes)
       .map((o) => [o.id, o.outcome, o.outcomeUpdatedAt])
       .sort(),
-  )
-  const inputsKey = sha1({ relevantPeriods, outcomesKey })
+    linkedin: Object.entries(linkedinImports)
+      .map(([kind, imported]) => [kind, imported.uploadedAt])
+      .sort(),
+  })
+  const inputsKey = sha1({ relevantPeriods, inputsVersion })
   const yearStillLive = quarterRange(year, 4).to >= today
 
   if (stored && !force) {
@@ -66,7 +73,8 @@ export async function getAiOverview({
     uid,
     year,
     periods: relevantPeriods,
-    outcomesKey,
+    linkedinImports,
+    inputsVersion,
     cache: stored?.rawCache ?? {},
   })
   const { narrative, source, model } = await generateNarrative(facts)

@@ -73,7 +73,11 @@ function QuarterChart({ facts }: { facts: QuarterFacts }) {
   )
 }
 
-export function QuarterComparison({ facts }: { facts: QuarterFacts }) {
+export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
+  const facts = {
+    ...source,
+    metrics: source.metrics.filter((metric) => (metric.key as string) !== 'linkedinReach'),
+  }
   const focusIndex = facts.quarters.findIndex((q) => q.key === facts.focus.key)
   const quarterHeading = (i: number) => {
     const q = facts.quarters[i]
@@ -117,7 +121,9 @@ export function QuarterComparison({ facts }: { facts: QuarterFacts }) {
                     <TableRow key={metric.key}>
                       <TableCell className="font-medium">
                         {metric.label}
-                        {metric.kind === 'manual' ? <span className="ml-1 text-muted-foreground">(manual)</span> : null}
+                        {metric.kind === 'manual' || metric.kind === 'imported' ? (
+                          <span className="ml-1 text-muted-foreground">({metric.kind})</span>
+                        ) : null}
                       </TableCell>
                       {metric.values.map((value, i) => (
                         <TableCell
@@ -143,7 +149,7 @@ export function QuarterComparison({ facts }: { facts: QuarterFacts }) {
                   <CardHeader>
                     <CardDescription>
                       {metric.label}
-                      {metric.kind === 'manual' ? ' (manual)' : ''}
+                      {metric.kind === 'manual' || metric.kind === 'imported' ? ` (${metric.kind})` : ''}
                     </CardDescription>
                     <CardTitle className="text-xl tabular-nums">
                       <ValueCell value={metric.values[focusIndex]} />

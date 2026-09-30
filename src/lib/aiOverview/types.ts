@@ -21,7 +21,9 @@ export type MetricKey =
   | 'websiteNewUsers'
   | 'contactFormSubmissions'
   | 'socialContacts'
-  | 'linkedinReach'
+  | 'linkedinNewFollowers'
+  | 'linkedinPageViews'
+  | 'linkedinImpressions'
   | 'adsSpend'
   | 'adsClicks'
   | 'adsConversions'
@@ -29,8 +31,9 @@ export type MetricKey =
 export type MetricUnit = 'count' | 'usd'
 
 // live = pulled from an integration (GA4/HubSpot/Google Ads);
-// manual = typed in by staff on the Overview page; computed = derived here.
-export type MetricKind = 'live' | 'manual' | 'computed'
+// manual = typed in on the Overview page; imported = from an uploaded
+// LinkedIn export; computed = derived here.
+export type MetricKind = 'live' | 'manual' | 'imported' | 'computed'
 
 // Whether "up" is good news. Spend is neutral — more or less of it isn't
 // inherently good or bad on its own.

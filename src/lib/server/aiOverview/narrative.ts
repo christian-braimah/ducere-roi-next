@@ -8,7 +8,8 @@ import { getEnv } from '../env'
 
 const METRIC_KEYS = [
   'investment', 'mediaSpend', 'qualifiedLeads', 'becameClient', 'costPerLead', 'mediaCostPerLead', 'websiteActiveUsers',
-  'websiteNewUsers', 'contactFormSubmissions', 'socialContacts', 'linkedinReach', 'adsSpend', 'adsClicks',
+  'websiteNewUsers', 'contactFormSubmissions', 'socialContacts', 'linkedinNewFollowers', 'linkedinPageViews',
+  'linkedinImpressions', 'adsSpend', 'adsClicks',
   'adsConversions',
 ] as const satisfies readonly MetricKey[]
 
@@ -52,7 +53,7 @@ Rules:
 - Changes are already computed in each metric's "change" and are measured against "focus.comparedToDetail". Describe them; do not recompute them.
 - A metric's "change.good" says whether the change is good news (null means neither). Do not contradict it.
 - If "focus.toDate" is true, the quarter is still in progress: say "so far" and never imply the quarter is finished.
-- Say "manually entered" for kind "manual". Mention any "note" that affects how a figure should be read.
+- Say "manually entered" for kind "manual" and "from the uploaded LinkedIn export" for kind "imported". Mention any "note" that affects how a figure should be read.
 - Each point's "metric" and "direction" must match the metric you are describing and its "change.direction".
 - Pick the 3 to 5 most decision-relevant changes. Lead with pipeline (qualified leads, cost per lead) when available.
 - Use "watch" for the single most important caveat or risk (missing or partial data, a worrying decline), or null if there is none.

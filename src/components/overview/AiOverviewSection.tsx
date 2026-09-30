@@ -103,7 +103,7 @@ export function AiOverviewSection({ idToken, projectId, year }: { idToken: strin
         <CardContent className="flex flex-col gap-4">
           <p className="text-base font-medium text-balance">{narrative.headline}</p>
           <ul className="flex flex-col gap-3">
-            {narrative.points.map((point, i) => (
+            {narrative.points.filter((point) => (point.metric as string) !== 'linkedinReach').map((point, i) => (
               <li key={`${point.metric}-${i}`} className="flex flex-col items-start gap-1.5 sm:flex-row sm:gap-3">
                 <ChangeBadge change={byKey.get(point.metric)?.change ?? null} className="sm:mt-0.5 sm:w-24 sm:justify-start" />
                 <span className="text-sm">{point.text}</span>
