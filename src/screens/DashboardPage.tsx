@@ -82,12 +82,9 @@ type ChannelSnapshot = {
 const OUTCOMES = ['Not yet marked', 'In conversation', 'Became client', 'Not a fit', 'No response']
 const OUTCOME_ITEMS = OUTCOMES.map((o) => ({ label: o, value: o }))
 
-// Fixed categorical order, validated as a colorblind-safe pair via the
-// dataviz skill's script before use here (same tokens as GrowthChart's
-// other usages — see WebsitePage.tsx for why a 3rd series here would need
-// --chart-4, not --chart-3).
+// Same series colours as the Website page: blue first, light grey second.
 const INVESTMENT_SERIES: TrendSeries[] = [{ key: 'investment', label: 'Investment', color: 'var(--chart-1)' }]
-const CLIENT_SERIES: TrendSeries[] = [{ key: 'clientsWon', label: 'Became client', color: 'var(--chart-2)' }]
+const CLIENT_SERIES: TrendSeries[] = [{ key: 'clientsWon', label: 'Became client', color: 'var(--chart-3)' }]
 
 function againstPrevious(
   current: number | null,

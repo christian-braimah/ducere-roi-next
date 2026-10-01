@@ -131,19 +131,16 @@ function isOverviewMonth(from: string, to: string) {
   return from === current.from && to === current.to
 }
 
-// Fixed categorical order, validated as a colorblind-safe pair via the
-// dataviz skill's script before use here — never reorder or add a slot
-// without re-validating (this app's --chart-3/--chart-2 pair fails CVD
-// separation, so a 3rd series here would need --chart-4, not --chart-3).
+// Series colours, in order: blue, light grey, plum (see SERIES_COLORS in
+// styles.css).
 const GROWTH_SERIES: TrendSeries[] = [
   { key: 'activeUsers', label: 'Active users', color: 'var(--chart-1)' },
-  { key: 'newUsers', label: 'New users', color: 'var(--chart-2)' },
+  { key: 'newUsers', label: 'New users', color: 'var(--chart-3)' },
 ]
 
-// Traffic-by-channel is capped at 2 named channels + "Other" (3 series
-// total) for the same reason — this app's chart token set only has one
-// fully colorblind-safe 3-color combination (chart-1/chart-2/chart-4).
-const CHANNEL_SERIES_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-4)']
+// Traffic-by-channel shows 2 named channels + "Other" (see
+// TOP_CHANNEL_COUNT in googleAnalytics.service.ts), in palette order.
+const CHANNEL_SERIES_COLORS = ['var(--chart-1)', 'var(--chart-3)', 'var(--chart-4)']
 const CONTACT_FORM_SERIES: TrendSeries[] = [
   { key: 'submissions', label: 'Submissions', color: 'var(--chart-1)' },
 ]
@@ -176,7 +173,7 @@ function PageTitleLink({ title, url }: { title: string; url: string | null }) {
       href={url}
       target="_blank"
       rel="noreferrer"
-      className="text-primary underline-offset-4 hover:underline"
+      className="text-foreground underline-offset-4 hover:underline"
     >
       {title}
     </a>
@@ -615,7 +612,7 @@ export default function WebsitePage() {
                                       href={submission.pageUrl}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="text-primary underline-offset-4 hover:underline"
+                                      className="text-foreground underline-offset-4 hover:underline"
                                     >
                                       {submission.pageUrl}
                                     </a>

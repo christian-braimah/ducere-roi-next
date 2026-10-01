@@ -93,7 +93,7 @@ export function PagePreviewLink({ title, url, className }: { title: string; url:
           href={url}
           target="_blank"
           rel="noreferrer"
-          className={className ?? 'text-primary underline-offset-4 hover:underline'}
+          className={className ?? 'text-foreground underline-offset-4 hover:underline'}
         />
       }
       content={<PreviewBody state={state} title={title} url={url} />}

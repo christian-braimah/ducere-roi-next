@@ -5,8 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 
 /* shadcn/ui theme retuned toward Copilot Money's look: tinted page, white
-   (light) or navy (dark) cards, blue accent. Chart colours are unchanged
-   for now. Customize tokens here rather than overriding component classes
+   (light) or navy (dark) cards, blue accent. Chart colours are the Ducere
+   brand palette. Customize tokens here rather than overriding component classes
    at the call site. */
 
 :root {
@@ -29,11 +29,20 @@
   --border: oklch(0.92 0.008 255);
   --input: oklch(0.9 0.01 255);
   --ring: #1b95c5;
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
+  /* Chart palette, in order (Ducere brand): cash blue, navy, light grey,
+     plum, steel blue, slate, olive, maroon, amber, sage.
+     SERIES_COLORS: charts with several series use blue (1), light grey (3),
+     plum (4) in that order. */
+  --chart-1: #4593c2;
+  --chart-2: #172836;
+  --chart-3: #ccd6dc;
+  --chart-4: #744e77;
+  --chart-5: #75a3be;
+  --chart-6: #4d708e;
+  --chart-7: #aba552;
+  --chart-8: #7d3343;
+  --chart-9: #d99a5b;
+  --chart-10: #758c6e;
   --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.24 0.03 260);
   --sidebar-primary: #1b95c5;
@@ -68,11 +77,17 @@
   --border: oklch(1 0 0 / 8%);
   --input: oklch(1 0 0 / 12%);
   --ring: #1b95c5;
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
+  /* Same palette; the navy is lifted so it shows on navy cards. */
+  --chart-1: #4593c2;
+  --chart-2: #9fb4c8;
+  --chart-3: #ccd6dc;
+  --chart-4: #9a73a0;
+  --chart-5: #75a3be;
+  --chart-6: #6f93b2;
+  --chart-7: #aba552;
+  --chart-8: #b0566a;
+  --chart-9: #d99a5b;
+  --chart-10: #8fa587;
   --sidebar: oklch(0.2 0.025 262);
   --sidebar-foreground: oklch(0.96 0.005 255);
   --sidebar-primary: #1b95c5;
@@ -102,6 +117,11 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
+  --color-chart-10: var(--chart-10);
+  --color-chart-9: var(--chart-9);
+  --color-chart-8: var(--chart-8);
+  --color-chart-7: var(--chart-7);
+  --color-chart-6: var(--chart-6);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
