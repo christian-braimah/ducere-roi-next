@@ -2,44 +2,98 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
 import { requireProjectOwnership } from '@/lib/server/projectOwnership'
-import { getRole } from '@/lib/server/roles'
 import * as periodsService from '@/lib/server/periods.service'
+import * as periodsRepo from '@/lib/server/firestore/periods.repo'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
+import * as googleAdsService from '@/lib/server/google-ads/googleAds.service'
 import * as leadOutcomesRepo from '@/lib/server/firestore/leadOutcomes.repo'
-import { computeReturn, mediaDriftGap, type Assumptions } from '@/lib/server/metrics'
+import {
+  amountEntered,
+  costPer,
+  resolveMediaSpend,
+  toDateFigures,
+  type ResolvedMedia,
+} from '@/lib/server/metrics'
+import { comparableMonthRanges, previousPeriodId } from '@/lib/monthRange'
+import { todayIso } from '@/lib/server/quarters'
 
 type Context = { params: Promise<{ projectId: string }> }
 
-// GET /api/projects/:projectId/overview?period=YYYY-MM — the Overview
-// page's single read endpoint. The response is role-shaped SERVER-SIDE
-// (not just hidden by the frontend) per HANDOFF.md's role table:
-// investment/return are omitted entirely for staff, media spend/drift flag
-// are omitted entirely for the CEO — a direct API call can't leak the
-// other role's numbers.
+type StoredMedia = { googleAds?: number; linkedin?: number }
+
+function storedMedia(period: Record<string, unknown> | null): StoredMedia {
+  return (period?.mediaSpend as StoredMedia | undefined) || {}
+}
+
+function mediaFor(period: Record<string, unknown> | null, bigQueryGoogleAds: number | null): ResolvedMedia {
+  const media = storedMedia(period)
+  return resolveMediaSpend({
+    bigQueryGoogleAds,
+    manualGoogleAds: media.googleAds,
+    manualGoogleAdsSet: period?.googleAdsSet,
+    linkedin: media.linkedin,
+    linkedinSet: period?.linkedinSet,
+  })
+}
+
+// GET /api/projects/:projectId/overview?period=YYYY-MM
+// This month's cost and leads, the previous month for comparison, and the
+// running count of clients won. While the month is still running, live
+// figures (leads, BigQuery spend) are compared with the same elapsed days of
+// the previous month, not all of it; monthly entries compare month for month. Modelled revenue is not part of this response.
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
   await requireProjectOwnership(uid, projectId)
-  const role = await getRole(uid)
 
   const { searchParams } = new URL(request.url)
   const periodId = searchParams.get('period') || undefined
 
   const period = await periodsService.getOrCreatePeriod(projectId, periodId)
-  const allPeriods = await periodsService.listPeriods(projectId)
+  const range = periodsService.periodDateRange(period.id)
+  const previousId = previousPeriodId(period.id)
+  const comparison = comparableMonthRanges(period.id, todayIso())
+  const previousRange = comparison.previous
 
-  const leads = await hubspotService.getQualifiedLeads(periodsService.periodDateRange(period.id))
+  const [allPeriods, leads, previousLeads, outcomes, trend, bigQueryGoogleAdsSpend, previousBigQuerySpend] =
+    await Promise.all([
+      periodsService.listPeriods(projectId),
+      hubspotService.getQualifiedLeads(range),
+      hubspotService.getQualifiedLeads(previousRange).catch((err: unknown) => {
+        console.error('Overview: previous month leads failed', err)
+        return null
+      }),
+      leadOutcomesRepo.getAll(),
+      periodsService.getPeriodTrend(projectId),
+      googleAdsService.getTotalSpend(range).catch((err: unknown) => {
+        console.error('Overview: Google Ads spend from BigQuery failed', err)
+        return null
+      }),
+      googleAdsService.getTotalSpend(previousRange).catch(() => null),
+    ])
 
-  const mediaSpend = (period.mediaSpend as { googleAds: number; linkedin: number } | undefined) || {
-    googleAds: 0,
-    linkedin: 0,
-  }
-  const actualMediaSpend = mediaSpend.googleAds + mediaSpend.linkedin
-  const investment = Number(period.investment) || 0
+  const previousPeriod = await periodsRepo.get(projectId, previousId)
+  const media = mediaFor(period, bigQueryGoogleAdsSpend)
+  const previousMedia = mediaFor(previousPeriod, previousBigQuerySpend)
+
+  const investmentEntered = amountEntered(period.investment, period.investmentSet)
+  const investment = investmentEntered ? Number(period.investment) || 0 : null
   const qualifiedCount = leads.qualified.length
+  const becameClient = leads.qualified.filter((lead) => lead.outcome === 'Became client').length
 
-  const base = {
-    role,
+  const previousInvestmentEntered = previousPeriod
+    ? amountEntered(previousPeriod.investment, previousPeriod.investmentSet)
+    : false
+  const previousInvestment = previousInvestmentEntered ? Number(previousPeriod?.investment) || 0 : null
+  const previousQualified = previousLeads ? previousLeads.qualified.length : null
+  const previousBecame = previousLeads
+    ? previousLeads.qualified.filter((lead) => lead.outcome === 'Became client').length
+    : null
+
+  const clientsWon = Object.values(outcomes).filter((outcome) => outcome.outcome === 'Became client').length
+  const manual = storedMedia(period)
+
+  return NextResponse.json({
     period: {
       id: period.id,
       label: period.label,
@@ -52,39 +106,37 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
       unlocked: Boolean(period.unlocked),
       locked: period.locked,
     },
-    periods: allPeriods.map((p) => ({ id: p.id, label: p.label as string })),
+    periods: allPeriods.map((item) => ({ id: item.id, label: item.label as string })),
     leads: leads.qualified,
     rejectedCount: leads.rejectedCount,
-    commentary: period.commentary,
-    reach: period.reach,
-  }
-
-  if (role === 'ceo') {
-    const outcomes = await leadOutcomesRepo.getAll()
-    const clientsToDate = Object.values(outcomes).filter((o) => o.outcome === 'Became client').length
-    const investedToDate = allPeriods.reduce((sum, p) => sum + (Number(p.investment) || 0), 0)
-    const returnResult = computeReturn(investedToDate, clientsToDate, period.assumptions as Assumptions)
-    const trend = await periodsService.getPeriodTrend(projectId)
-
-    return NextResponse.json({
-      ...base,
+    inputs: {
       investment,
-      agreedFee: Number(period.agreedFee) || 0,
-      costPerLead: qualifiedCount > 0 ? investment / qualifiedCount : null,
-      assumptions: period.assumptions,
-      return: returnResult,
-      trend,
-    })
-  }
-
-  return NextResponse.json({
-    ...base,
-    mediaSpend: actualMediaSpend,
-    // Per-source breakdown, not just the total — staff edits one source at
-    // a time (Google Ads manual entry, LinkedIn paste-in), and needs this
-    // to merge correctly rather than zeroing out the other source.
-    mediaSpendBySource: mediaSpend,
-    costPerLead: qualifiedCount > 0 ? actualMediaSpend / qualifiedCount : null,
-    mediaDriftGap: mediaDriftGap(investment, Number(period.agreedFee) || 0, actualMediaSpend),
+      investmentEntered,
+      linkedin: amountEntered(manual.linkedin, period.linkedinSet) ? Number(manual.linkedin) || 0 : null,
+      linkedinEntered: amountEntered(manual.linkedin, period.linkedinSet),
+      googleAdsManual: amountEntered(manual.googleAds, period.googleAdsSet) ? Number(manual.googleAds) || 0 : null,
+      googleAdsEntered: amountEntered(manual.googleAds, period.googleAdsSet),
+      googleAdsFromBigQuery: bigQueryGoogleAdsSpend,
+    },
+    headline: {
+      investment,
+      mediaSpend: media.amount,
+      mediaNote: media.note,
+      qualifiedLeads: qualifiedCount,
+      becameClient,
+      costPerLead: costPer(investment, qualifiedCount),
+      mediaCostPerLead: costPer(media.amount, qualifiedCount),
+    },
+    previous: {
+      investment: previousInvestment,
+      mediaSpend: previousMedia.amount,
+      qualifiedLeads: previousQualified,
+      becameClient: previousBecame,
+      costPerLead: previousQualified == null ? null : costPer(previousInvestment, previousQualified),
+      mediaCostPerLead: previousQualified == null ? null : costPer(previousMedia.amount, previousQualified),
+    },
+    comparison: { previous: comparison.previous, elapsedDays: comparison.elapsedDays },
+    toDate: toDateFigures(allPeriods, clientsWon),
+    trend,
   })
 })

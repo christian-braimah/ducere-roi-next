@@ -5,6 +5,7 @@
 // pastes in.
 import { createHubspotClient } from './client'
 import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
+import { isQualifiedLead } from '@/lib/server/qualifiedLead'
 
 // Whether the account-wide HubSpot connection is usable — checked by the
 // metrics route in place of the old per-user Firestore `connected` flag.
@@ -301,24 +302,6 @@ export async function getSocialContacts({ from, to }: { from?: string; to?: stri
   }
 }
 
-// Placeholder qualified-lead geography bar — per HANDOFF.md, this is
-// explicitly provisional ("the criteria above are placeholders... Rick sets
-// the asset minimum and the geography, in writing"). Matched by city name
-// (case-insensitive) since HubSpot has no "county" property. Replace with
-// Rick's real definition once agreed.
-const ORANGE_COUNTY_CITIES = new Set([
-  'newport beach', 'irvine', 'costa mesa', 'corona del mar', 'laguna beach',
-  'laguna niguel', 'huntington beach', 'anaheim', 'santa ana', 'tustin',
-  'newport coast', 'orange', 'fullerton', 'mission viejo', 'lake forest',
-])
-const CLARK_COUNTY_CITIES = new Set(['las vegas', 'henderson', 'north las vegas', 'boulder city', 'summerlin'])
-
-function isInQualifyingGeography(city: string | null | undefined): boolean {
-  if (!city) return false
-  const normalized = city.trim().toLowerCase()
-  return ORANGE_COUNTY_CITIES.has(normalized) || CLARK_COUNTY_CITIES.has(normalized)
-}
-
 export type QualifiedLead = {
   id: string
   name: string
@@ -396,9 +379,7 @@ export async function getQualifiedLeads({ from, to }: { from?: string; to?: stri
     }
   })
 
-  const qualified: QualifiedLead[] = allContacts.filter(
-    (c) => isInQualifyingGeography(c.city) && Boolean(c.phone) && Boolean(c.email),
-  )
+  const qualified: QualifiedLead[] = allContacts.filter((c) => isQualifiedLead(c))
 
   return {
     range: { from: resolvedFrom, to: resolvedTo },
@@ -412,13 +393,6 @@ export async function getQualifiedLeads({ from, to }: { from?: string; to?: stri
   }
 }
 
-// Lifecycle stages counted as a "qualified lead" for the Advertising page's
-// reconciliation view. HubSpot's `lifecyclestage` enum also has
-// 'opportunity'/'customer' further down the funnel — deliberately not
-// counted here since "qualified lead" is the specific thing the design
-// tracks, not "anything past lead".
-const QUALIFIED_LIFECYCLE_STAGES = new Set(['marketingqualifiedlead', 'salesqualifiedlead'])
-
 const UNKNOWN_CAMPAIGN_LABEL = 'Unknown'
 
 export type CampaignLeadStat = {
@@ -430,7 +404,8 @@ export type CampaignLeadStat = {
 // Per-campaign new-contact/qualified-lead counts for contacts HubSpot
 // attributes to Google Ads (hs_analytics_source = PAID_SEARCH), for the
 // Advertising page's cross-system reconciliation (Ads spend/conversions
-// vs. real CRM-verified leads). Grouped by hs_analytics_source_data_2,
+// vs. real CRM-verified leads). A lead counts as qualified under the same
+// phone, email, and city rule as Overview. Grouped by hs_analytics_source_data_2,
 // falling back to _data_1 — HubSpot's own docs are ambiguous about which of
 // the two carries the campaign name vs. network for paid-search sources,
 // so this should be double-checked against real PAID_SEARCH contacts once
@@ -459,10 +434,13 @@ export async function getQualifiedLeadsByCampaign({
       },
     ],
     properties: [
+      'email',
+      'phone',
+      'mobilephone',
+      'city',
       'hs_analytics_source_data_1',
       'hs_analytics_source_data_2',
       'hs_google_click_id',
-      'lifecyclestage',
       'createdate',
     ],
     sorts: [{ propertyName: 'createdate', direction: 'DESCENDING' }],
@@ -479,7 +457,7 @@ export async function getQualifiedLeadsByCampaign({
 
     const entry = byCampaignMap.get(campaignKey) || { campaignKey, newContacts: 0, qualifiedLeads: 0 }
     entry.newContacts += 1
-    if (properties.lifecyclestage && QUALIFIED_LIFECYCLE_STAGES.has(properties.lifecyclestage)) {
+    if (isQualifiedLead({ city: properties.city, phone: properties.phone || properties.mobilephone, email: properties.email })) {
       entry.qualifiedLeads += 1
     }
     byCampaignMap.set(campaignKey, entry)

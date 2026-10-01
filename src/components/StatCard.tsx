@@ -1,4 +1,7 @@
-import { Card } from '@/components/ui/card'
+import type { MetricChange } from '@/lib/aiOverview/types'
+import { ChangeBadge } from '@/components/overview/ChangeBadge'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 
 type StatCardProps = {
@@ -6,16 +9,17 @@ type StatCardProps = {
   value: string
   helper?: string
   tone?: 'positive' | 'neutral' | 'warning'
-  /** Right-aligned uppercase footer label, e.g. "COMPLETE". */
+  /** Footer status label, e.g. "Complete". */
   status?: string
   /**
-   * Renders the Figma "KPI Card" Suppressed state: a dimmed card showing an
-   * em dash instead of a value. Use this for metrics we can't actually
-   * compute yet (e.g. no backend support) instead of showing a fabricated
-   * number. When true, `helper` is shown as the suppression reason
-   * (e.g. "Not yet available") and `value` is ignored.
+   * Suppressed state: shows an em dash instead of a value. Use this for
+   * metrics we can't actually compute yet (e.g. no backend support) instead
+   * of showing a fabricated number. When true, `helper` is shown as the
+   * suppression reason (e.g. "Not yet available") and `value` is ignored.
    */
   suppressed?: boolean
+  /** Change against the previous period. Omitted when there is nothing to compare. */
+  change?: MetricChange | null
 }
 
 const toneClass: Record<NonNullable<StatCardProps['tone']>, string> = {
@@ -31,45 +35,35 @@ export default function StatCard({
   tone = 'neutral',
   status,
   suppressed = false,
+  change,
 }: StatCardProps) {
   return (
-    <Card
-      className={cn(
-        'min-h-[108px] gap-1.5 rounded-[3px] px-3.5 py-3 shadow-none ring-0',
-        suppressed ? 'bg-muted' : 'bg-card',
-      )}
-    >
-      <p className={cn('text-[13px] font-medium', suppressed ? 'text-muted-foreground/80' : 'text-muted-foreground')}>
-        {label}
-      </p>
-      <p
-        className={cn(
-          'text-2xl leading-tight font-semibold tracking-tight',
-          suppressed ? 'text-muted-foreground/60' : 'text-foreground',
-        )}
-      >
-        {suppressed ? '—' : value}
-      </p>
-      {helper || status ? (
-        <div className="mt-auto flex items-center gap-2">
-          {helper ? (
-            <span
-              className={cn(
-                'flex-1 text-[11px] leading-snug font-condensed',
-                suppressed ? 'font-sans text-xs text-muted-foreground/80' : toneClass[tone],
-              )}
-            >
-              {helper}
-            </span>
-          ) : (
-            <span />
+    <Card size="sm">
+      {/* flex-1 + justify-between keeps values aligned across a row when a
+          label wraps to two lines. */}
+      <CardHeader className="flex flex-1 flex-col justify-between">
+        <CardDescription>{label}</CardDescription>
+        {/* The figure is the point of the card: sized explicitly for small
+            cards too, since CardTitle shrinks to text-sm there. */}
+        <CardTitle
+          className={cn(
+            'text-2xl font-semibold tracking-tight tabular-nums group-data-[size=sm]/card:text-2xl',
+            suppressed && 'text-muted-foreground',
           )}
-          {status ? (
-            <span className="shrink-0 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-              {status}
-            </span>
-          ) : null}
-        </div>
+        >
+          {suppressed ? '—' : value}
+        </CardTitle>
+      </CardHeader>
+      {helper || status || change ? (
+        <CardFooter className="gap-2 text-xs">
+          {helper ? (
+            <span className={cn('flex-1', suppressed ? 'text-muted-foreground' : toneClass[tone])}>{helper}</span>
+          ) : (
+            <span className="flex-1" />
+          )}
+          {change ? <ChangeBadge change={change} /> : null}
+          {status ? <Badge variant="outline">{status}</Badge> : null}
+        </CardFooter>
       ) : null}
     </Card>
   )

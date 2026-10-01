@@ -3,19 +3,31 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { LayoutDashboard, LogOut, Megaphone, Share2, UserPlus, Globe } from 'lucide-react'
+import { useTheme } from 'next-themes'
+import { ChevronsUpDown, Globe, LayoutDashboard, LogOut, Megaphone, Share2 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import { DucereLogo } from '@/components/brand/DucereLogo'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   Sidebar as SidebarPrimitive,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarSeparator,
 } from '@/components/ui/sidebar'
 
 type NavEntry = {
@@ -32,12 +44,12 @@ const navItems: NavEntry[] = [
   { label: 'Advertising', to: '/ads', icon: <Megaphone /> },
 ]
 
-const disabledNavItems: { label: string; icon: ReactNode }[] = [{ label: 'Leads', icon: <UserPlus /> }]
-
 export default function Sidebar() {
-  const { signOut } = useAuth()
+  const { user, signOut } = useAuth()
+  const { theme, setTheme } = useTheme()
   const pathname = usePathname() ?? '/'
   const router = useRouter()
+  const email = user?.email ?? ''
 
   async function handleLogout() {
     await signOut()
@@ -45,26 +57,27 @@ export default function Sidebar() {
   }
 
   return (
-    <SidebarPrimitive collapsible="offcanvas">
-      <SidebarHeader>
-        <div className="flex items-center gap-2 px-2 py-1.5">
-          <span className="flex size-5.5 shrink-0 items-center justify-center rounded-[3px] bg-sidebar-foreground text-[11px] font-semibold text-sidebar">
-            D
-          </span>
-          <span className="text-[13.5px] text-sidebar-foreground">Ducere · Marketing Performance</span>
-        </div>
+    <SidebarPrimitive variant="floating" collapsible="offcanvas">
+      <SidebarHeader className="px-4 pt-5 pb-2">
+        <Link
+          href="/"
+          aria-label="Ducere"
+          className="inline-flex rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        >
+          <DucereLogo className="h-8" />
+        </Link>
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel className="text-sidebar-foreground">NAVIGATION</SidebarGroupLabel>
-          <SidebarMenu>
+        <SidebarGroup className="px-3 py-5">
+          <SidebarMenu className="gap-1">
             {navItems.map((item) => {
               const isActive = item.end ? pathname === item.to : pathname.startsWith(item.to)
               return (
                 <SidebarMenuItem key={item.to}>
                   <SidebarMenuButton
                     isActive={isActive}
+                    className="h-9 rounded-lg px-2.5 text-sidebar-foreground/80 hover:text-sidebar-foreground data-active:bg-[#edf7ff] data-active:font-semibold data-active:text-primary data-active:hover:bg-[#edf7ff] data-active:hover:text-primary [&_svg]:text-muted-foreground data-active:[&_svg]:text-primary"
                     render={
                       <Link href={item.to}>
                         {item.icon}
@@ -75,38 +88,42 @@ export default function Sidebar() {
                 </SidebarMenuItem>
               )
             })}
-            {disabledNavItems.map((item) => (
-              <SidebarMenuItem key={item.label}>
-                <SidebarMenuButton disabled tooltip="Coming soon">
-                  {item.icon}
-                  <span>{item.label}</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ))}
-          </SidebarMenu>
-        </SidebarGroup>
-
-        <SidebarSeparator className="my-2" />
-
-        <SidebarGroup>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton onClick={handleLogout}>
-                <LogOut />
-                <span>Log out</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter>
-        <div className="flex items-center gap-2 border-t border-sidebar-border px-2 pt-3 pb-1">
-          <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-sidebar-foreground text-[10px] font-bold text-sidebar">
-            G
-          </span>
-          <span className="text-xs text-muted-foreground">Delivered by Grayjoy Digital</span>
-        </div>
+      <SidebarFooter className="px-3 pb-3">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="rounded-lg" />}>
+                <Avatar className="size-7 rounded-md">
+                  <AvatarFallback className="rounded-md bg-sidebar-accent text-xs font-medium">{email.charAt(0).toUpperCase() || '?'}</AvatarFallback>
+                </Avatar>
+                <div className="grid flex-1 text-left text-sm leading-tight">
+                  <span className="truncate font-medium">{email}</span>
+                  <span className="truncate text-xs text-muted-foreground">Delivered by Grayjoy Digital</span>
+                </div>
+                <ChevronsUpDown className="ml-auto size-4 text-muted-foreground" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" className="min-w-56">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Theme</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup value={theme ?? 'system'} onValueChange={(value) => setTheme(String(value))}>
+                    <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={handleLogout}>
+                  <LogOut />
+                  Log out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        </SidebarMenu>
       </SidebarFooter>
     </SidebarPrimitive>
   )

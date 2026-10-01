@@ -13,6 +13,8 @@ type Env = {
   googleAdsBigQueryDatasetId: string
   googleAdsBigQueryProjectId: string
   ceoEmails: string[]
+  geminiApiKey: string
+  geminiModel: string
 }
 
 // Load-bearing for the whole API (Firebase project ID for Admin SDK init) —
@@ -65,6 +67,13 @@ export function getEnv(): Env {
       .split(',')
       .map((email) => email.trim().toLowerCase())
       .filter(Boolean),
+    // Overview page's AI overview (aiOverview/narrative.ts). Optional: without
+    // a key the overview falls back to a template-written summary of the same
+    // figures, so the rest of the app never depends on it.
+    geminiApiKey: process.env.GEMINI_API_KEY || '',
+    // A "-latest" alias rather than a pinned version, so a retired model id
+    // doesn't break the overview; pin a specific id here if output drifts.
+    geminiModel: process.env.GEMINI_MODEL || 'gemini-flash-lite-latest',
   })
 
   return cached

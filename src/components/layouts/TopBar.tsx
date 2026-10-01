@@ -15,9 +15,15 @@ export default function TopBar() {
   const { title, actions } = usePageHeaderState()
 
   return (
-    <div className="sticky top-0 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-background px-4 py-3 md:px-6">
-      <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
-      {actions ? <div className="flex flex-wrap items-center gap-3">{actions}</div> : null}
-    </div>
+    <header className="bg-background pt-8">
+      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 md:px-6">
+        <h1 className="text-[2rem] leading-none font-bold tracking-tight">{title}</h1>
+        {actions ? (
+          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-end gap-2 md:w-auto">
+            {actions}
+          </div>
+        ) : null}
+      </div>
+    </header>
   )
 }

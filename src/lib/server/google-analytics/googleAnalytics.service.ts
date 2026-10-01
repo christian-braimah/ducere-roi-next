@@ -220,6 +220,26 @@ export async function getWebsiteMetrics(
   }
 }
 
+// Just the two user totals for a date range — the AI overview's quarter
+// comparison needs these for up to six ranges, so it skips
+// getWebsiteMetrics()'s per-page report. Active users are unique per range
+// and can't be summed across months, hence one report per range.
+export async function getUserTotals(
+  propertyId: string,
+  { startDate, endDate }: { startDate: string; endDate: string },
+): Promise<{ activeUsers: number; newUsers: number }> {
+  const [report] = await analyticsDataClient.runReport({
+    property: `properties/${propertyId}`,
+    dateRanges: [{ startDate, endDate }],
+    metrics: [{ name: 'activeUsers' }, { name: 'newUsers' }],
+  })
+  const row = (report.rows || [])[0]
+  return {
+    activeUsers: row ? Number(row.metricValues?.[0]?.value) || 0 : 0,
+    newUsers: row ? Number(row.metricValues?.[1]?.value) || 0 : 0,
+  }
+}
+
 export type MonthlyGrowth = {
   month: string // 'YYYY-MM'
   activeUsers: number
@@ -264,11 +284,8 @@ export async function getWebsiteGrowth(propertyId: string, months = 6): Promise<
   return result
 }
 
-// Capped at 2 named channels + "Other" (3 series total): this app's
-// --chart-1/2/3/4/5 tokens only have one fully colorblind-safe 3-color
-// combination (1/2/4 — validated via the dataviz skill's script), so the
-// chart can't safely carry more categorical series than that without
-// picking colors outside the app's existing chart palette.
+// Capped at 2 named channels + "Other" (3 series total) to keep the
+// traffic chart readable.
 const TOP_CHANNEL_COUNT = 2
 const OTHER_CHANNEL_LABEL = 'Other'
 

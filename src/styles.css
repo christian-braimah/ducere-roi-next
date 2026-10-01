@@ -4,100 +4,110 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* ---------------------------------------------------------------------
-   Design tokens extracted from Figma file 93oiZRd4i2yTEz8ZBaHN7u
-   (App Shell / Sidebar, App Shell / Top Bar, KPI Card, Status Chip,
-   Nav Item, Sign In, Website, Executive Overview), re-homed into
-   shadcn/ui's CSS-variable theming scheme. Light mode only — the Figma
-   file has no dark variant.
-   --------------------------------------------------------------------- */
+/* shadcn/ui theme retuned toward Copilot Money's look: tinted page, white
+   (light) or navy (dark) cards, blue accent. Chart colours are the Ducere
+   brand palette. Customize tokens here rather than overriding component classes
+   at the call site. */
 
 :root {
-  --background: #f8f9fa; /* surface/ground */
-  --foreground: #1b2733; /* ink/primary */
+  --radius: 0.75rem;
+  --background: oklch(0.975 0.004 250);
+  --foreground: oklch(0.24 0.03 260);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.24 0.03 260);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.24 0.03 260);
+  --primary: #1b95c5;
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.96 0.006 250);
+  --secondary-foreground: oklch(0.24 0.03 260);
+  --muted: oklch(0.96 0.006 250);
+  --muted-foreground: oklch(0.55 0.025 257);
+  --accent: oklch(0.955 0.008 255);
+  --accent-foreground: oklch(0.24 0.03 260);
+  --destructive: oklch(0.6 0.21 25);
+  --border: oklch(0.92 0.008 255);
+  --input: oklch(0.9 0.01 255);
+  --ring: #1b95c5;
+  /* Chart palette, in order (Ducere brand): cash blue, navy, light grey,
+     plum, steel blue, slate, olive, maroon, amber, sage.
+     SERIES_COLORS: charts with several series use blue (1), light grey (3),
+     plum (4) in that order. */
+  --chart-1: #4593c2;
+  --chart-2: #172836;
+  --chart-3: #ccd6dc;
+  --chart-4: #744e77;
+  --chart-5: #75a3be;
+  --chart-6: #4d708e;
+  --chart-7: #aba552;
+  --chart-8: #7d3343;
+  --chart-9: #d99a5b;
+  --chart-10: #758c6e;
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: oklch(0.24 0.03 260);
+  --sidebar-primary: #1b95c5;
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.94 0.008 255);
+  --sidebar-accent-foreground: oklch(0.24 0.03 260);
+  --sidebar-border: oklch(0.92 0.008 255);
+  --sidebar-ring: #1b95c5;
 
-  --card: #ffffff; /* surface/paper */
-  --card-foreground: #1b2733;
-
-  --popover: #ffffff;
-  --popover-foreground: #1b2733;
-
-  --primary: #1077ce; /* accent/base */
-  --primary-foreground: #ffffff;
-
-  --secondary: #e9edf1; /* surface/sunken */
-  --secondary-foreground: #1b2733;
-
-  --muted: #e9edf1; /* surface/sunken */
-  --muted-foreground: #5a6773; /* ink/soft */
-
-  --accent: #e3f0fb; /* surface/accent */
-  --accent-foreground: #1077ce; /* accent/base */
-
-  --destructive: #c8102e; /* semantic/critical */
-
-  --border: #dce1e6; /* line/rule */
-  --input: #dce1e6;
-  --ring: #1077ce;
-
-  --chart-1: #1077ce;
-  --chart-2: #0e9f4f;
-  --chart-3: #b26b00;
-  --chart-4: #c8102e;
-  --chart-5: #c8d0d8;
-
-  /* Figma uses one uniform small radius everywhere (cards, buttons, chips,
-     inputs) rather than a graduated scale. Tuning the base token to 3px
-     keeps every derived --radius-* step (sm/md/lg/xl/2xl/3xl/4xl) small
-     enough to read as "sharp corners", matching that flat, minimal-radius
-     aesthetic without needing a rounded-[3px] override on every element. */
-  --radius: 3px;
-
-  --sidebar: #f8f9fa; /* surface/ground — sidebar matches page bg in Figma */
-  --sidebar-foreground: #1b2733;
-  --sidebar-primary: #1077ce;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e3f0fb; /* active nav item background */
-  --sidebar-accent-foreground: #1077ce; /* active nav item text */
-  --sidebar-border: #dce1e6;
-  --sidebar-ring: #1077ce;
-
-  /* Semantic tones Figma uses that shadcn's default palette has no slot
-     for (only "destructive"/red is built in). Registered as real Tailwind
-     color tokens below so `text-positive` / `bg-surface-caution` etc. work. */
-  --positive: #0e9f4f; /* semantic/positive */
-  --caution: #b26b00; /* semantic/caution */
-  --surface-caution: #fdf3e4;
+  /* Semantic tones shadcn has no slot for (only destructive is built in).
+     Used for up/down deltas and stale/partial states. */
+  --positive: oklch(0.527 0.154 150.069);
+  --caution: oklch(0.555 0.163 48.998);
 }
 
-html {
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+.dark {
+  --background: oklch(0.16 0.02 262);
+  --foreground: oklch(0.96 0.005 255);
+  --card: oklch(0.2 0.025 262);
+  --card-foreground: oklch(0.96 0.005 255);
+  --popover: oklch(0.22 0.025 262);
+  --popover-foreground: oklch(0.96 0.005 255);
+  --primary: #1b95c5;
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.25 0.025 262);
+  --secondary-foreground: oklch(0.96 0.005 255);
+  --muted: oklch(0.25 0.025 262);
+  --muted-foreground: oklch(0.7 0.025 257);
+  --accent: oklch(0.25 0.025 262);
+  --accent-foreground: oklch(0.96 0.005 255);
+  --destructive: oklch(0.68 0.19 22);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: #1b95c5;
+  /* Same palette; the navy is lifted so it shows on navy cards. */
+  --chart-1: #4593c2;
+  --chart-2: #9fb4c8;
+  --chart-3: #ccd6dc;
+  --chart-4: #9a73a0;
+  --chart-5: #75a3be;
+  --chart-6: #6f93b2;
+  --chart-7: #aba552;
+  --chart-8: #b0566a;
+  --chart-9: #d99a5b;
+  --chart-10: #8fa587;
+  --sidebar: oklch(0.2 0.025 262);
+  --sidebar-foreground: oklch(0.96 0.005 255);
+  --sidebar-primary: #1b95c5;
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.23 0.025 262);
+  --sidebar-accent-foreground: oklch(0.96 0.005 255);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: #1b95c5;
 
-  font-size: calc(0.625rem + 0.41666666666666663vw); }
-  @media screen and (max-width:1920px) { html { font-size: calc(0.635rem + 0.41666666666666674vw); } }
-  @media screen and (max-width:1440px) { html { font-size: calc(0.8126951092611863rem + 0.20811654526534862vw); } }
-  @media screen and (max-width:479px) { html { font-size: calc(0.7494769874476988rem + 0.8368200836820083vw); } 
-
-}
-
-body {
-  min-width: 320px;
-  min-height: 100vh;
+  --positive: oklch(0.723 0.219 149.579);
+  --caution: oklch(0.769 0.188 70.08);
 }
 
 @theme inline {
-  --font-sans:
-    'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    sans-serif;
-  --font-condensed: 'Inter Condensed', 'Inter', sans-serif;
+  --font-sans: var(--font-commissioner), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
   --font-heading: var(--font-sans);
 
   --color-positive: var(--positive);
   --color-caution: var(--caution);
-  --color-surface-caution: var(--surface-caution);
 
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -107,6 +117,11 @@ body {
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
+  --color-chart-10: var(--chart-10);
+  --color-chart-9: var(--chart-9);
+  --color-chart-8: var(--chart-8);
+  --color-chart-7: var(--chart-7);
+  --color-chart-6: var(--chart-6);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -144,9 +159,32 @@ body {
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background font-sans text-foreground antialiased;
   }
   html {
     @apply font-sans;
+  }
+
+  /* Fluid type: the root font size grows with the viewport, and every
+     rem-based size (text, spacing, radii) scales with it. About 16px at
+     1440px wide, 18px at 1920px, 15px on a phone. Breakpoints are
+     unaffected: rem in media queries uses the browser's default size. */
+  html {
+    font-size: calc(0.625rem + 0.41666666666666663vw);
+  }
+  @media screen and (max-width: 1920px) {
+    html {
+      font-size: calc(0.625rem + 0.41666666666666674vw);
+    }
+  }
+  @media screen and (max-width: 1440px) {
+    html {
+      font-size: calc(0.8126951092611863rem + 0.20811654526534862vw);
+    }
+  }
+  @media screen and (max-width: 479px) {
+    html {
+      font-size: calc(0.7494769874476988rem + 0.8368200836820083vw);
+    }
   }
 }

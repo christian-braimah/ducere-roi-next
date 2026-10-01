@@ -28,53 +28,58 @@ export type PeriodInfo = {
   locked: boolean
 }
 
-export type Assumptions = { avgHouseholdAum: number; feePct: number; tenureYears: number; priorClients: number }
-
-export type ReturnResult = {
-  invested: number
-  households: number
-  revenueYear1: number
-  revenueOverTenure: number
-  returnMultipleYear1: number | null
-  returnMultipleTenure: number | null
-  costPerHousehold: number | null
-  paybackMonths: number | null
+export type MonthHeadline = {
+  investment: number | null
+  mediaSpend: number | null
+  mediaNote: string | null
+  qualifiedLeads: number
+  becameClient: number
+  costPerLead: number | null
+  mediaCostPerLead: number | null
 }
 
-export type Commentary = { changed: string; next: string; need: string }
-export type Reach = { rickLinkedInReach: number; zaneLinkedInReach: number; articlesPublished: number }
-export type MediaSpend = { googleAds: number; linkedin: number }
+export type PreviousMonth = {
+  investment: number | null
+  mediaSpend: number | null
+  qualifiedLeads: number | null
+  becameClient: number | null
+  costPerLead: number | null
+  mediaCostPerLead: number | null
+}
 
-type OverviewBase = {
+export type ToDate = {
+  clientsWon: number
+  investment: number | null
+  costPerClient: number | null
+  monthsEntered: number
+  monthsMissing: number
+}
+
+export type MonthPoint = { month: string; investment: number | null; clientsWon: number }
+
+export type MonthInputs = {
+  investment: number | null
+  investmentEntered: boolean
+  linkedin: number | null
+  linkedinEntered: boolean
+  googleAdsManual: number | null
+  googleAdsEntered: boolean
+  googleAdsFromBigQuery: number | null
+}
+
+export type Overview = {
   period: PeriodInfo
   periods: PeriodSummary[]
   leads: Lead[]
   rejectedCount: number
-  commentary: Commentary
-  reach: Reach
+  inputs: MonthInputs
+  headline: MonthHeadline
+  previous: PreviousMonth
+  /** The window `previous` covers: all of last month, or its first `elapsedDays` while this month runs. */
+  comparison: { previous: { from: string; to: string }; elapsedDays: number | null }
+  toDate: ToDate
+  trend: MonthPoint[]
 }
-
-export type PeriodTrendPoint = { month: string; investment: number; revenueYear1: number }
-
-export type CeoOverview = OverviewBase & {
-  role: 'ceo'
-  trend: PeriodTrendPoint[]
-  investment: number
-  agreedFee: number
-  costPerLead: number | null
-  assumptions: Assumptions
-  return: ReturnResult
-}
-
-export type StaffOverview = OverviewBase & {
-  role: 'staff'
-  mediaSpend: number
-  mediaSpendBySource: MediaSpend
-  costPerLead: number | null
-  mediaDriftGap: number | null
-}
-
-export type Overview = CeoOverview | StaffOverview
 
 export async function getOverview(idToken: string, projectId: string, periodId?: string): Promise<Overview> {
   const params = new URLSearchParams()
@@ -87,7 +92,7 @@ export async function updatePeriod(
   idToken: string,
   projectId: string,
   periodId: string,
-  data: Partial<{ investment: number; agreedFee: number; assumptions: Assumptions; commentary: Commentary; mediaSpend: MediaSpend; reach: Reach }>,
+  data: { investment?: number; mediaSpend?: { googleAds?: number; linkedin?: number } },
 ) {
   return apiFetch<{ period: PeriodInfo }>(`/api/projects/${projectId}/overview/periods/${periodId}`, idToken, {
     method: 'PATCH',

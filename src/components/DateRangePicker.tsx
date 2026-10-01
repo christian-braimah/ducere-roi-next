@@ -1,7 +1,7 @@
 'use client'
 
+import { formatDate } from '@/lib/formatDate'
 import { useState } from 'react'
-import { format } from 'date-fns'
 import { CalendarIcon } from 'lucide-react'
 import type { DateRange as DayPickerRange } from 'react-day-picker'
 
@@ -64,12 +64,13 @@ export function DateRangePicker({ range, onRangeChange, className }: DateRangePi
         render={
           <Button
             variant="outline"
-            className={cn('h-9.5 justify-start rounded-[3px] font-normal', className)}
+            size="sm"
+            className={cn('justify-start bg-card font-normal shadow-none', className)}
           />
         }
       >
         <CalendarIcon className="text-muted-foreground" />
-        {isAllTime(range) ? 'All time' : `${format(range.from, 'MMM d')} – ${format(range.to, 'MMM d, yyyy')}`}
+        {isAllTime(range) ? 'All time' : `${formatDate(range.from)} – ${formatDate(range.to)}`}
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="end">
         <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
@@ -78,7 +79,6 @@ export function DateRangePicker({ range, onRangeChange, className }: DateRangePi
             type="button"
             variant={isAllTime(range) ? 'default' : 'outline'}
             size="sm"
-            className="h-7 rounded-[3px] text-xs"
             onClick={handleAllTime}
           >
             All time

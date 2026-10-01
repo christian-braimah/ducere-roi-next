@@ -271,3 +271,14 @@ export async function getSearchTerms(
 
   return { range, searchTerms }
 }
+
+// Total Google Ads spend for a date range, straight from the BigQuery
+// transfer — replaces the old hand-typed "Google Ads spend" on the
+// Overview's monthly inputs. Null when Google Ads isn't configured, so
+// callers can fall back to a manually entered figure.
+export async function getTotalSpend(range: { from: string; to: string }): Promise<number | null> {
+  if (!isConfigured()) return null
+  const { datasetId, campaignStatsTable, campaignTable } = await getDiscoveredTables()
+  const { campaigns } = await getCampaignStats(datasetId, campaignStatsTable, campaignTable, range)
+  return campaigns.reduce((sum, campaign) => sum + campaign.cost, 0)
+}
