@@ -1,3 +1,5 @@
+import type { MetricChange } from '@/lib/aiOverview/types'
+import { ChangeBadge } from '@/components/overview/ChangeBadge'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
@@ -16,6 +18,8 @@ type StatCardProps = {
    * suppression reason (e.g. "Not yet available") and `value` is ignored.
    */
   suppressed?: boolean
+  /** Change against the previous period. Omitted when there is nothing to compare. */
+  change?: MetricChange | null
 }
 
 const toneClass: Record<NonNullable<StatCardProps['tone']>, string> = {
@@ -31,6 +35,7 @@ export default function StatCard({
   tone = 'neutral',
   status,
   suppressed = false,
+  change,
 }: StatCardProps) {
   return (
     <Card size="sm">
@@ -38,17 +43,25 @@ export default function StatCard({
           label wraps to two lines. */}
       <CardHeader className="flex flex-1 flex-col justify-between">
         <CardDescription>{label}</CardDescription>
-        <CardTitle className={cn('text-2xl font-semibold tabular-nums', suppressed && 'text-muted-foreground')}>
+        {/* The figure is the point of the card: sized explicitly for small
+            cards too, since CardTitle shrinks to text-sm there. */}
+        <CardTitle
+          className={cn(
+            'text-2xl font-semibold tracking-tight tabular-nums group-data-[size=sm]/card:text-2xl',
+            suppressed && 'text-muted-foreground',
+          )}
+        >
           {suppressed ? '—' : value}
         </CardTitle>
       </CardHeader>
-      {helper || status ? (
+      {helper || status || change ? (
         <CardFooter className="gap-2 text-xs">
           {helper ? (
             <span className={cn('flex-1', suppressed ? 'text-muted-foreground' : toneClass[tone])}>{helper}</span>
           ) : (
             <span className="flex-1" />
           )}
+          {change ? <ChangeBadge change={change} /> : null}
           {status ? <Badge variant="outline">{status}</Badge> : null}
         </CardFooter>
       ) : null}

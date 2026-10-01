@@ -8,18 +8,17 @@ import { AppError } from './AppError'
 import * as periodsRepo from './firestore/periods.repo'
 import type { PeriodRecord } from './firestore/periods.repo'
 import * as leadOutcomesRepo from './firestore/leadOutcomes.repo'
-import type { Assumptions } from './metrics'
-
-const DEFAULT_ASSUMPTIONS: Assumptions = { avgHouseholdAum: 2500000, feePct: 1.0, tenureYears: 10, priorClients: 0 }
+import { buildMonthTrend, type MonthPoint } from './metrics'
+import { monthRangeFromId, recentMonthIds, reportingToday } from '@/lib/monthRange'
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ]
 
+// The month it is now in Pacific time, the firm's local time.
 export function currentPeriodId(): string {
-  const now = new Date()
-  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
+  return reportingToday().slice(0, 7)
 }
 
 function periodLabel(periodId: string): string {
@@ -31,14 +30,12 @@ function periodLabel(periodId: string): string {
 // by every route that needs to query HubSpot for "this period's" leads
 // (the main GET, and closePeriod's snapshot below).
 export function periodDateRange(periodId: string): { from: string; to: string } {
-  const [year, month] = periodId.split('-').map(Number)
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  return { from: `${periodId}-01`, to: `${periodId}-${String(lastDay).padStart(2, '0')}` }
+  return monthRangeFromId(periodId)
 }
 
 // A period is editable when it's still open, or briefly unlocked for a
-// restatement — everything else (investment, assumptions, commentary,
-// LinkedIn ingest) checks this before writing.
+// restatement. Investment and media spend check this before writing.
+// Lead outcomes do not: they stay editable after a month is closed.
 export function isLocked(period: PeriodRecord): boolean {
   return period.status === 'closed' && !period.unlocked
 }
@@ -46,7 +43,7 @@ export function isLocked(period: PeriodRecord): boolean {
 // Explicit return type here (rather than letting TS infer it from the
 // spread) matters: an inferred type would only pick up `id` from the
 // index-signatured `PeriodRecord`, losing every other field callers need
-// (investment, assumptions, commentary, etc).
+// (investment, media spend, lock state).
 function withLabel(period: PeriodRecord): PeriodRecord & { label: string; locked: boolean } {
   return { ...period, label: periodLabel(period.id), locked: isLocked(period) }
 }
@@ -57,12 +54,9 @@ export async function getOrCreatePeriod(projectId: string, periodId?: string) {
   if (!period) {
     period = await periodsRepo.set(projectId, id, {
       status: 'open',
-      investment: 0,
-      agreedFee: 0,
-      mediaSpend: { googleAds: 0, linkedin: 0 },
-      assumptions: DEFAULT_ASSUMPTIONS,
-      commentary: { changed: '', next: '', need: '' },
-      reach: { rickLinkedInReach: 0, zaneLinkedInReach: 0, articlesPublished: 0 },
+      investmentSet: false,
+      googleAdsSet: false,
+      linkedinSet: false,
     })
   }
   return withLabel(period)
@@ -134,58 +128,12 @@ export async function saveRestatement(projectId: string, periodId: string, reaso
   return withLabel(updated)
 }
 
-export type PeriodTrendPoint = { month: string; investment: number; revenueYear1: number }
+export type PeriodTrendPoint = MonthPoint
 
-// Cumulative Investment-to-date vs. modelled Revenue-to-date, one point per
-// trailing calendar month — the Overview page's "is the return line
-// catching up to the investment line" chart. Doesn't require a period doc
-// to exist for every month: missing months just contribute zero investment
-// (same "fill the gaps" treatment as the Website growth chart), and
-// investment from before the displayed window is folded into the first
-// point's baseline so early months aren't shown as an artificial reset to
-// zero.
-//
-// Revenue-to-date at month M is derived from how many leads were marked
-// "Became client" ON OR BEFORE the end of month M (leadOutcomes.repo.ts's
-// outcomeUpdatedAt) — an approximation, since a retroactively-corrected
-// outcome shifts the timeline slightly, but it's the best signal available
-// given outcomes are deliberately decoupled from any period (see 10.1).
-// Uses the most recent period's assumptions throughout, same convention the
-// main GET /overview route already uses for the current cumulative return.
+// One point per trailing calendar month. Investment is null for a month
+// nobody has saved, so the chart can leave that month blank instead of
+// drawing zero. Clients won are counted in the month the outcome was marked.
 export async function getPeriodTrend(projectId: string, months = 6): Promise<PeriodTrendPoint[]> {
-  const allPeriods = await listPeriods(projectId)
-
-  const today = new Date()
-  const monthIds: string[] = []
-  for (let i = months - 1; i >= 0; i--) {
-    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - i, 1))
-    monthIds.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`)
-  }
-
-  const windowStart = monthIds[0]
-  const baselineInvestment = allPeriods
-    .filter((p) => p.id < windowStart)
-    .reduce((sum, p) => sum + (Number(p.investment) || 0), 0)
-  const investmentByMonth = new Map(allPeriods.map((p) => [p.id, Number(p.investment) || 0]))
-
-  const assumptions = (allPeriods[0]?.assumptions as Assumptions | undefined) || DEFAULT_ASSUMPTIONS
-  const annualRevenuePerHousehold = assumptions.avgHouseholdAum * (assumptions.feePct / 100)
-
-  const outcomes = await leadOutcomesRepo.getAll()
-  const becameClientDates = Object.values(outcomes)
-    .filter((o) => o.outcome === 'Became client' && o.outcomeUpdatedAt)
-    .map((o) => o.outcomeUpdatedAt as string)
-    .sort()
-
-  let cumulativeInvestment = baselineInvestment
-  return monthIds.map((month) => {
-    cumulativeInvestment += investmentByMonth.get(month) || 0
-    const endOfMonth = `${periodDateRange(month).to}T23:59:59.999Z`
-    const clientsToDate = becameClientDates.filter((d) => d <= endOfMonth).length + assumptions.priorClients
-    return {
-      month,
-      investment: cumulativeInvestment,
-      revenueYear1: clientsToDate * annualRevenuePerHousehold,
-    }
-  })
+  const [allPeriods, outcomes] = await Promise.all([listPeriods(projectId), leadOutcomesRepo.getAll()])
+  return buildMonthTrend(allPeriods, Object.values(outcomes), recentMonthIds(months))
 }

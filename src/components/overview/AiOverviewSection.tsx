@@ -1,7 +1,7 @@
 'use client'
 
+import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useCallback, useEffect, useState } from 'react'
-import { format } from 'date-fns'
 import { CircleAlert, RefreshCw, Sparkles, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { getAiOverview, regenerateAiOverview, type AiOverview } from '@/services/aiOverviewService'
@@ -18,14 +18,21 @@ function AiOverviewSkeleton() {
   return (
     <Card>
       <CardHeader>
-        <Skeleton className="h-5 w-32" />
-        <Skeleton className="h-4 w-56" />
+        <div className="flex items-center gap-3">
+          <Skeleton className="size-10 rounded-xl" />
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-3 w-56" />
+          </div>
+        </div>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <Skeleton className="h-5 w-3/4" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-2/3" />
+      <CardContent className="flex flex-col gap-4">
+        <Skeleton className="h-5 w-2/3" />
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 3 }, (_, i) => (
+            <Skeleton key={i} className="h-28 rounded-xl" />
+          ))}
+        </div>
       </CardContent>
     </Card>
   )
@@ -78,55 +85,76 @@ export function AiOverviewSection({ idToken, projectId, year }: { idToken: strin
 
   if (!overview) return <AiOverviewSkeleton />
 
-  const { facts, narrative } = overview
-  const byKey = new Map(facts.metrics.map((m) => [m.key, m]))
-
   return (
     <>
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Sparkles className="size-4 text-muted-foreground" />
-            AI overview
-          </CardTitle>
-          <CardDescription>
-            {facts.focus.label}
-            {facts.focus.toDate ? ' so far' : ''}, compared with {facts.focus.comparedTo}
-          </CardDescription>
-          <CardAction>
-            <Button variant="ghost" size="sm" onClick={handleRegenerate} disabled={regenerating}>
-              {regenerating ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}
-              Regenerate
-            </Button>
-          </CardAction>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <p className="text-base font-medium text-balance">{narrative.headline}</p>
-          <ul className="flex flex-col gap-3">
-            {narrative.points.map((point, i) => (
-              <li key={`${point.metric}-${i}`} className="flex flex-col items-start gap-1.5 sm:flex-row sm:gap-3">
-                <ChangeBadge change={byKey.get(point.metric)?.change ?? null} className="sm:mt-0.5 sm:w-24 sm:justify-start" />
-                <span className="text-sm">{point.text}</span>
-              </li>
-            ))}
-          </ul>
-          {narrative.watch ? (
-            <Alert>
-              <TriangleAlert />
-              <AlertTitle>Worth watching</AlertTitle>
-              <AlertDescription>{narrative.watch}</AlertDescription>
-            </Alert>
-          ) : null}
-        </CardContent>
-        <CardFooter className="flex-wrap gap-2 text-xs text-muted-foreground">
-          <Badge variant="secondary">{overview.source === 'gemini' ? 'AI-generated' : 'Automated summary'}</Badge>
-          <span>
-            Written from the figures in the quarter comparison below · {format(new Date(overview.generatedAt), 'd MMM, HH:mm')}
-          </span>
-        </CardFooter>
-      </Card>
-
-      <QuarterComparison facts={facts} />
+      <AiOverviewCard overview={overview} regenerating={regenerating} onRegenerate={handleRegenerate} />
+      <QuarterComparison facts={overview.facts} />
     </>
+  )
+}
+
+function AiOverviewCard({
+  overview,
+  regenerating = false,
+  onRegenerate,
+}: {
+  overview: AiOverview
+  regenerating?: boolean
+  onRegenerate?: () => void
+}) {
+  const { facts, narrative } = overview
+  const byKey = new Map(facts.metrics.map((m) => [m.key, m]))
+  const points = narrative.points.filter((point) => (point.metric as string) !== 'linkedinReach')
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <Sparkles className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <CardTitle>AI Overview</CardTitle>
+            <CardDescription>
+              {facts.focus.label}
+              {facts.focus.toDate ? ' so far' : ''}, compared with {facts.focus.comparedTo}
+              {facts.focus.pending
+                ? ` · ${facts.focus.pending.label} comparison starts ${formatDate(facts.focus.pending.startsOn)}`
+                : ''}
+            </CardDescription>
+          </div>
+        </div>
+        <CardAction className="self-center">
+          <Button variant="ghost" size="sm" onClick={onRegenerate} disabled={regenerating || !onRegenerate}>
+            {regenerating ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}
+            Regenerate
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <p className="text-base font-medium text-balance">{narrative.headline}</p>
+        <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {points.map((point, i) => (
+            <li key={`${point.metric}-${i}`} className="flex flex-col items-start gap-3 rounded-xl bg-muted/50 p-4">
+              <ChangeBadge change={byKey.get(point.metric)?.change ?? null} />
+              <p className="text-sm text-pretty">{point.text}</p>
+            </li>
+          ))}
+        </ul>
+        {narrative.watch ? (
+          <Alert>
+            <TriangleAlert />
+            <AlertTitle>Worth watching</AlertTitle>
+            <AlertDescription>{narrative.watch}</AlertDescription>
+          </Alert>
+        ) : null}
+      </CardContent>
+      <CardFooter className="flex-wrap gap-2 text-xs text-muted-foreground">
+        <Badge variant="secondary">{overview.source === 'gemini' ? 'AI-generated' : 'Automated summary'}</Badge>
+        <span>
+          Written from the figures in the quarter comparison below · {formatDateTime(overview.generatedAt)}
+        </span>
+      </CardFooter>
+    </Card>
   )
 }

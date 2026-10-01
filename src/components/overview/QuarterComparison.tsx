@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDate } from '@/lib/formatDate'
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import type { MetricFacts, QuarterFacts, QuarterValue } from '@/lib/aiOverview/types'
@@ -73,7 +74,11 @@ function QuarterChart({ facts }: { facts: QuarterFacts }) {
   )
 }
 
-export function QuarterComparison({ facts }: { facts: QuarterFacts }) {
+export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
+  const facts = {
+    ...source,
+    metrics: source.metrics.filter((metric) => (metric.key as string) !== 'linkedinReach'),
+  }
   const focusIndex = facts.quarters.findIndex((q) => q.key === facts.focus.key)
   const quarterHeading = (i: number) => {
     const q = facts.quarters[i]
@@ -84,10 +89,13 @@ export function QuarterComparison({ facts }: { facts: QuarterFacts }) {
     <Card>
       <Tabs defaultValue="table">
         <CardHeader>
-          <CardTitle>Quarter comparison, {facts.year}</CardTitle>
+          <CardTitle>Quarter Comparison, {facts.year}</CardTitle>
           <CardDescription>
             Changes compare {facts.focus.label}
             {facts.focus.toDate ? ' so far' : ''} with {facts.focus.comparedToDetail}.
+            {facts.focus.pending
+              ? ` ${facts.focus.pending.label} has too few days to compare yet; its comparison starts ${formatDate(facts.focus.pending.startsOn)}.`
+              : ''}
           </CardDescription>
           <CardAction>
             <TabsList>
@@ -117,7 +125,9 @@ export function QuarterComparison({ facts }: { facts: QuarterFacts }) {
                     <TableRow key={metric.key}>
                       <TableCell className="font-medium">
                         {metric.label}
-                        {metric.kind === 'manual' ? <span className="ml-1 text-muted-foreground">(manual)</span> : null}
+                        {metric.kind === 'manual' || metric.kind === 'imported' ? (
+                          <span className="ml-1 text-muted-foreground">({metric.kind})</span>
+                        ) : null}
                       </TableCell>
                       {metric.values.map((value, i) => (
                         <TableCell
@@ -137,15 +147,15 @@ export function QuarterComparison({ facts }: { facts: QuarterFacts }) {
             </div>
 
             {/* Narrow screens: one compact card per metric. */}
-            <div className="grid gap-3 sm:grid-cols-2 md:hidden">
+            <div className="grid gap-5 sm:grid-cols-2 md:hidden">
               {facts.metrics.map((metric) => (
                 <Card key={metric.key} size="sm">
                   <CardHeader>
                     <CardDescription>
                       {metric.label}
-                      {metric.kind === 'manual' ? ' (manual)' : ''}
+                      {metric.kind === 'manual' || metric.kind === 'imported' ? ` (${metric.kind})` : ''}
                     </CardDescription>
-                    <CardTitle className="text-xl tabular-nums">
+                    <CardTitle className="text-2xl tracking-tight tabular-nums group-data-[size=sm]/card:text-2xl">
                       <ValueCell value={metric.values[focusIndex]} />
                     </CardTitle>
                     <CardAction>

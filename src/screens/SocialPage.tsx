@@ -1,11 +1,13 @@
 'use client'
 
+import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
+import { CursorPreviewCard } from '@/components/CursorPreviewCard'
 import { getSocialMetrics, type DateRange, type SocialMetrics } from '../services/metricsService'
 import {
   getLinkedInImports,
@@ -26,7 +28,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { CircleAlert } from 'lucide-react'
+import { CircleAlert, ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Table,
@@ -38,6 +40,8 @@ import {
 } from '@/components/ui/table'
 import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
+import { compareMetric } from '@/lib/compare'
+import { comparablePreviousRange, reportingMonthRange } from '@/lib/monthRange'
 
 type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
 
@@ -50,7 +54,7 @@ function SocialMetricsSkeleton() {
     <>
       <Skeleton className="h-4 w-64" />
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Loading social summary">
+      <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-label="Loading social summary">
         {Array.from({ length: 3 }).map((_, index) => (
           <Card key={index} size="sm">
             <CardHeader>
@@ -61,7 +65,7 @@ function SocialMetricsSkeleton() {
         ))}
       </section>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-6 md:grid-cols-2">
         {Array.from({ length: 2 }).map((_, cardIndex) => (
           <Card key={cardIndex}>
             <CardHeader>
@@ -115,14 +119,9 @@ function fromDateInputValue(value: string | undefined, fallback: Date): Date {
   return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
-// Sensible default window before the first successful fetch resolves a real
-// `range` from the backend: today and 28 days ago, matching the backend's
-// own trailing-28-day default when `from`/`to` are omitted.
-function defaultDateRange(): DateRange {
-  const to = new Date()
-  const from = new Date()
-  from.setDate(from.getDate() - 28)
-  return { from: toDateInputValue(from), to: toDateInputValue(to) }
+function isOverviewMonth(from: string, to: string) {
+  const current = reportingMonthRange()
+  return from === current.from && to === current.to
 }
 
 const numberFormatter = new Intl.NumberFormat('en-US')
@@ -142,9 +141,107 @@ function sumInRange(rows: LinkedInDailyRow[] | undefined, key: string, from: str
     .reduce((sum, row) => sum + (Number(row[key]) || 0), 0)
 }
 
+// LinkedIn's "Post link" column, only when it's a real https LinkedIn URL —
+// the export is a user-uploaded file, so its links are never trusted as-is.
+function linkedInPostUrl(link: unknown): string | null {
+  if (typeof link !== 'string') return null
+  try {
+    const url = new URL(link)
+    const isLinkedIn = url.hostname === 'linkedin.com' || url.hostname.endsWith('.linkedin.com')
+    return url.protocol === 'https:' && isLinkedIn ? url.toString() : null
+  } catch {
+    return null
+  }
+}
+
+// A figure from the export row, or null when that column isn't in it.
+function postNumber(post: Record<string, unknown>, key: string): number | null {
+  const value = post[key]
+  if (value == null || value === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
+}
+
+// LinkedIn exports engagement rate as a fraction (0.052 = 5.2%).
+function formatRate(value: number): string {
+  return `${(value <= 1 ? value * 100 : value).toFixed(1)}%`
+}
+
+// The hover card for a post: its full text (the table truncates it to one
+// line) and its figures. Text only — LinkedIn doesn't reliably serve post
+// images to other sites, so none are shown.
+function PostPreview({ post, title }: { post: Record<string, unknown>; title: string }) {
+  const postedBy = typeof post.postedBy === 'string' && post.postedBy.trim() ? post.postedBy.trim() : null
+  const engagement = postNumber(post, 'engagementRate')
+  const stats = [
+    { label: 'Impressions', value: postNumber(post, 'impressions') },
+    { label: 'Clicks', value: postNumber(post, 'clicks') },
+    { label: 'Likes', value: postNumber(post, 'likes') },
+    { label: 'Comments', value: postNumber(post, 'comments') },
+    { label: 'Reposts', value: postNumber(post, 'reposts') },
+  ].filter((stat): stat is { label: string; value: number } => stat.value != null)
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-muted-foreground">
+        LinkedIn post
+        {typeof post.createdDate === 'string' ? ` · ${formatDate(post.createdDate)}` : ''}
+        {postedBy ? ` · ${postedBy}` : ''}
+      </p>
+      <p className="line-clamp-[12] leading-relaxed whitespace-pre-line text-pretty">{title}</p>
+      {stats.length > 0 || engagement != null ? (
+        <dl className="grid grid-cols-3 gap-x-3 gap-y-2 border-t pt-3">
+          {stats.map((stat) => (
+            <div key={stat.label}>
+              <dt className="text-xs text-muted-foreground">{stat.label}</dt>
+              <dd className="font-semibold tabular-nums">{formatNumber(stat.value)}</dd>
+            </div>
+          ))}
+          {engagement != null ? (
+            <div>
+              <dt className="text-xs text-muted-foreground">Engagement</dt>
+              <dd className="font-semibold tabular-nums">{formatRate(engagement)}</dd>
+            </div>
+          ) : null}
+        </dl>
+      ) : null}
+    </div>
+  )
+}
+
+function PostTitle({ post }: { post: Record<string, unknown> }) {
+  const title = String(post.postTitle ?? 'Untitled post')
+  const url = linkedInPostUrl(post.postLink)
+  const preview = <PostPreview post={post} title={title} />
+  if (!url) {
+    return (
+      <CursorPreviewCard trigger={<span className="block truncate" />} content={preview}>
+        {title}
+      </CursorPreviewCard>
+    )
+  }
+  return (
+    <CursorPreviewCard
+      content={preview}
+      trigger={
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex max-w-full items-center gap-1 underline-offset-4 hover:underline"
+        />
+      }
+    >
+      <span className="truncate">{title}</span>
+      <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="sr-only">(opens LinkedIn in a new tab)</span>
+    </CursorPreviewCard>
+  )
+}
+
 function formatUploadedAt(iso: string | undefined): string | null {
   if (!iso) return null
-  return new Date(iso).toLocaleString()
+  return formatDateTime(iso)
 }
 
 export default function SocialPage() {
@@ -155,10 +252,10 @@ export default function SocialPage() {
   const [metrics, setMetrics] = useState<SocialMetrics | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  // Bound to the date-range filter inputs. Seeded with a sensible default
-  // (today / 28 days ago) before the first successful fetch, then kept in
-  // sync with the resolved `range` the backend actually used.
-  const [dateRange, setDateRange] = useState<DateRange>(() => defaultDateRange())
+  // Seeded with the current calendar month, the same window Overview uses,
+  // then kept in sync with the range the backend actually used.
+  const [dateRange, setDateRange] = useState<DateRange>(() => reportingMonthRange())
+  const [previousMetrics, setPreviousMetrics] = useState<SocialMetrics | null>(null)
 
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
@@ -215,12 +312,26 @@ export default function SocialPage() {
       if (!idToken || !currentProject) return
       setStatus('loading')
       setErrorMessage(null)
+      setPreviousMetrics(null)
 
-      // Get social metrics from metricsService
+      const requested = { from: range.from ?? '', to: range.to ?? '' }
+      const prior = comparablePreviousRange(requested.from, requested.to)
+
       try {
-        const response = await getSocialMetrics(idToken, currentProject.id, range)
+        const [response, priorResponse] = await Promise.all([
+          getSocialMetrics(idToken, currentProject.id, range),
+          prior
+            ? getSocialMetrics(idToken, currentProject.id, prior).catch(() => null)
+            : Promise.resolve(null),
+        ])
         setMetrics(response.metrics)
-        setDateRange({ from: response.metrics.range.from, to: response.metrics.range.to })
+        const resolved = response.metrics.range
+        setPreviousMetrics(
+          prior && resolved.from === requested.from && resolved.to === requested.to
+            ? (priorResponse?.metrics ?? null)
+            : null,
+        )
+        setDateRange({ from: resolved.from, to: resolved.to })
         setStatus('loaded')
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unable to load metrics'
@@ -236,7 +347,7 @@ export default function SocialPage() {
   )
 
   useEffect(() => {
-    fetchMetrics(defaultDateRange())
+    fetchMetrics(reportingMonthRange())
   }, [fetchMetrics])
 
   function handleApplyRange() {
@@ -298,7 +409,7 @@ export default function SocialPage() {
     showDateRangeControls ? (
       <>
         <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
-        <Button type="button" onClick={handleApplyRange} disabled={status === 'loading'}>
+        <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading'}>
           Apply
         </Button>
       </>
@@ -315,10 +426,10 @@ export default function SocialPage() {
 
   if (!currentProject) {
     return (
-      <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
         <Card>
           <CardHeader>
-            <CardTitle>Create a project to get started</CardTitle>
+            <CardTitle>Create a Project to Get Started</CardTitle>
             <CardDescription>
               Social analytics are tracked per project. Create your first project below.
             </CardDescription>
@@ -373,7 +484,7 @@ export default function SocialPage() {
   const topIndustry = linkedinImports?.followers?.breakdowns.industry?.[0] ?? null
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
       <header>
         <p className="text-sm text-muted-foreground">
           HubSpot contacts and leads whose original traffic source was social media, for the
@@ -410,9 +521,9 @@ export default function SocialPage() {
           </CardAction>
         </CardHeader>
 
-        <CardContent className="flex flex-col gap-4">
+        <CardContent className="flex flex-col gap-6">
           {linkedinLoading ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, index) => (
                 <Card key={index} size="sm">
                   <CardHeader>
@@ -448,7 +559,7 @@ export default function SocialPage() {
                 ) : null}
               </div>
 
-              <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="LinkedIn summary">
+              <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="LinkedIn summary">
                 <StatCard
                   label="New Followers"
                   value={linkedinImports?.followers ? formatNumber(newFollowersInRange) : '—'}
@@ -504,9 +615,9 @@ export default function SocialPage() {
                         {topLinkedInPosts.map((post) => (
                           <TableRow key={String(post.id)}>
                             <TableCell className="max-w-80 truncate font-medium">
-                              {String(post.postTitle ?? 'Untitled post')}
+                              <PostTitle post={post} />
                             </TableCell>
-                            <TableCell>{post.createdDate ? String(post.createdDate) : '—'}</TableCell>
+                            <TableCell>{formatDate(post.createdDate as string | undefined)}</TableCell>
                             <TableCell>{formatNumber(Number(post.impressions) || 0)}</TableCell>
                             <TableCell>{formatNumber(Number(post.likes) || 0)}</TableCell>
                             <TableCell>{formatNumber(Number(post.comments) || 0)}</TableCell>
@@ -537,7 +648,7 @@ export default function SocialPage() {
       {status === 'not-connected' ? (
         <Card>
           <CardHeader>
-            <CardTitle>HubSpot isn&apos;t connected</CardTitle>
+            <CardTitle>HubSpot Isn&apos;t Connected</CardTitle>
             <CardDescription>
               This app connects to HubSpot with one account-wide Service Key set at deploy time,
               not a key entered here. Set the <code>HUBSPOT_SERVICE_KEY</code> environment variable
@@ -553,6 +664,9 @@ export default function SocialPage() {
             <span className="font-medium text-foreground">Data note:</span>
             <span>
               HubSpot social-sourced contacts for {metrics.range.from} to {metrics.range.to}.
+              {isOverviewMonth(metrics.range.from, metrics.range.to)
+                ? ''
+                : ' This range is not the month shown on Overview.'}
             </span>
           </div>
 
@@ -563,11 +677,17 @@ export default function SocialPage() {
             </p>
           ) : null}
 
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Social summary">
+          <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-label="Social summary">
             <StatCard
               label="Total Social Contacts"
               value={formatNumber(metrics.summary.totalSocialContacts)}
               tone="positive"
+              change={compareMetric(
+                metrics.summary.totalSocialContacts,
+                previousMetrics?.summary.totalSocialContacts ?? null,
+                'count',
+                'upIsGood',
+              )}
             />
             <StatCard
               label="Top Network"
@@ -585,10 +705,10 @@ export default function SocialPage() {
             />
           </section>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-6 md:grid-cols-2">
             <Card>
               <CardHeader>
-                <CardTitle>By network</CardTitle>
+                <CardTitle>By Network</CardTitle>
                 <CardDescription>Social contacts grouped by originating network.</CardDescription>
               </CardHeader>
               <CardContent>
@@ -619,7 +739,7 @@ export default function SocialPage() {
 
             <Card>
               <CardHeader>
-                <CardTitle>By lifecycle stage</CardTitle>
+                <CardTitle>By Lifecycle Stage</CardTitle>
                 <CardDescription>Social contacts grouped by HubSpot lifecycle stage.</CardDescription>
               </CardHeader>
               <CardContent>
@@ -651,7 +771,7 @@ export default function SocialPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Recent social contacts</CardTitle>
+              <CardTitle>Recent Social Contacts</CardTitle>
               <CardDescription>
                 Name, email, network, and lifecycle stage for the current period.
               </CardDescription>
@@ -674,7 +794,7 @@ export default function SocialPage() {
                         <TableCell className="font-medium">{contact.name}</TableCell>
                         <TableCell>{contact.email || '—'}</TableCell>
                         <TableCell>{contact.network}</TableCell>
-                        <TableCell>{contact.createdAt ? new Date(contact.createdAt).toLocaleDateString() : '—'}</TableCell>
+                        <TableCell>{formatDate(contact.createdAt)}</TableCell>
                         <TableCell>{contact.lifecycleStage || 'Unknown'}</TableCell>
                       </TableRow>
                     ))}

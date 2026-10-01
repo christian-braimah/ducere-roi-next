@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/chart'
 
 export type TrendSeries = { key: string; label: string; color: string }
-export type TrendPoint = { month: string } & Record<string, number | string>
+export type TrendPoint = { month: string } & Record<string, number | string | null>
 export type TrendChartType = 'line' | 'area' | 'bar'
 
 function monthLabel(month: string): string {
@@ -39,14 +39,15 @@ function niceMax(value: number): number {
   return step * magnitude
 }
 
-function numberAt(point: TrendPoint, key: string): number {
+function numberAt(point: TrendPoint, key: string): number | null {
   const value = point[key]
+  if (value == null) return null
   return typeof value === 'number' ? value : 0
 }
 
 // Generic month-over-month line chart — used for the Website page's Active/
 // New users, the Website page's traffic-by-channel breakdown, and the
-// Overview page's Investment/Revenue trend. Built on shadcn Chart (Recharts).
+// Overview page's investment and clients-won trends. Built on shadcn Chart (Recharts).
 // Per the dataviz skill: 2px lines, 4px end-markers with a surface ring, a
 // legend for >= 2 series, direct end-labels, and a crosshair+tooltip hover
 // layer. `series` must be a fixed, pre-validated categorical set (see
@@ -64,7 +65,10 @@ export default function GrowthChart({
   type?: TrendChartType
 }) {
   const maxValue = useMemo(
-    () => niceMax(Math.max(1, ...data.flatMap((d) => series.map((s) => numberAt(d, s.key))))),
+    () => {
+      const values = data.flatMap((d) => series.map((s) => numberAt(d, s.key))).filter((value): value is number => value != null)
+      return niceMax(Math.max(1, ...values))
+    },
     [data, series],
   )
   const chartConfig = useMemo(

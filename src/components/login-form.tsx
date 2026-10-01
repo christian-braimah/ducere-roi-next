@@ -60,7 +60,7 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
     <div className={cn('flex flex-col gap-6', className)} {...props}>
       <Card>
         <CardHeader className="text-center">
-          <CardTitle className="text-xl">Welcome back</CardTitle>
+          <CardTitle className="text-xl">Welcome Back</CardTitle>
           <CardDescription>Sign in to Ducere Marketing Performance</CardDescription>
         </CardHeader>
         <CardContent>

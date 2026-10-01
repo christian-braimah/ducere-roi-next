@@ -4,13 +4,9 @@ import { requireAuth } from '@/lib/server/auth'
 import { requireProjectOwnership } from '@/lib/server/projectOwnership'
 import { AppError } from '@/lib/server/AppError'
 import * as periodsService from '@/lib/server/periods.service'
+import { normalizePeriodInput, PeriodInputError } from '@/lib/server/periodInput'
 
 type Context = { params: Promise<{ projectId: string; periodId: string }> }
-
-// The only fields a period edit may touch. There is one shared view (no
-// CEO/staff split), so anyone with access to the project can edit any of
-// them; the period's own lock (periodsService.updatePeriod) still applies.
-const EDITABLE_FIELDS = new Set(['investment', 'agreedFee', 'assumptions', 'commentary', 'mediaSpend', 'reach'])
 
 // PATCH /api/projects/:projectId/overview/periods/:periodId
 export const PATCH = withApi<Context>(async (request: NextRequest, { params }) => {
@@ -19,11 +15,14 @@ export const PATCH = withApi<Context>(async (request: NextRequest, { params }) =
   await requireProjectOwnership(uid, projectId)
 
   const body = (await request.json()) as Record<string, unknown>
-  const invalidKeys = Object.keys(body).filter((key) => !EDITABLE_FIELDS.has(key))
-  if (invalidKeys.length > 0) {
-    throw new AppError(400, `These fields can't be edited: ${invalidKeys.join(', ')}`)
+  let data: Record<string, unknown>
+  try {
+    data = normalizePeriodInput(body)
+  } catch (err) {
+    if (err instanceof PeriodInputError) throw new AppError(400, err.message)
+    throw err
   }
 
-  const period = await periodsService.updatePeriod(projectId, periodId, body)
+  const period = await periodsService.updatePeriod(projectId, periodId, data)
   return NextResponse.json({ period })
 })
