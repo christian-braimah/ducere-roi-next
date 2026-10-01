@@ -71,6 +71,11 @@ export type MetricFacts = {
   change: MetricChange | null
   /** The baseline the focus-quarter change was measured against. */
   baseline: QuarterValue | null
+  /**
+   * Both sides are too small for the change to mean much (e.g. 0 against 2
+   * leads). Still shown in the table; left out of the narrative.
+   */
+  lowVolume?: boolean
 }
 
 export type QuarterInfo = {
@@ -85,13 +90,18 @@ export type QuarterFacts = {
   year: number
   asOf: string
   quarters: QuarterInfo[]
-  /** The latest quarter with data — in progress, or the last complete one. */
+  /**
+   * The quarter being compared: the one in progress once it has enough
+   * days of data, otherwise the last complete one.
+   */
   focus: {
     key: QuarterKey
     label: string
     toDate: boolean
     comparedTo: string
     comparedToDetail: string
+    /** The quarter in progress, while it's too early to compare it. Absent on older stored overviews. */
+    pending?: { label: string; startsOn: string } | null
   }
   metrics: MetricFacts[]
   /** Sources that couldn't be read, e.g. "Google Ads is not configured". */

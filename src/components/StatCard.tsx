@@ -43,7 +43,14 @@ export default function StatCard({
           label wraps to two lines. */}
       <CardHeader className="flex flex-1 flex-col justify-between">
         <CardDescription>{label}</CardDescription>
-        <CardTitle className={cn('text-2xl font-semibold tabular-nums', suppressed && 'text-muted-foreground')}>
+        {/* The figure is the point of the card: sized explicitly for small
+            cards too, since CardTitle shrinks to text-sm there. */}
+        <CardTitle
+          className={cn(
+            'text-2xl font-semibold tracking-tight tabular-nums group-data-[size=sm]/card:text-2xl',
+            suppressed && 'text-muted-foreground',
+          )}
+        >
           {suppressed ? '—' : value}
         </CardTitle>
       </CardHeader>

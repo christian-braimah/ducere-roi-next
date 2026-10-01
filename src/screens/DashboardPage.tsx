@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDate } from '@/lib/formatDate'
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
@@ -51,7 +52,7 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { compareMetric } from '@/lib/compare'
-import { monthRangeFromId, previousMonthRange } from '@/lib/monthRange'
+import { monthRangeFromId } from '@/lib/monthRange'
 import type { MetricChange, MetricPolarity, MetricUnit } from '@/lib/aiOverview/types'
 import {
   Select,
@@ -119,7 +120,7 @@ const emptyChannelSnapshot: ChannelSnapshot = {
 function OverviewSkeleton() {
   return (
     <>
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Loading overview">
+      <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Loading overview">
         {Array.from({ length: 4 }).map((_, index) => (
           <Card key={index} size="sm">
             <CardHeader>
@@ -161,6 +162,11 @@ function channelCount(
   return read(snapshot.data)
 }
 
+// "Sep-01-2026 to Sep-15-2026" for a like-for-like window at the start of last month.
+function comparisonWindowLabel(range: { from: string; to: string }): string {
+  return `${formatDate(range.from)} to ${formatDate(range.to)}`
+}
+
 function ExecutiveSnapshot({
   overview,
   channelSnapshot,
@@ -194,13 +200,17 @@ function ExecutiveSnapshot({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>This month</CardTitle>
+        <CardTitle>This Month</CardTitle>
         <CardDescription>
-          {overview.period.label}, compared with the previous month. A cost that has not been entered stays blank.
+          {overview.period.label}
+          {overview.comparison.elapsedDays != null
+            ? ` so far, compared with ${comparisonWindowLabel(overview.comparison.previous)}`
+            : ', compared with the previous month'}
+          . A cost that has not been entered stays blank.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Cost this month">
+      <CardContent className="flex flex-col gap-6">
+        <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Cost this month">
           <StatCard
             label="Investment"
             value={headline.investment == null ? '—' : formatCurrency(headline.investment)}
@@ -209,21 +219,21 @@ function ExecutiveSnapshot({
             change={againstPrevious(headline.investment, previous.investment, 'usd', 'neutral')}
           />
           <StatCard
-            label="Media spend"
+            label="Media Spend"
             value={headline.mediaSpend == null ? '—' : formatCurrency(headline.mediaSpend)}
             helper={headline.mediaNote ?? 'Google Ads and LinkedIn Ads'}
             suppressed={headline.mediaSpend == null}
             change={againstPrevious(headline.mediaSpend, previous.mediaSpend, 'usd', 'neutral')}
           />
           <StatCard
-            label="Cost per lead, all in"
+            label="Cost per Lead, All In"
             value={headline.costPerLead == null ? '—' : formatCurrency(headline.costPerLead)}
             helper={headline.investment == null ? 'Not entered' : headline.qualifiedLeads === 0 ? 'No qualified leads' : 'Investment divided by qualified leads'}
             suppressed={headline.costPerLead == null}
             change={againstPrevious(headline.costPerLead, previous.costPerLead, 'usd', 'downIsGood')}
           />
           <StatCard
-            label="Cost per lead, media"
+            label="Cost per Lead, Media"
             value={headline.mediaCostPerLead == null ? '—' : formatCurrency(headline.mediaCostPerLead)}
             helper={headline.mediaSpend == null ? 'Not entered' : headline.qualifiedLeads === 0 ? 'No qualified leads' : 'Media spend divided by qualified leads'}
             suppressed={headline.mediaCostPerLead == null}
@@ -231,16 +241,16 @@ function ExecutiveSnapshot({
           />
         </section>
 
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="From visits to clients">
+        <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="From visits to clients">
           <StatCard
-            label="Website active users"
+            label="Website Active Users"
             value={users == null ? '—' : formatNumber(users)}
             helper={channelSnapshot.website.status === 'unavailable' ? 'GA4 not connected' : 'This month'}
             suppressed={channelSnapshot.website.status === 'unavailable'}
             change={againstPrevious(users, previousUsers, 'count', 'upIsGood')}
           />
           <StatCard
-            label="Contact form submissions"
+            label="Contact Form Submissions"
             value={forms == null ? '—' : formatNumber(forms)}
             helper={
               formsUnavailable
@@ -253,14 +263,14 @@ function ExecutiveSnapshot({
             change={againstPrevious(forms, previousForms, 'count', 'upIsGood')}
           />
           <StatCard
-            label="Qualified leads"
+            label="Qualified Leads"
             value={formatNumber(headline.qualifiedLeads)}
             helper="Phone, email, and a city on the placeholder list"
             tone="positive"
             change={againstPrevious(headline.qualifiedLeads, previous.qualifiedLeads, 'count', 'upIsGood')}
           />
           <StatCard
-            label="Became client"
+            label="Became Client"
             value={formatNumber(headline.becameClient)}
             helper={
               headline.qualifiedLeads > 0
@@ -273,9 +283,9 @@ function ExecutiveSnapshot({
         </section>
 
         {social != null || channelSnapshot.social.status === 'unavailable' ? (
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Social contacts">
+          <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Social Contacts">
             <StatCard
-              label="Social contacts"
+              label="Social Contacts"
               value={social == null ? '—' : formatNumber(social)}
               helper={channelSnapshot.social.status === 'unavailable' ? 'HubSpot not connected' : 'HubSpot contacts from social'}
               suppressed={channelSnapshot.social.status === 'unavailable'}
@@ -295,7 +305,6 @@ export default function DashboardPage() {
   const [status, setStatus] = useState<PageStatus>('loading')
   const [overview, setOverview] = useState<Overview | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [selectedPeriodId, setSelectedPeriodId] = useState<string | undefined>(undefined)
   const [channelSnapshot, setChannelSnapshot] = useState<ChannelSnapshot>(emptyChannelSnapshot)
   const [previousChannel, setPreviousChannel] = useState<ChannelSnapshot>(emptyChannelSnapshot)
 
@@ -318,7 +327,6 @@ export default function DashboardPage() {
       try {
         const data = await getOverview(idToken, currentProject.id, periodId)
         setOverview(data)
-        setSelectedPeriodId(data.period.id)
         setStatus('loaded')
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : 'Unable to load overview')
@@ -346,7 +354,8 @@ export default function DashboardPage() {
 
     let cancelled = false
     const range = monthRangeFromId(overview.period.id)
-    const previousRange = previousMonthRange(range.from, range.to)
+    // Same window the server used for `overview.previous`.
+    const previousRange = overview.comparison.previous
     setChannelSnapshot(emptyChannelSnapshot)
     setPreviousChannel(emptyChannelSnapshot)
 
@@ -395,33 +404,13 @@ export default function DashboardPage() {
   usePageHeader(
     'Overview',
     overview ? (
-      <>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5" aria-label="Data source status">
-          <SourceBadge snapshot={channelSnapshot.website} label="GA4" />
-          <SourceBadge snapshot={channelSnapshot.social} label="HubSpot" />
-          <Badge variant={overview.inputs.investmentEntered ? 'secondary' : 'outline'}>
-            {overview.inputs.investmentEntered ? 'Investment: entered' : 'Investment: not entered'}
-          </Badge>
-        </div>
-        <Select
-          items={overview.periods.map((p) => ({ label: p.label, value: p.id }))}
-          value={selectedPeriodId ?? null}
-          onValueChange={(value) => {
-            if (value) fetchOverview(value)
-          }}
-        >
-          <SelectTrigger className="min-w-40" aria-label="Reporting period">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {overview.periods.map((p) => (
-              <SelectItem key={p.id} value={p.id}>
-                {p.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </>
+      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5" aria-label="Data source status">
+        <SourceBadge snapshot={channelSnapshot.website} label="GA4" />
+        <SourceBadge snapshot={channelSnapshot.social} label="HubSpot" />
+        <Badge variant={overview.inputs.investmentEntered ? 'secondary' : 'outline'}>
+          {overview.inputs.investmentEntered ? 'Investment: entered' : 'Investment: not entered'}
+        </Badge>
+      </div>
     ) : undefined,
   )
 
@@ -466,10 +455,10 @@ export default function DashboardPage() {
 
   if (!currentProject) {
     return (
-      <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
         <Card>
           <CardHeader>
-            <CardTitle>Create a project to get started</CardTitle>
+            <CardTitle>Create a Project to Get Started</CardTitle>
             <CardDescription>
               Marketing performance is tracked per project. Create your first project below.
             </CardDescription>
@@ -497,7 +486,7 @@ export default function DashboardPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
       <header>
         <p className="text-sm text-muted-foreground">
           What this month cost, and which of its leads became clients. Compared with the month before.
@@ -516,17 +505,18 @@ export default function DashboardPage() {
 
       {status === 'loaded' && overview ? (
         <>
-          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <Badge variant={overview.period.status === 'open' ? 'default' : 'secondary'}>
-              {overview.period.status === 'open' ? 'live, not closed' : `closed ${overview.period.closedAt}`}
-            </Badge>
-            {overview.period.restated ? <Badge variant="outline">restated</Badge> : null}
-            {overview.period.restated && overview.period.restateReason ? (
-              <span>
-                Restated {overview.period.restatedAt} by {overview.period.restatedBy}: {overview.period.restateReason}
-              </span>
-            ) : null}
-          </div>
+          {/* An open month is the default, so only a closed or restated one is flagged. */}
+          {overview.period.status !== 'open' || overview.period.restated ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              {overview.period.status !== 'open' ? <Badge variant="secondary">closed {formatDate(overview.period.closedAt)}</Badge> : null}
+              {overview.period.restated ? <Badge variant="outline">restated</Badge> : null}
+              {overview.period.restated && overview.period.restateReason ? (
+                <span>
+                  Restated {formatDate(overview.period.restatedAt)} by {overview.period.restatedBy}: {overview.period.restateReason}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
 
           {idToken ? (
             <AiOverviewSection
@@ -540,16 +530,16 @@ export default function DashboardPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Since tracking began</CardTitle>
+              <CardTitle>Since Tracking Began</CardTitle>
               <CardDescription>
                 Clients marked Became client, and the cost of the months that have been entered.
               </CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <StatCard label="Clients won" value={formatNumber(overview.toDate.clientsWon)} tone="positive" />
+            <CardContent className="flex flex-col gap-6">
+              <div className="grid gap-6 sm:grid-cols-2">
+                <StatCard label="Clients Won" value={formatNumber(overview.toDate.clientsWon)} tone="positive" />
                 <StatCard
-                  label="Cost per client won"
+                  label="Cost per Client Won"
                   value={overview.toDate.costPerClient == null ? '—' : formatCurrency(overview.toDate.costPerClient)}
                   helper={
                     overview.toDate.clientsWon === 0
@@ -563,7 +553,7 @@ export default function DashboardPage() {
                   suppressed={overview.toDate.costPerClient == null}
                 />
               </div>
-              <div className="grid gap-4 border-t pt-4 md:grid-cols-2">
+              <div className="grid gap-6 border-t pt-4 md:grid-cols-2">
                 <div className="flex flex-col gap-2">
                   <h3 className="font-medium">Investment by month</h3>
                   <GrowthChart
@@ -592,7 +582,7 @@ export default function DashboardPage() {
               </CardDescription>
             </CardHeader>
 
-            <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <CardContent className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               <Field>
                 <FieldLabel htmlFor="overview-investment">Total investment</FieldLabel>
                 <Input
@@ -809,7 +799,7 @@ export default function DashboardPage() {
           {/* Leads delivered */}
           <Card>
             <CardHeader>
-              <CardTitle>Leads delivered in {overview.period.label}</CardTitle>
+              <CardTitle>Leads Delivered in {overview.period.label}</CardTitle>
               <CardDescription>
                 Counted as qualified when a lead is within Orange County or Clark County with complete phone and
                 email — placeholder bar pending Rick&apos;s written sign-off; asset band isn&apos;t filterable yet
@@ -833,7 +823,7 @@ export default function DashboardPage() {
                     {overview.leads.map((lead) => (
                       <TableRow key={lead.id} className={lead.outcome === 'Became client' ? 'bg-accent/40' : ''}>
                         <TableCell className="font-medium">{lead.name}</TableCell>
-                        <TableCell>{lead.createdAt ? new Date(lead.createdAt).toLocaleDateString() : '—'}</TableCell>
+                        <TableCell>{formatDate(lead.createdAt)}</TableCell>
                         <TableCell>{lead.source || '—'}</TableCell>
                         <TableCell>{lead.city || '—'}</TableCell>
                         <TableCell>

@@ -21,6 +21,7 @@ import type { LinkedInImport } from '../linkedin/parseImport'
 import { sumDailyInRange, type DailyRow } from '@/lib/linkedinDaily'
 import {
   monthIdsInRange,
+  pendingQuarter,
   previousQuarter,
   quarterInfo,
   quarterRange,
@@ -117,6 +118,21 @@ async function resolveSources(uid: string, linkedinImports: Record<string, Linke
   }
 
   return { gaPropertyId, hubspot, ads, linkedin, unavailable }
+}
+
+// Counts below this on both sides (e.g. 0 against 2 leads) swing by ±100%
+// on a single lead, so they're kept out of the narrative.
+const MIN_COMPARABLE_COUNT = 3
+
+const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+function missingMonths(periodsById: Map<string, PeriodRecord>, months: string[], entered: (p: PeriodRecord) => boolean): string[] {
+  return months
+    .filter((m) => {
+      const period = periodsById.get(m)
+      return !period || !entered(period)
+    })
+    .map((m) => monthLabel.format(new Date(`${m}-01T00:00:00Z`)))
 }
 
 // A month counts as entered when the field was saved, or when an older
@@ -261,13 +277,25 @@ async function collectRaw(
           ...(notes.length > 0 ? { note: notes.join('. ') } : {}),
         }
 
+  // A cost per lead from a partly entered spend (say October's investment
+  // isn't in yet) would look like a sudden drop, so it waits for the inputs.
+  const awaiting = (missing: string[]) =>
+    missing.length > 0 ? { value: null, note: `Awaiting ${missing.join(', ')} inputs` } : null
+  const missingInvestment = missingMonths(periodsById, months, (p) => amountEntered(p.investment, p.investmentSet))
+  const missingLinkedin = missingMonths(periodsById, months, (p) => amountEntered(storedSpend(p).linkedin, p.linkedinSet))
+  const missingGoogle = googleFromBigQuery
+    ? []
+    : missingMonths(periodsById, months, (p) => amountEntered(storedSpend(p).googleAds, p.googleAdsSet))
+  const missingMedia = [...new Set([...missingLinkedin, ...missingGoogle])]
+
   const leads = raw.qualifiedLeads?.value
-  const perLead = (spend: { value: number | null; note?: string } | undefined) =>
-    spend?.value != null && leads != null && leads > 0
+  const perLead = (spend: { value: number | null; note?: string } | undefined, missing: string[]) =>
+    awaiting(spend?.value == null ? [] : missing) ??
+    (spend?.value != null && leads != null && leads > 0
       ? { value: spend.value / leads, note: spend.note }
-      : { value: null, note: leads === 0 ? 'No qualified leads' : spend?.note ?? 'Unavailable' }
-  raw.costPerLead = perLead(raw.investment)
-  raw.mediaCostPerLead = perLead(raw.mediaSpend)
+      : { value: null, note: leads === 0 ? 'No qualified leads' : spend?.note ?? 'Unavailable' })
+  raw.costPerLead = perLead(raw.investment, missingInvestment)
+  raw.mediaCostPerLead = perLead(raw.mediaSpend, missingMedia)
 
   return raw
 }
@@ -288,9 +316,17 @@ function toQuarterValue(entry: { value: number | null; note?: string } | undefin
   return { value: entry.value, display: formatValue(entry.value, unit), ...(entry.note ? { note: entry.note } : {}) }
 }
 
+function dayCount(days: number): string {
+  return days === 1 ? '1 day' : `${days} days`
+}
+
+// Bump when the way raw figures are computed changes, so quarters frozen
+// under the old rules are recomputed.
+const RAW_VERSION = 2
+
 function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], inputsVersion: string): string {
   const relevant = months.map((m) => periodsById.get(m) ?? null)
-  return createHash('sha1').update(JSON.stringify({ relevant, inputsVersion })).digest('hex')
+  return createHash('sha1').update(JSON.stringify({ relevant, inputsVersion, RAW_VERSION })).digest('hex')
 }
 
 export async function buildQuarterFacts({
@@ -322,8 +358,14 @@ export async function buildQuarterFacts({
 
   const quarters: QuarterInfo[] = [1, 2, 3, 4].map((q) => quarterInfo(year, q, today))
   const started = quarters.filter((q) => q.status !== 'notStarted')
-  const focusIndex = quarters.findIndex((q) => q.status === 'inProgress')
-  const focus = focusIndex >= 0 ? quarters[focusIndex] : started[started.length - 1] ?? quarters[0]
+  const complete = quarters.filter((q) => q.status === 'complete')
+  const inProgress = quarters.find((q) => q.status === 'inProgress')
+  // Too early to compare the quarter in progress: stay on the last complete
+  // one. (Early January is handled in service.ts by showing last year.)
+  const pending = pendingQuarter(today)
+  const tooEarly = !!inProgress && !!pending && inProgress.label === pending.label
+  const focus =
+    (tooEarly ? complete[complete.length - 1] : inProgress) ?? inProgress ?? started[started.length - 1] ?? quarters[0]
   const focusQuarter = Number(focus.key.slice(-1))
 
   // Baseline: the previous quarter — in full if the focus quarter is
@@ -335,7 +377,7 @@ export async function buildQuarterFacts({
   const comparedTo = prevLabel
   const comparedToDetail =
     focus.status === 'inProgress'
-      ? `the first ${baselineRange.days} days of ${prevLabel}, to match the ${baselineRange.days} days of ${focus.label} so far (monthly entries compare month for month)`
+      ? `the first ${dayCount(baselineRange.days)} of ${prevLabel}, to match the ${dayCount(baselineRange.days)} of ${focus.label} so far (monthly entries compare month for month)`
       : `all of ${prevLabel}`
 
   const rawCache: RawQuarterCache = {}
@@ -365,6 +407,9 @@ export async function buildQuarterFacts({
     )
     const current = values[quarters.indexOf(focus)]
     const baseline = toQuarterValue(baselineRaw?.[def.key], def.unit)
+    const lowVolume =
+      def.unit === 'count' && current.value != null && baseline.value != null &&
+      Math.max(current.value, baseline.value) < MIN_COMPARABLE_COUNT
     return {
       key: def.key,
       label: def.label,
@@ -374,6 +419,7 @@ export async function buildQuarterFacts({
       values,
       change: compareMetric(current.value, baseline.value, def.unit, def.polarity),
       baseline,
+      ...(lowVolume ? { lowVolume } : {}),
     }
   })
 
@@ -388,6 +434,7 @@ export async function buildQuarterFacts({
         toDate: focus.status === 'inProgress',
         comparedTo,
         comparedToDetail,
+        pending: pending ? { label: pending.label, startsOn: pending.startsOn } : null,
       },
       metrics,
       unavailable: sources.unavailable,

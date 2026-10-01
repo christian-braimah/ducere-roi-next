@@ -1,7 +1,9 @@
-// Calendar-quarter date math (Q1 = Jan–Mar), all in UTC ISO dates to match
+// Calendar-quarter date math (Q1 = Jan–Mar), as ISO dates to match
 // periods.service.ts's `YYYY-MM` period ids and every integration's
-// `from`/`to` params.
+// `from`/`to` params. "Today" is the firm's local date (Pacific time) —
+// in UTC the new quarter would start at 4–5pm on the last day of the old one.
 import type { QuarterInfo, QuarterKey, QuarterStatus } from '@/lib/aiOverview/types'
+import { comparisonStartsOn, daysBetweenInclusive, reportingToday } from '@/lib/monthRange'
 
 export type DateRange = { from: string; to: string }
 
@@ -14,7 +16,7 @@ function utc(year: number, monthIndex: number, day: number): Date {
 }
 
 export function todayIso(): string {
-  return iso(new Date())
+  return reportingToday()
 }
 
 export function quarterKey(year: number, quarter: number): QuarterKey {
@@ -43,10 +45,6 @@ export function quarterInfo(year: number, quarter: number, today = todayIso()): 
   }
 }
 
-function daysBetweenInclusive(from: string, to: string): number {
-  return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
-}
-
 // The like-for-like baseline for a quarter still in progress: the same
 // number of elapsed days at the start of the previous quarter (clamped to
 // that quarter's end, since quarters differ by a day or two in length).
@@ -55,6 +53,15 @@ export function sameElapsedWindow(current: QuarterInfo, previous: DateRange): Da
   const end = new Date(Date.parse(previous.from) + (days - 1) * 86_400_000)
   const to = iso(end) > previous.to ? previous.to : iso(end)
   return { from: previous.from, to, days }
+}
+
+// The quarter `today` falls in, while it's still too early to compare it
+// (see COMPARISON_GRACE_DAYS). Null once its comparison has started.
+export function pendingQuarter(today = todayIso()): { year: number; quarter: number; label: string; startsOn: string } | null {
+  const year = Number(today.slice(0, 4))
+  const quarter = Math.floor((Number(today.slice(5, 7)) - 1) / 3) + 1
+  const startsOn = comparisonStartsOn(quarterRange(year, quarter).from)
+  return today < startsOn ? { year, quarter, label: `Q${quarter} ${year}`, startsOn } : null
 }
 
 // `YYYY-MM` ids of every calendar month a range touches.

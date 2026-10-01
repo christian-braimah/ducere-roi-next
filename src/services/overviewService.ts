@@ -75,6 +75,8 @@ export type Overview = {
   inputs: MonthInputs
   headline: MonthHeadline
   previous: PreviousMonth
+  /** The window `previous` covers: all of last month, or its first `elapsedDays` while this month runs. */
+  comparison: { previous: { from: string; to: string }; elapsedDays: number | null }
   toDate: ToDate
   trend: MonthPoint[]
 }

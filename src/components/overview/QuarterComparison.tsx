@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDate } from '@/lib/formatDate'
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import type { MetricFacts, QuarterFacts, QuarterValue } from '@/lib/aiOverview/types'
@@ -88,10 +89,13 @@ export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
     <Card>
       <Tabs defaultValue="table">
         <CardHeader>
-          <CardTitle>Quarter comparison, {facts.year}</CardTitle>
+          <CardTitle>Quarter Comparison, {facts.year}</CardTitle>
           <CardDescription>
             Changes compare {facts.focus.label}
             {facts.focus.toDate ? ' so far' : ''} with {facts.focus.comparedToDetail}.
+            {facts.focus.pending
+              ? ` ${facts.focus.pending.label} has too few days to compare yet; its comparison starts ${formatDate(facts.focus.pending.startsOn)}.`
+              : ''}
           </CardDescription>
           <CardAction>
             <TabsList>
@@ -143,7 +147,7 @@ export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
             </div>
 
             {/* Narrow screens: one compact card per metric. */}
-            <div className="grid gap-3 sm:grid-cols-2 md:hidden">
+            <div className="grid gap-5 sm:grid-cols-2 md:hidden">
               {facts.metrics.map((metric) => (
                 <Card key={metric.key} size="sm">
                   <CardHeader>
@@ -151,7 +155,7 @@ export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
                       {metric.label}
                       {metric.kind === 'manual' || metric.kind === 'imported' ? ` (${metric.kind})` : ''}
                     </CardDescription>
-                    <CardTitle className="text-xl tabular-nums">
+                    <CardTitle className="text-2xl tracking-tight tabular-nums group-data-[size=sm]/card:text-2xl">
                       <ValueCell value={metric.values[focusIndex]} />
                     </CardTitle>
                     <CardAction>

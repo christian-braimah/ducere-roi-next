@@ -14,7 +14,8 @@ import {
   toDateFigures,
   type ResolvedMedia,
 } from '@/lib/server/metrics'
-import { previousPeriodId } from '@/lib/monthRange'
+import { comparableMonthRanges, previousPeriodId } from '@/lib/monthRange'
+import { todayIso } from '@/lib/server/quarters'
 
 type Context = { params: Promise<{ projectId: string }> }
 
@@ -37,7 +38,9 @@ function mediaFor(period: Record<string, unknown> | null, bigQueryGoogleAds: num
 
 // GET /api/projects/:projectId/overview?period=YYYY-MM
 // This month's cost and leads, the previous month for comparison, and the
-// running count of clients won. Modelled revenue is not part of this response.
+// running count of clients won. While the month is still running, live
+// figures (leads, BigQuery spend) are compared with the same elapsed days of
+// the previous month, not all of it; monthly entries compare month for month. Modelled revenue is not part of this response.
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
@@ -49,7 +52,8 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
   const period = await periodsService.getOrCreatePeriod(projectId, periodId)
   const range = periodsService.periodDateRange(period.id)
   const previousId = previousPeriodId(period.id)
-  const previousRange = periodsService.periodDateRange(previousId)
+  const comparison = comparableMonthRanges(period.id, todayIso())
+  const previousRange = comparison.previous
 
   const [allPeriods, leads, previousLeads, outcomes, trend, bigQueryGoogleAdsSpend, previousBigQuerySpend] =
     await Promise.all([
@@ -131,6 +135,7 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
       costPerLead: previousQualified == null ? null : costPer(previousInvestment, previousQualified),
       mediaCostPerLead: previousQualified == null ? null : costPer(previousMedia.amount, previousQualified),
     },
+    comparison: { previous: comparison.previous, elapsedDays: comparison.elapsedDays },
     toDate: toDateFigures(allPeriods, clientsWon),
     trend,
   })

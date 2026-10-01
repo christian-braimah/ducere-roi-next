@@ -9,16 +9,16 @@ import * as periodsRepo from './firestore/periods.repo'
 import type { PeriodRecord } from './firestore/periods.repo'
 import * as leadOutcomesRepo from './firestore/leadOutcomes.repo'
 import { buildMonthTrend, type MonthPoint } from './metrics'
-import { monthRangeFromId, recentMonthIds } from '@/lib/monthRange'
+import { monthRangeFromId, recentMonthIds, reportingToday } from '@/lib/monthRange'
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ]
 
+// The month it is now in Pacific time, the firm's local time.
 export function currentPeriodId(): string {
-  const now = new Date()
-  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
+  return reportingToday().slice(0, 7)
 }
 
 function periodLabel(periodId: string): string {

@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Info, TriangleAlert, CircleAlert } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
@@ -38,7 +39,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
-import { currentMonthRange, previousMonthRange } from '@/lib/monthRange'
+import { comparablePreviousRange, reportingMonthRange } from '@/lib/monthRange'
 
 type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
 
@@ -54,7 +55,7 @@ function AdvertisingInsightsSkeleton() {
           <Skeleton className="h-4 w-72" />
         </CardHeader>
         <CardContent>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {Array.from({ length: 4 }).map((_, index) => (
               <Card key={index}>
                 <CardHeader>
@@ -98,7 +99,7 @@ function fromDateInputValue(value: string | undefined, fallback: Date): Date {
 }
 
 function isOverviewMonth(from: string, to: string) {
-  const current = currentMonthRange()
+  const current = reportingMonthRange()
   return from === current.from && to === current.to
 }
 
@@ -142,8 +143,8 @@ function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
   const isFresh = hoursAgo <= 24
 
   return (
-    <Badge variant={isFresh ? 'default' : 'outline'} title={`Google Ads data last synced ${syncedAt.toLocaleString()}`}>
-      {isFresh ? 'Fresh' : 'Stale'} &middot; synced {syncedAt.toLocaleDateString()}
+    <Badge variant={isFresh ? 'default' : 'outline'} title={`Google Ads data last synced ${formatDateTime(syncedAt)}`}>
+      {isFresh ? 'Fresh' : 'Stale'} &middot; synced {formatDate(syncedAt)}
     </Badge>
   )
 }
@@ -157,7 +158,7 @@ export default function AdsPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
 
-  const [dateRange, setDateRange] = useState<DateRange>(() => currentMonthRange())
+  const [dateRange, setDateRange] = useState<DateRange>(() => reportingMonthRange())
   const [previousInsights, setPreviousInsights] = useState<AdvertisingInsights | null>(null)
 
   const [newProjectName, setNewProjectName] = useState('')
@@ -171,7 +172,7 @@ export default function AdsPage() {
       setPreviousInsights(null)
 
       const requested = { from: range.from ?? '', to: range.to ?? '' }
-      const prior = previousMonthRange(requested.from, requested.to)
+      const prior = comparablePreviousRange(requested.from, requested.to)
 
       try {
         const [response, priorResponse] = await Promise.all([
@@ -203,7 +204,7 @@ export default function AdsPage() {
   )
 
   useEffect(() => {
-    fetchInsights(currentMonthRange())
+    fetchInsights(reportingMonthRange())
   }, [fetchInsights])
 
   function handleApplyRange() {
@@ -247,7 +248,7 @@ export default function AdsPage() {
     showDateRangeControls ? (
       <>
         <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
-        <Button type="button" onClick={handleApplyRange} disabled={status === 'loading'}>
+        <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading'}>
           Apply
         </Button>
       </>
@@ -264,10 +265,10 @@ export default function AdsPage() {
 
   if (!currentProject) {
     return (
-      <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
         <Card>
           <CardHeader>
-            <CardTitle>Create a project to get started</CardTitle>
+            <CardTitle>Create a Project to Get Started</CardTitle>
             <CardDescription>
               Advertising insights are tracked per project. Create your first project below.
             </CardDescription>
@@ -295,7 +296,7 @@ export default function AdsPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
       <header>
         <p className="text-sm text-muted-foreground">
           Google Ads spend reconciled against HubSpot-verified qualified leads and GA4 sessions
@@ -316,7 +317,7 @@ export default function AdsPage() {
       {status === 'not-connected' ? (
         <Card>
           <CardHeader>
-            <CardTitle>Google Ads isn&apos;t configured</CardTitle>
+            <CardTitle>Google Ads Isn&apos;t Configured</CardTitle>
             <CardDescription>
               This app queries one account-wide BigQuery dataset (the output of BigQuery Data
               Transfer Service for Google Ads) set at deploy time, not a dataset ID entered here.
@@ -349,8 +350,8 @@ export default function AdsPage() {
                 overcount.
               </CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Advertising summary">
+            <CardContent className="flex flex-col gap-6">
+              <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Advertising summary">
                 <StatCard
                   label="Cost / Qualified Lead"
                   value={formatOrDash(insights.topStats.costPerQualifiedLead, formatCurrency)}
@@ -411,7 +412,7 @@ export default function AdsPage() {
             </CardHeader>
             <CardContent>
               {insights.topCampaigns.length > 0 ? (
-                <div className="grid gap-4 md:grid-cols-3">
+                <div className="grid gap-6 md:grid-cols-3">
                   {insights.topCampaigns.map((campaign) => (
                     <Card key={campaign.campaignId} size="sm">
                       <CardHeader>
@@ -520,7 +521,7 @@ export default function AdsPage() {
                 Google Ads&apos; self-reported conversions vs. HubSpot-verified qualified leads.
               </CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col gap-4">
+            <CardContent className="flex flex-col gap-6">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -578,7 +579,7 @@ export default function AdsPage() {
                 the term level — only spend/clicks are shown here.
               </CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col gap-4">
+            <CardContent className="flex flex-col gap-6">
               {insights.searchTerms.length > 0 ? (
                 <Table>
                   <TableHeader>
