@@ -12,6 +12,9 @@
 import analyticsDataClient from './client'
 import { AppError } from '../AppError'
 import * as integrationsRepo from '../firestore/integrations.repo'
+import { botReason, type BotReason } from './botTraffic'
+import { mergePagesByHost } from './mergePages'
+import { isServiceAreaCity } from '../qualifiedLead'
 
 const PROVIDER = 'googleAnalytics'
 
@@ -146,7 +149,9 @@ export async function getWebsiteMetrics(
         { name: 'bounceRate' },
       ],
       orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }],
-      limit: 10,
+      // More than the 10 shown: rows for the same page on www. and the bare
+      // domain are merged below, which can leave fewer than 10.
+      limit: 50,
     }),
   ])
 
@@ -171,9 +176,10 @@ export async function getWebsiteMetrics(
   // zero-active-users property (e.g. an empty date range) to avoid NaN.
   const avgEngagementSeconds = activeUsers > 0 ? Math.round(userEngagementDuration / activeUsers) : 0
 
-  const topPages: TopPage[] = (pageResponse.rows || []).map((row) => ({
+  const pageRows = (pageResponse.rows || []).map((row) => ({
     pageTitle: String(row.dimensionValues?.[0]?.value),
-    url: pageUrl(String(row.dimensionValues?.[1]?.value || ''), String(row.dimensionValues?.[2]?.value || '')),
+    hostName: String(row.dimensionValues?.[1]?.value || ''),
+    path: String(row.dimensionValues?.[2]?.value || ''),
     views: Number(row.metricValues?.[0]?.value),
     activeUsers: Number(row.metricValues?.[1]?.value),
     events: Number(row.metricValues?.[2]?.value),
@@ -183,6 +189,10 @@ export async function getWebsiteMetrics(
     // bake in.
     bounceRate: Number(row.metricValues?.[3]?.value),
   }))
+  // The same page on www. and the bare domain counts as one page.
+  const topPages: TopPage[] = mergePagesByHost(pageRows)
+    .slice(0, 10)
+    .map(({ hostName, path, ...page }) => ({ ...page, url: pageUrl(hostName, path) }))
 
   // A "Not Found" / 404 page title showing up in the top 10 by views is a
   // strong signal of broken inbound links or a bad redirect, so it's
@@ -218,6 +228,77 @@ export async function getWebsiteMetrics(
       fixFirst,
     },
   }
+}
+
+export type CityTraffic = {
+  city: string
+  region: string
+  country: string
+  activeUsers: number
+  sessions: number
+  /** Fraction of sessions that were engaged, e.g. 0.62. */
+  engagementRate: number
+  /** The channel that brought the most sessions from this city, e.g. "Organic Search". */
+  topSource: string | null
+  /** Set when the traffic looks like crawlers rather than people (see botTraffic.ts). */
+  likelyBot: BotReason | null
+  /** In Orange County or Clark County, the same cities that qualify a lead. */
+  inServiceArea: boolean
+}
+
+// Active users per city, each with the channel most of its sessions came
+// from and a likely-bot flag. Two reports: city totals (so users aren't
+// double counted across channels) and city × channel (for the top source).
+export async function getUsersByCity(
+  propertyId: string,
+  { startDate, endDate }: { startDate: string; endDate: string },
+  limit = 25,
+): Promise<CityTraffic[]> {
+  const property = `properties/${propertyId}`
+  const dateRanges = [{ startDate, endDate }]
+  const [[cityReport], [channelReport]] = await Promise.all([
+    analyticsDataClient.runReport({
+      property,
+      dateRanges,
+      dimensions: [{ name: 'city' }, { name: 'region' }, { name: 'country' }],
+      metrics: [{ name: 'activeUsers' }, { name: 'sessions' }, { name: 'engagementRate' }],
+      orderBys: [{ metric: { metricName: 'activeUsers' }, desc: true }],
+      limit,
+    }),
+    analyticsDataClient.runReport({
+      property,
+      dateRanges,
+      dimensions: [{ name: 'city' }, { name: 'region' }, { name: 'sessionDefaultChannelGroup' }],
+      metrics: [{ name: 'sessions' }],
+      orderBys: [{ metric: { metricName: 'sessions' }, desc: true }],
+      limit: 1000,
+    }),
+  ])
+
+  // Rows are sorted by sessions, so the first channel seen per city is its top one.
+  const topSource = new Map<string, string>()
+  for (const row of channelReport.rows || []) {
+    const key = `${row.dimensionValues?.[0]?.value}|${row.dimensionValues?.[1]?.value}`
+    if (!topSource.has(key)) topSource.set(key, String(row.dimensionValues?.[2]?.value || ''))
+  }
+
+  return (cityReport.rows || []).map((row) => {
+    const city = String(row.dimensionValues?.[0]?.value || '(not set)')
+    const region = String(row.dimensionValues?.[1]?.value || '')
+    const sessions = Number(row.metricValues?.[1]?.value) || 0
+    const engagementRate = Number(row.metricValues?.[2]?.value) || 0
+    return {
+      city,
+      region,
+      country: String(row.dimensionValues?.[2]?.value || ''),
+      activeUsers: Number(row.metricValues?.[0]?.value) || 0,
+      sessions,
+      engagementRate,
+      topSource: topSource.get(`${city}|${region}`) || null,
+      likelyBot: botReason({ city, region, sessions, engagementRate }),
+      inServiceArea: isServiceAreaCity(city, region),
+    }
+  })
 }
 
 // Just the two user totals for a date range — the AI overview's quarter

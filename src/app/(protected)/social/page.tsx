@@ -1,5 +1,12 @@
+import { Suspense } from 'react'
 import SocialPage from '@/screens/SocialPage'
 
+// The page reads its date range from the URL (useUrlDateRange), which
+// needs a Suspense boundary when the route is prerendered.
 export default function Page() {
-  return <SocialPage />
+  return (
+    <Suspense>
+      <SocialPage />
+    </Suspense>
+  )
 }

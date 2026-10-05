@@ -20,6 +20,8 @@ type StatCardProps = {
   suppressed?: boolean
   /** Change against the previous period. Omitted when there is nothing to compare. */
   change?: MetricChange | null
+  /** What `change` is measured against, shown beside it, e.g. "vs Q2 2026". */
+  comparedWith?: string | null
 }
 
 const toneClass: Record<NonNullable<StatCardProps['tone']>, string> = {
@@ -36,6 +38,7 @@ export default function StatCard({
   status,
   suppressed = false,
   change,
+  comparedWith,
 }: StatCardProps) {
   return (
     <Card size="sm">
@@ -61,7 +64,12 @@ export default function StatCard({
           ) : (
             <span className="flex-1" />
           )}
-          {change ? <ChangeBadge change={change} /> : null}
+          {change ? (
+            <span className="flex shrink-0 items-center gap-1.5">
+              <ChangeBadge change={change} />
+              {comparedWith ? <span className="whitespace-nowrap text-muted-foreground">{comparedWith}</span> : null}
+            </span>
+          ) : null}
           {status ? <Badge variant="outline">{status}</Badge> : null}
         </CardFooter>
       ) : null}

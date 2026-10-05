@@ -13,6 +13,7 @@
 // Transfer Service dataset (not just Google's docs) — see the git history
 // on this file for what changed and why if this ever needs revisiting.
 import { AppError } from '../AppError'
+import { coverageOf, partialCoverageNote, type Coverage } from './coverage'
 import { getEnv } from '../env'
 import bigQueryClient, { getBigQueryProjectId } from './client'
 
@@ -197,7 +198,16 @@ export async function getCampaignStats(
         SUM(stats.metrics_cost_micros) / 1000000 AS cost,
         SUM(stats.metrics_conversions) AS conversions
       FROM \`${projectId}.${datasetId}\`.${campaignStatsTable} AS stats
-      LEFT JOIN \`${projectId}.${datasetId}\`.${campaignTable} AS campaign
+      -- The Campaign table holds a copy of every campaign for each day the
+      -- transfer has run, so join only the latest one. Joining all of them
+      -- repeats each stats row once per day of history, multiplying spend,
+      -- clicks and conversions (it read 15x high after 15 days of data).
+      LEFT JOIN (
+        SELECT campaign_id, campaign_name, campaign_advertising_channel_type
+        FROM \`${projectId}.${datasetId}\`.${campaignTable}
+        WHERE TRUE
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY campaign_id ORDER BY _DATA_DATE DESC) = 1
+      ) AS campaign
         ON stats.campaign_id = campaign.campaign_id
       WHERE stats._DATA_DATE BETWEEN @from AND @to
       GROUP BY stats.campaign_id
@@ -272,13 +282,75 @@ export async function getSearchTerms(
   return { range, searchTerms }
 }
 
-// Total Google Ads spend for a date range, straight from the BigQuery
-// transfer — replaces the old hand-typed "Google Ads spend" on the
-// Overview's monthly inputs. Null when Google Ads isn't configured, so
-// callers can fall back to a manually entered figure.
-export async function getTotalSpend(range: { from: string; to: string }): Promise<number | null> {
-  if (!isConfigured()) return null
+export type DailySpend = { date: string; cost: number; clicks: number }
+
+// Spend and clicks per day across all campaigns, so the Advertising page
+// can show when the money went out. Stats rows are one per campaign per
+// day; no campaign join needed.
+export async function getDailySpend(
+  datasetId: string,
+  campaignStatsTable: string,
+  { from, to }: { from?: string; to?: string } = {},
+): Promise<DailySpend[]> {
+  const range = defaultRange(from, to)
+  const projectId = getBigQueryProjectId()
+  const [rows] = await bigQueryClient.query({
+    query: `
+      SELECT
+        FORMAT_DATE('%Y-%m-%d', _DATA_DATE) AS date,
+        SUM(metrics_cost_micros) / 1000000 AS cost,
+        SUM(metrics_clicks) AS clicks
+      FROM \`${projectId}.${datasetId}\`.${campaignStatsTable}
+      WHERE _DATA_DATE BETWEEN @from AND @to
+      GROUP BY date
+      ORDER BY date
+    `,
+    params: { from: range.from, to: range.to },
+  })
+  return rows.map((row: Record<string, unknown>) => ({
+    date: String(row.date),
+    cost: Number(row.cost) || 0,
+    clicks: Number(row.clicks) || 0,
+  }))
+}
+
+// First and last day the export holds, cached for an hour (the transfer
+// adds one day a day). Null when the dataset has no stats rows yet.
+let cachedCoverage: { at: number; value: Coverage | null } | null = null
+const COVERAGE_TTL_MS = 60 * 60 * 1000
+
+export async function getSpendCoverage(): Promise<Coverage | null> {
+  if (cachedCoverage && Date.now() - cachedCoverage.at < COVERAGE_TTL_MS) return cachedCoverage.value
+  const { datasetId, campaignStatsTable } = await getDiscoveredTables()
+  const projectId = getBigQueryProjectId()
+  const [rows] = await bigQueryClient.query({
+    query: `
+      SELECT
+        FORMAT_DATE('%Y-%m-%d', MIN(_DATA_DATE)) AS first_day,
+        FORMAT_DATE('%Y-%m-%d', MAX(_DATA_DATE)) AS last_day
+      FROM \`${projectId}.${datasetId}\`.${campaignStatsTable}
+    `,
+  })
+  const row = rows[0] as { first_day: string | null; last_day: string | null } | undefined
+  const value = row?.first_day && row.last_day ? { from: row.first_day, to: row.last_day } : null
+  cachedCoverage = { at: Date.now(), value }
+  return value
+}
+
+// Total Google Ads spend for a range from the BigQuery transfer, replacing
+// the old hand-typed "Google Ads spend" on the Overview's monthly inputs.
+// `amount` is null when Google Ads isn't configured or the export has no
+// data for the range at all, so callers fall back to a manually entered
+// figure. `note` says when the export only covers part of the range.
+export async function getSpendForRange(range: { from: string; to: string }): Promise<{ amount: number | null; note: string | null }> {
+  if (!isConfigured()) return { amount: null, note: null }
+  const coverage = await getSpendCoverage()
+  const covered = coverageOf(range, coverage)
+  if (covered === 'none') return { amount: null, note: null }
   const { datasetId, campaignStatsTable, campaignTable } = await getDiscoveredTables()
   const { campaigns } = await getCampaignStats(datasetId, campaignStatsTable, campaignTable, range)
-  return campaigns.reduce((sum, campaign) => sum + campaign.cost, 0)
+  return {
+    amount: campaigns.reduce((sum, campaign) => sum + campaign.cost, 0),
+    note: covered === 'part' && coverage ? partialCoverageNote(coverage) : null,
+  }
 }

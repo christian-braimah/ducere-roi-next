@@ -73,8 +73,24 @@ export type ContactFormMetrics = {
   unavailableReason: string | null
 }
 
+export type CityTraffic = {
+  city: string
+  region: string
+  country: string
+  activeUsers: number
+  sessions: number
+  engagementRate: number
+  topSource: string | null
+  /** 'dataCentre' or 'noEngagement' when the traffic looks like crawlers. */
+  likelyBot: 'dataCentre' | 'noEngagement' | null
+  /** In Orange County or Clark County. */
+  inServiceArea: boolean
+}
+
 export type WebsiteMetrics = {
   range: MetricsDateRange
+  /** Null when the city report couldn't be read. */
+  usersByCity: CityTraffic[] | null
   summary: WebsiteSummary
   topPages: TopPageMetric[]
   notFoundWarning: NotFoundWarning | null
@@ -213,6 +229,10 @@ export type AdvertisingInsights = {
     governingSource: string
   }
   staleNotice: string | null
+  /** Spend and clicks per day, oldest first. */
+  dailySpend: { date: string; cost: number; clicks: number }[]
+  /** First and last day the BigQuery export holds. */
+  coverage: { from: string; to: string } | null
   topCampaigns: CampaignInventoryRow[]
   campaignInventory: { rows: CampaignInventoryRow[]; total: CampaignInventoryRow }
   conversionReconciliation: {

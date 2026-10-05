@@ -1,8 +1,8 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { Suspense, type ReactNode } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { ChevronsUpDown, Globe, LayoutDashboard, LogOut, Megaphone, Share2 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
@@ -35,14 +35,49 @@ type NavEntry = {
   to: string
   icon: ReactNode
   end?: boolean
+  /** Carries the current ?from=&to= date range along (see useUrlDateRange). */
+  sharesPeriod?: boolean
 }
 
 const navItems: NavEntry[] = [
   { label: 'Overview', to: '/', end: true, icon: <LayoutDashboard /> },
-  { label: 'Website', to: '/website', icon: <Globe /> },
-  { label: 'Social', to: '/social', icon: <Share2 /> },
-  { label: 'Advertising', to: '/ads', icon: <Megaphone /> },
+  { label: 'Website', to: '/website', sharesPeriod: true, icon: <Globe /> },
+  { label: 'Social', to: '/social', sharesPeriod: true, icon: <Share2 /> },
+  { label: 'Advertising', to: '/ads', sharesPeriod: true, icon: <Megaphone /> },
 ]
+
+// The nav links. Website, Social and Advertising links keep the current
+// date range (`query`, e.g. "from=2026-07-01&to=2026-09-30") so moving
+// between them keeps the period; Overview has its own month picker.
+function NavItems({ pathname, query }: { pathname: string; query: string }) {
+  return navItems.map((item) => {
+    const isActive = item.end ? pathname === item.to : pathname.startsWith(item.to)
+    return (
+      <SidebarMenuItem key={item.to}>
+        <SidebarMenuButton
+          isActive={isActive}
+          className="h-9 rounded-lg px-2.5 text-sidebar-foreground/80 hover:text-sidebar-foreground data-active:bg-[#edf7ff] data-active:font-semibold data-active:text-primary data-active:hover:bg-[#edf7ff] data-active:hover:text-primary [&_svg]:text-muted-foreground data-active:[&_svg]:text-primary"
+          render={
+            <Link href={item.sharesPeriod && query ? `${item.to}?${query}` : item.to}>
+              {item.icon}
+              <span>{item.label}</span>
+            </Link>
+          }
+        />
+      </SidebarMenuItem>
+    )
+  })
+}
+
+// Reads the range from the URL. useSearchParams needs a Suspense boundary
+// when pages are prerendered; until it resolves, plain links are shown.
+function NavItemsWithPeriod({ pathname }: { pathname: string }) {
+  const searchParams = useSearchParams()
+  const from = searchParams.get('from')
+  const to = searchParams.get('to')
+  const query = from && to ? new URLSearchParams({ from, to }).toString() : ''
+  return <NavItems pathname={pathname} query={query} />
+}
 
 export default function Sidebar() {
   const { user, signOut } = useAuth()
@@ -71,23 +106,9 @@ export default function Sidebar() {
       <SidebarContent>
         <SidebarGroup className="px-3 py-5">
           <SidebarMenu className="gap-1">
-            {navItems.map((item) => {
-              const isActive = item.end ? pathname === item.to : pathname.startsWith(item.to)
-              return (
-                <SidebarMenuItem key={item.to}>
-                  <SidebarMenuButton
-                    isActive={isActive}
-                    className="h-9 rounded-lg px-2.5 text-sidebar-foreground/80 hover:text-sidebar-foreground data-active:bg-[#edf7ff] data-active:font-semibold data-active:text-primary data-active:hover:bg-[#edf7ff] data-active:hover:text-primary [&_svg]:text-muted-foreground data-active:[&_svg]:text-primary"
-                    render={
-                      <Link href={item.to}>
-                        {item.icon}
-                        <span>{item.label}</span>
-                      </Link>
-                    }
-                  />
-                </SidebarMenuItem>
-              )
-            })}
+            <Suspense fallback={<NavItems pathname={pathname} query="" />}>
+              <NavItemsWithPeriod pathname={pathname} />
+            </Suspense>
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>

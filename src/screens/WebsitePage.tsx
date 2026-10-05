@@ -8,11 +8,14 @@ import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import GrowthChart, { type TrendSeries } from '../components/GrowthChart'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
+import { PeriodSelect } from '@/components/PeriodSelect'
+import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { PagePreviewLink } from '@/components/PagePreviewLink'
 import {
   connectGoogleAnalytics,
   getSyncStatus,
   getWebsiteMetrics,
+  type CityTraffic,
   type DateRange,
   type SyncStatus,
   type WebsiteMetrics,
@@ -20,6 +23,7 @@ import {
 import { ChevronDown, CircleAlert, TriangleAlert } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -35,7 +39,6 @@ import {
 } from '@/components/ui/collapsible'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { cn } from '@/lib/utils'
 import {
   Table,
   TableBody,
@@ -47,7 +50,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
-import { comparablePreviousRange, reportingMonthRange } from '@/lib/monthRange'
+import { comparisonLabel, comparisonNote, comparablePreviousRange, type MonthRange } from '@/lib/monthRange'
 
 
 type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
@@ -126,11 +129,6 @@ function fromDateInputValue(value: string | undefined, fallback: Date): Date {
   return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
-function isOverviewMonth(from: string, to: string) {
-  const current = reportingMonthRange()
-  return from === current.from && to === current.to
-}
-
 // Series colours, in order: blue, light grey, plum (see SERIES_COLORS in
 // styles.css).
 const GROWTH_SERIES: TrendSeries[] = [
@@ -151,8 +149,15 @@ function formatNumber(value: number) {
   return numberFormatter.format(value)
 }
 
-function formatBounceRate(bounceRate: number) {
-  return `${(bounceRate * 100).toFixed(1)}%`
+// "/about" from a page's URL (with any query string), so pages sharing a
+// <title> can be told apart.
+function pagePath(url: string): string {
+  try {
+    const parsed = new URL(url, 'https://placeholder.invalid')
+    return `${parsed.pathname}${parsed.search}`
+  } catch {
+    return url
+  }
 }
 
 // Pages on the firm's own site get a hover card with their SEO preview;
@@ -187,9 +192,8 @@ function PageTitleLink({ title, url }: { title: string; url: string | null }) {
 function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
   if (!status || !status.connected) return null
 
-  if (!status.lastSyncedAt) {
-    return <Badge variant="secondary">Not synced yet</Badge>
-  }
+  // Nothing synced yet: no badge rather than a "Not synced yet" one.
+  if (!status.lastSyncedAt) return null
 
   const syncedAt = new Date(status.lastSyncedAt)
   const hoursAgo = (Date.now() - syncedAt.getTime()) / (1000 * 60 * 60)
@@ -205,6 +209,192 @@ function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
   )
 }
 
+const BOT_REASON_LABEL: Record<NonNullable<CityTraffic['likelyBot']>, string> = {
+  dataCentre: 'Data centre location',
+  noEngagement: 'Almost no engagement',
+}
+
+function formatPercent(fraction: number) {
+  return `${Math.round(fraction * 100)}%`
+}
+
+type TrafficFilter = 'people' | 'bots' | 'all'
+type MarketFilter = 'all' | 'serviceArea' | 'outside'
+
+// Rows shown at first, and added per "Show more".
+const CITY_ROWS_STEP = 8
+
+// A small segmented control, styled like the Table / Chart switch.
+function FilterToggle<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: T
+  options: { value: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <Tabs value={value} onValueChange={(next) => onChange(next as T)}>
+        <TabsList>
+          {options.map((option) => (
+            <TabsTrigger key={option.value} value={option.value}>
+              {option.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+    </div>
+  )
+}
+
+// Active users per city with the channel that brought most of them. Rows
+// that look like crawlers (cloud data-centre towns, or traffic that never
+// engages) are flagged rather than removed from the data: GA4's own totals
+// include them. Filters narrow the top 100 cities; 8 show at first, with
+// more on request.
+function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
+  const [traffic, setTraffic] = useState<TrafficFilter>('all')
+  const [market, setMarket] = useState<MarketFilter>('all')
+  const [rowsShown, setRowsShown] = useState(CITY_ROWS_STEP)
+
+  // A new filter starts the list from the top again.
+  function changeTraffic(next: TrafficFilter) {
+    setTraffic(next)
+    setRowsShown(CITY_ROWS_STEP)
+  }
+  function changeMarket(next: MarketFilter) {
+    setMarket(next)
+    setRowsShown(CITY_ROWS_STEP)
+  }
+
+  const flagged = cities.filter((c) => c.likelyBot)
+  const flaggedUsers = flagged.reduce((sum, c) => sum + c.activeUsers, 0)
+  const matching = cities.filter(
+    (c) =>
+      (traffic === 'all' || (traffic === 'bots' ? !!c.likelyBot : !c.likelyBot)) &&
+      (market === 'all' || (market === 'serviceArea' ? c.inServiceArea : !c.inServiceArea)),
+  )
+  const shown = matching.slice(0, rowsShown)
+  const remaining = matching.length - shown.length
+  const matchingUsers = matching.reduce((sum, c) => sum + c.activeUsers, 0)
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Users by City</CardTitle>
+        <CardDescription>
+          Top cities by active users, and the source most of their visits came from.
+          {flagged.length > 0
+            ? ` ${formatNumber(flaggedUsers)} users from ${flagged.length} ${flagged.length === 1 ? 'city look' : 'cities look'} like bots or crawlers, and are still counted in GA4's totals.`
+            : ''}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <FilterToggle
+            label="Traffic"
+            value={traffic}
+            onChange={changeTraffic}
+            options={[
+              { value: 'all', label: 'All' },
+              { value: 'people', label: 'People' },
+              { value: 'bots', label: 'Likely bots' },
+            ]}
+          />
+          <FilterToggle
+            label="Market"
+            value={market}
+            onChange={changeMarket}
+            options={[
+              { value: 'all', label: 'All' },
+              { value: 'serviceArea', label: 'Service area' },
+              { value: 'outside', label: 'Outside' },
+            ]}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {matching.length === 0
+            ? 'No cities match these filters.'
+            : `${formatNumber(matchingUsers)} active users across ${matching.length} ${matching.length === 1 ? 'city' : 'cities'}. Service area is Orange County, CA and Clark County, NV.`}
+        </p>
+        {shown.length > 0 ? (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>City</TableHead>
+                <TableHead>Active Users</TableHead>
+                <TableHead>Top Source</TableHead>
+                <TableHead>Engaged</TableHead>
+                <TableHead>Traffic</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {shown.map((city) => (
+                <TableRow key={`${city.city}|${city.region}|${city.country}`}>
+                  <TableCell className="font-medium">
+                    {city.city}
+                    {city.region && city.region !== '(not set)' ? (
+                      <span className="text-muted-foreground">, {city.region}</span>
+                    ) : null}
+                    {city.inServiceArea ? (
+                      <Badge variant="secondary" className="ml-2">
+                        Service area
+                      </Badge>
+                    ) : null}
+                  </TableCell>
+                  <TableCell>{formatNumber(city.activeUsers)}</TableCell>
+                  <TableCell>{city.topSource ?? '—'}</TableCell>
+                  <TableCell>{formatPercent(city.engagementRate)}</TableCell>
+                  <TableCell>
+                    {city.likelyBot ? (
+                      <Badge
+                        variant="outline"
+                        className="border-caution/40 text-caution"
+                        title={BOT_REASON_LABEL[city.likelyBot]}
+                      >
+                        Likely bots
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground">People</span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : null}
+        {remaining > 0 || shown.length > CITY_ROWS_STEP ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {remaining > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setRowsShown((count) => count + CITY_ROWS_STEP)}
+              >
+                Show {Math.min(CITY_ROWS_STEP, remaining)} more
+              </Button>
+            ) : null}
+            {shown.length > CITY_ROWS_STEP ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setRowsShown(CITY_ROWS_STEP)}>
+                Show less
+              </Button>
+            ) : null}
+            <span className="text-xs text-muted-foreground">
+              Showing {shown.length} of {matching.length}
+            </span>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  )
+}
+
 export default function WebsitePage() {
   const { idToken } = useAuth()
   const { currentProject, loading: projectLoading, createProject } = useProject()
@@ -216,7 +406,9 @@ export default function WebsitePage() {
 
   // Seeded with the current calendar month, the same window Overview uses,
   // then kept in sync with the range the backend actually used.
-  const [dateRange, setDateRange] = useState<DateRange>(() => reportingMonthRange())
+  const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
+  // The picker's dates. Apply, or a quick period, puts them in the URL.
+  const [dateRange, setDateRange] = useState<DateRange>(urlRange)
   const [previousMetrics, setPreviousMetrics] = useState<WebsiteMetrics | null>(null)
 
   const [propertyId, setPropertyId] = useState('')
@@ -265,12 +457,18 @@ export default function WebsitePage() {
     [idToken, currentProject],
   )
 
+  // The URL's range decides what's loaded, so Back/Forward and moving
+  // between pages keep the period.
   useEffect(() => {
-    fetchMetrics(reportingMonthRange())
-  }, [fetchMetrics])
+    setDateRange(urlRange)
+    fetchMetrics(urlRange)
+  }, [fetchMetrics, urlRange])
 
   function handleApplyRange() {
-    fetchMetrics(dateRange)
+    const next = { from: dateRange.from ?? '', to: dateRange.to ?? '' }
+    // Same range as the URL: just reload it.
+    if (next.from === urlRange.from && next.to === urlRange.to) fetchMetrics(urlRange)
+    else setUrlRange(next)
   }
 
   // `DateRangePicker` works in terms of `Date`s; `dateRange` itself (and the
@@ -283,6 +481,12 @@ export default function WebsitePage() {
     }),
     [dateRange.from, dateRange.to],
   )
+
+  // A quick period loads at once; dates picked in the calendar wait for Apply.
+  function handlePeriodSelect(range: MonthRange) {
+    setDateRange(range)
+    setUrlRange(range)
+  }
 
   function handleRangeChange(next: DateRangeValue) {
     setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
@@ -328,11 +532,20 @@ export default function WebsitePage() {
   // page isn't showing the "connect Google Analytics" empty state — mirrors
   // the visibility the inline filter used to have, just relocated into the
   // shared TopBar via `usePageHeader`'s `actions` slot.
+  // Shown beside each change badge, e.g. "vs Q2 2026".
+  const compareLabel = metrics && previousMetrics ? comparisonLabel(metrics.range) : null
+
   const showDateRangeControls = Boolean(currentProject) && status !== 'not-connected'
   usePageHeader(
     'Website',
     showDateRangeControls ? (
       <>
+        <PeriodSelect
+          from={dateRange.from ?? ''}
+          to={dateRange.to ?? ''}
+          onSelect={handlePeriodSelect}
+          disabled={status === 'loading'}
+        />
         <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
         <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading'}>
           Apply
@@ -435,10 +648,8 @@ export default function WebsitePage() {
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">Data note:</span>
             <span>
-              Google Analytics activity for {metrics.range.from} to {metrics.range.to}.
-              {isOverviewMonth(metrics.range.from, metrics.range.to)
-                ? ''
-                : ' This range is not the month shown on Overview.'}
+              Google Analytics activity for {formatDate(metrics.range.from)} to {formatDate(metrics.range.to)}.{' '}
+              {comparisonNote(metrics.range, previousMetrics != null)}
             </span>
             <SyncStatusIndicator status={syncStatus} />
           </div>
@@ -448,6 +659,7 @@ export default function WebsitePage() {
               label="Active Users"
               value={formatNumber(metrics.summary.activeUsers)}
               tone="positive"
+              comparedWith={compareLabel}
               change={compareMetric(
                 metrics.summary.activeUsers,
                 previousMetrics?.summary.activeUsers ?? null,
@@ -459,6 +671,7 @@ export default function WebsitePage() {
               label="New Users"
               value={formatNumber(metrics.summary.newUsers)}
               tone="positive"
+              comparedWith={compareLabel}
               change={compareMetric(
                 metrics.summary.newUsers,
                 previousMetrics?.summary.newUsers ?? null,
@@ -483,6 +696,7 @@ export default function WebsitePage() {
               }
               tone={metrics.contactForm.unavailableReason ? 'neutral' : 'positive'}
               suppressed={Boolean(metrics.contactForm.unavailableReason)}
+              comparedWith={compareLabel}
               change={compareMetric(
                 metrics.contactForm.unavailableReason ? null : metrics.contactForm.totalSubmissions,
                 !previousMetrics || previousMetrics.contactForm.unavailableReason
@@ -494,7 +708,7 @@ export default function WebsitePage() {
             />
           </section>
 
-          <section className="grid gap-6 2xl:grid-cols-3" aria-label="Website performance charts">
+          <section className="grid gap-6 min-[1201px]:grid-cols-3" aria-label="Website performance charts">
             {/* Month-over-month growth */}
             <Card>
               <CardHeader>
@@ -636,9 +850,7 @@ export default function WebsitePage() {
           <Card>
             <CardHeader>
               <CardTitle>Top Pages &amp; Screens</CardTitle>
-              <CardDescription>
-                Views, active users, events, and bounce rate for the current period.
-              </CardDescription>
+              <CardDescription>Views, active users, and events for the current period.</CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
@@ -648,7 +860,6 @@ export default function WebsitePage() {
                     <TableHead>Views</TableHead>
                     <TableHead>Active</TableHead>
                     <TableHead>Events</TableHead>
-                    <TableHead>Bounce</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -656,11 +867,13 @@ export default function WebsitePage() {
                     <TableRow key={`${page.pageTitle}-${page.url || 'no-url'}`}>
                       <TableCell className="font-medium">
                         <PageTitleLink title={page.pageTitle} url={page.url} />
+                        {page.url ? (
+                          <span className="mt-0.5 block text-xs font-normal break-all text-muted-foreground">{pagePath(page.url)}</span>
+                        ) : null}
                       </TableCell>
                       <TableCell>{formatNumber(page.views)}</TableCell>
                       <TableCell>{formatNumber(page.activeUsers)}</TableCell>
                       <TableCell>{formatNumber(page.events)}</TableCell>
-                      <TableCell>{formatBounceRate(page.bounceRate)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -668,25 +881,18 @@ export default function WebsitePage() {
             </CardContent>
           </Card>
 
+          {metrics.usersByCity && metrics.usersByCity.length > 0 ? <UsersByCityCard cities={metrics.usersByCity} /> : null}
+
           {metrics.notFoundWarning ? (
             <Alert>
               <TriangleAlert />
               <AlertTitle>404 Warning: {metrics.notFoundWarning.pageTitle}</AlertTitle>
-              <AlertDescription>
-                {formatNumber(metrics.notFoundWarning.views)} views &middot;{' '}
-                {formatBounceRate(metrics.notFoundWarning.bounceRate)} bounce rate
-              </AlertDescription>
+              <AlertDescription>{formatNumber(metrics.notFoundWarning.views)} views</AlertDescription>
             </Alert>
           ) : null}
 
           {metrics.pagesToActOn.largestEntryPoint ? (
-            <section
-              className={cn(
-                'grid gap-4',
-                metrics.pagesToActOn.fixFirst ? 'md:grid-cols-2' : 'grid-cols-1',
-              )}
-              aria-label="Pages to act on"
-            >
+            <section aria-label="Pages to act on">
               <Card>
                 <CardHeader>
                   <CardDescription>Largest Entry Point</CardDescription>
@@ -701,24 +907,6 @@ export default function WebsitePage() {
                   {formatNumber(metrics.pagesToActOn.largestEntryPoint.views)} views
                 </CardContent>
               </Card>
-
-              {metrics.pagesToActOn.fixFirst ? (
-                <Card>
-                  <CardHeader>
-                    <CardDescription>Fix First</CardDescription>
-                    <CardTitle>
-                      <PageTitleLink
-                        title={metrics.pagesToActOn.fixFirst.pageTitle}
-                        url={metrics.pagesToActOn.fixFirst.url}
-                      />
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="text-muted-foreground">
-                    {formatNumber(metrics.pagesToActOn.fixFirst.views)} views &middot;{' '}
-                    {formatBounceRate(metrics.pagesToActOn.fixFirst.bounceRate)} bounce rate
-                  </CardContent>
-                </Card>
-              ) : null}
             </section>
           ) : null}
         </>

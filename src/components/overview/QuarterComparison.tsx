@@ -4,11 +4,13 @@ import { formatDate } from '@/lib/formatDate'
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import type { MetricFacts, QuarterFacts, QuarterValue } from '@/lib/aiOverview/types'
+import { groupMetrics } from '@/lib/aiOverview/groups'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Fragment } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ChangeBadge } from './ChangeBadge'
 
@@ -54,10 +56,15 @@ function QuarterChart({ facts }: { facts: QuarterFacts }) {
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {facts.metrics.map((m) => (
-            <SelectItem key={m.key} value={m.key}>
-              {m.label}
-            </SelectItem>
+          {groupMetrics(facts.metrics).map((group) => (
+            <SelectGroup key={group.key}>
+              <SelectLabel>{group.label}</SelectLabel>
+              {group.metrics.map((m) => (
+                <SelectItem key={m.key} value={m.key}>
+                  {m.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
           ))}
         </SelectContent>
       </Select>
@@ -80,6 +87,7 @@ export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
     metrics: source.metrics.filter((metric) => (metric.key as string) !== 'linkedinReach'),
   }
   const focusIndex = facts.quarters.findIndex((q) => q.key === facts.focus.key)
+  const groups = groupMetrics(facts.metrics)
   const quarterHeading = (i: number) => {
     const q = facts.quarters[i]
     return q.status === 'inProgress' ? `${q.label.split(' ')[0]} so far` : q.label.split(' ')[0]
@@ -121,60 +129,79 @@ export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {facts.metrics.map((metric) => (
-                    <TableRow key={metric.key}>
-                      <TableCell className="font-medium">
-                        {metric.label}
-                        {metric.kind === 'manual' || metric.kind === 'imported' ? (
-                          <span className="ml-1 text-muted-foreground">({metric.kind})</span>
-                        ) : null}
-                      </TableCell>
-                      {metric.values.map((value, i) => (
+                  {groups.map((group) => (
+                    <Fragment key={group.key}>
+                      <TableRow className="hover:bg-transparent">
                         <TableCell
-                          key={facts.quarters[i].key}
-                          className={i === focusIndex ? 'text-right font-medium tabular-nums' : 'text-right tabular-nums'}
+                          colSpan={facts.quarters.length + 2}
+                          className="pt-6 pb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
                         >
-                          <ValueCell value={value} />
+                          {group.label}
                         </TableCell>
+                      </TableRow>
+                      {group.metrics.map((metric) => (
+                        <TableRow key={metric.key}>
+                          <TableCell className="font-medium">
+                            {metric.label}
+                            {metric.kind === 'manual' || metric.kind === 'imported' ? (
+                              <span className="ml-1 text-muted-foreground">({metric.kind})</span>
+                            ) : null}
+                          </TableCell>
+                          {metric.values.map((value, i) => (
+                            <TableCell
+                              key={facts.quarters[i].key}
+                              className={i === focusIndex ? 'text-right font-medium tabular-nums' : 'text-right tabular-nums'}
+                            >
+                              <ValueCell value={value} />
+                            </TableCell>
+                          ))}
+                          <TableCell className="text-right">
+                            <ChangeBadge change={metric.change} />
+                          </TableCell>
+                        </TableRow>
                       ))}
-                      <TableCell className="text-right">
-                        <ChangeBadge change={metric.change} />
-                      </TableCell>
-                    </TableRow>
+                    </Fragment>
                   ))}
                 </TableBody>
               </Table>
             </div>
 
             {/* Narrow screens: one compact card per metric. */}
-            <div className="grid gap-5 sm:grid-cols-2 md:hidden">
-              {facts.metrics.map((metric) => (
-                <Card key={metric.key} size="sm">
-                  <CardHeader>
-                    <CardDescription>
-                      {metric.label}
-                      {metric.kind === 'manual' || metric.kind === 'imported' ? ` (${metric.kind})` : ''}
-                    </CardDescription>
-                    <CardTitle className="text-2xl tracking-tight tabular-nums group-data-[size=sm]/card:text-2xl">
-                      <ValueCell value={metric.values[focusIndex]} />
-                    </CardTitle>
-                    <CardAction>
-                      <ChangeBadge change={metric.change} />
-                    </CardAction>
-                  </CardHeader>
-                  <CardContent>
-                    <dl className="grid grid-cols-4 gap-2 text-xs">
-                      {facts.quarters.map((q, i) => (
-                        <div key={q.key}>
-                          <dt className="text-muted-foreground">{q.label.split(' ')[0]}</dt>
-                          <dd className="tabular-nums">
-                            <ValueCell value={metric.values[i]} />
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </CardContent>
-                </Card>
+            <div className="flex flex-col gap-6 md:hidden">
+              {groups.map((group) => (
+                <section key={group.key} className="flex flex-col gap-3">
+                  <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{group.label}</h3>
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    {group.metrics.map((metric) => (
+                      <Card key={metric.key} size="sm">
+                        <CardHeader>
+                          <CardDescription>
+                            {metric.label}
+                            {metric.kind === 'manual' || metric.kind === 'imported' ? ` (${metric.kind})` : ''}
+                          </CardDescription>
+                          <CardTitle className="text-2xl tracking-tight tabular-nums group-data-[size=sm]/card:text-2xl">
+                            <ValueCell value={metric.values[focusIndex]} />
+                          </CardTitle>
+                          <CardAction>
+                            <ChangeBadge change={metric.change} />
+                          </CardAction>
+                        </CardHeader>
+                        <CardContent>
+                          <dl className="grid grid-cols-4 gap-2 text-xs">
+                            {facts.quarters.map((q, i) => (
+                              <div key={q.key}>
+                                <dt className="text-muted-foreground">{q.label.split(' ')[0]}</dt>
+                                <dd className="tabular-nums">
+                                  <ValueCell value={metric.values[i]} />
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                </section>
               ))}
             </div>
           </TabsContent>

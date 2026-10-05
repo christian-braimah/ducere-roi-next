@@ -65,6 +65,10 @@ export type AdvertisingInsights = {
     governingSource: string
   }
   staleNotice: string | null
+  /** Spend and clicks per day in the range, for the spend-by-day chart. */
+  dailySpend: googleAdsService.DailySpend[]
+  /** First and last day the BigQuery export holds; spend outside them is unknown. */
+  coverage: { from: string; to: string } | null
   topCampaigns: CampaignInventoryRow[]
   campaignInventory: { rows: CampaignInventoryRow[]; total: CampaignInventoryRow }
   conversionReconciliation: {
@@ -84,9 +88,11 @@ export async function getAdvertisingInsights(
 
   const { datasetId, campaignStatsTable, campaignTable, searchQueryTable } = await googleAdsService.getDiscoveredTables()
 
-  const [{ range, campaigns }, { searchTerms: rawSearchTerms }] = await Promise.all([
+  const [{ range, campaigns }, { searchTerms: rawSearchTerms }, dailySpend, coverage] = await Promise.all([
     googleAdsService.getCampaignStats(datasetId, campaignStatsTable, campaignTable, { from, to }),
     googleAdsService.getSearchTerms(datasetId, searchQueryTable, { from, to }),
+    googleAdsService.getDailySpend(datasetId, campaignStatsTable, { from, to }),
+    googleAdsService.getSpendCoverage().catch(() => null),
   ])
 
   const staleNoticeParts: string[] = []
@@ -216,6 +222,8 @@ export async function getAdvertisingInsights(
       governingSource: 'HubSpot CRM',
     },
     staleNotice: staleNoticeParts.length > 0 ? staleNoticeParts.join(' ') : null,
+    dailySpend,
+    coverage,
     topCampaigns,
     campaignInventory: { rows: inventoryRows, total },
     conversionReconciliation: { rows: reconciliationRows, total: reconciliationTotal },

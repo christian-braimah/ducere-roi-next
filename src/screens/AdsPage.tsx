@@ -8,6 +8,9 @@ import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
+import { PeriodSelect } from '@/components/PeriodSelect'
+import { useUrlDateRange } from '@/hooks/useUrlDateRange'
+import { DailySpendChart } from '@/components/advertising/DailySpendChart'
 import {
   getAdvertisingInsights,
   getSyncStatus,
@@ -39,7 +42,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
-import { comparablePreviousRange, reportingMonthRange } from '@/lib/monthRange'
+import { comparisonLabel, comparisonNote, comparablePreviousRange, type MonthRange } from '@/lib/monthRange'
 
 type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
 
@@ -98,11 +101,6 @@ function fromDateInputValue(value: string | undefined, fallback: Date): Date {
   return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
-function isOverviewMonth(from: string, to: string) {
-  const current = reportingMonthRange()
-  return from === current.from && to === current.to
-}
-
 const numberFormatter = new Intl.NumberFormat('en-US')
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -134,9 +132,8 @@ function formatOrDash(value: number | null, formatter: (value: number) => string
 function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
   if (!status || !status.connected) return null
 
-  if (!status.lastSyncedAt) {
-    return <Badge variant="secondary">Not synced yet</Badge>
-  }
+  // Nothing synced yet: no badge rather than a "Not synced yet" one.
+  if (!status.lastSyncedAt) return null
 
   const syncedAt = new Date(status.lastSyncedAt)
   const hoursAgo = (Date.now() - syncedAt.getTime()) / (1000 * 60 * 60)
@@ -158,7 +155,9 @@ export default function AdsPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
 
-  const [dateRange, setDateRange] = useState<DateRange>(() => reportingMonthRange())
+  const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
+  // The picker's dates. Apply, or a quick period, puts them in the URL.
+  const [dateRange, setDateRange] = useState<DateRange>(urlRange)
   const [previousInsights, setPreviousInsights] = useState<AdvertisingInsights | null>(null)
 
   const [newProjectName, setNewProjectName] = useState('')
@@ -203,12 +202,18 @@ export default function AdsPage() {
     [idToken, currentProject],
   )
 
+  // The URL's range decides what's loaded, so Back/Forward and moving
+  // between pages keep the period.
   useEffect(() => {
-    fetchInsights(reportingMonthRange())
-  }, [fetchInsights])
+    setDateRange(urlRange)
+    fetchInsights(urlRange)
+  }, [fetchInsights, urlRange])
 
   function handleApplyRange() {
-    fetchInsights(dateRange)
+    const next = { from: dateRange.from ?? '', to: dateRange.to ?? '' }
+    // Same range as the URL: just reload it.
+    if (next.from === urlRange.from && next.to === urlRange.to) fetchInsights(urlRange)
+    else setUrlRange(next)
   }
 
   const dateRangePickerValue: DateRangeValue = useMemo(
@@ -218,6 +223,12 @@ export default function AdsPage() {
     }),
     [dateRange.from, dateRange.to],
   )
+
+  // A quick period loads at once; dates picked in the calendar wait for Apply.
+  function handlePeriodSelect(range: MonthRange) {
+    setDateRange(range)
+    setUrlRange(range)
+  }
 
   function handleRangeChange(next: DateRangeValue) {
     setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
@@ -242,11 +253,27 @@ export default function AdsPage() {
     }
   }
 
+  // Shown beside each change badge, e.g. "vs Q2 2026".
+  const compareLabel = insights && previousInsights ? comparisonLabel(insights.range) : null
+  // Spend before the BigQuery export began is unknown, so spend-based
+  // changes are hidden when either period reaches before it.
+  const coverageStart = insights?.coverage?.from ?? null
+  const comparedRange = insights ? comparablePreviousRange(insights.range.from, insights.range.to) : null
+  const rangeBeforeData = !!(insights && coverageStart && insights.range.from < coverageStart)
+  const spendComparable = !coverageStart || (!rangeBeforeData && !(comparedRange && comparedRange.from < coverageStart))
+  const previousSpendInsights = spendComparable ? previousInsights : null
+
   const showDateRangeControls = Boolean(currentProject) && status !== 'not-connected'
   usePageHeader(
     'Advertising',
     showDateRangeControls ? (
       <>
+        <PeriodSelect
+          from={dateRange.from ?? ''}
+          to={dateRange.to ?? ''}
+          onSelect={handlePeriodSelect}
+          disabled={status === 'loading'}
+        />
         <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
         <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading'}>
           Apply
@@ -333,10 +360,13 @@ export default function AdsPage() {
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">Data note:</span>
             <span>
-              Google Ads activity for {insights.range.from} to {insights.range.to}.
-              {isOverviewMonth(insights.range.from, insights.range.to)
-                ? ''
-                : ' This range is not the month shown on Overview.'}
+              Google Ads activity for {formatDate(insights.range.from)} to {formatDate(insights.range.to)}.{' '}
+              {comparisonNote(insights.range, previousInsights != null)}
+              {coverageStart && rangeBeforeData
+                ? ` Google Ads data starts ${formatDate(coverageStart)}, so spend before then isn't included and spend changes aren't shown.`
+                : coverageStart && !spendComparable
+                  ? ` Spend changes aren't shown: the comparison period starts before the Google Ads data (${formatDate(coverageStart)}).`
+                  : ''}
             </span>
             <SyncStatusIndicator status={syncStatus} />
           </div>
@@ -356,9 +386,10 @@ export default function AdsPage() {
                   label="Cost / Qualified Lead"
                   value={formatOrDash(insights.topStats.costPerQualifiedLead, formatCurrency)}
                   tone="neutral"
+                  comparedWith={compareLabel}
                   change={compareMetric(
                     insights.topStats.costPerQualifiedLead,
-                    previousInsights?.topStats.costPerQualifiedLead ?? null,
+                    previousSpendInsights?.topStats.costPerQualifiedLead ?? null,
                     'usd',
                     'downIsGood',
                   )}
@@ -367,6 +398,7 @@ export default function AdsPage() {
                   label="Qualified Leads"
                   value={formatNumber(insights.topStats.qualifiedLeads)}
                   tone="positive"
+                  comparedWith={compareLabel}
                   change={compareMetric(
                     insights.topStats.qualifiedLeads,
                     previousInsights?.topStats.qualifiedLeads ?? null,
@@ -379,9 +411,10 @@ export default function AdsPage() {
                   value={formatCurrency(insights.topStats.displayWaste)}
                   helper={insights.topStats.displayWaste > 0 ? 'spend with no qualified leads' : undefined}
                   tone="warning"
+                  comparedWith={compareLabel}
                   change={compareMetric(
                     insights.topStats.displayWaste,
-                    previousInsights?.topStats.displayWaste ?? null,
+                    previousSpendInsights?.topStats.displayWaste ?? null,
                     'usd',
                     'downIsGood',
                   )}
@@ -401,6 +434,19 @@ export default function AdsPage() {
                   <AlertDescription>{insights.staleNotice}</AlertDescription>
                 </Alert>
               ) : null}
+            </CardContent>
+          </Card>
+
+          {/* Spend by Day */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Spend by Day</CardTitle>
+              <CardDescription>
+                Google Ads spend for each day in this range. Hover a bar for that day&apos;s spend and clicks.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <DailySpendChart range={insights.range} days={insights.dailySpend} coverageStart={coverageStart} />
             </CardContent>
           </Card>
 

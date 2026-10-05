@@ -1,6 +1,20 @@
 'use client'
 
+import { usePathname } from 'next/navigation'
 import { usePageHeaderState } from '../../context/PageHeaderContext'
+
+// Each route's title, shown before its page has published one (pages set
+// theirs in an effect, which runs after the first paint).
+const ROUTE_TITLES: { prefix: string; title: string }[] = [
+  { prefix: '/website', title: 'Website' },
+  { prefix: '/social', title: 'Social' },
+  { prefix: '/ads', title: 'Advertising' },
+]
+
+function routeTitle(pathname: string): string {
+  if (pathname === '/') return 'Overview'
+  return ROUTE_TITLES.find((route) => pathname.startsWith(route.prefix))?.title ?? ''
+}
 
 // App Shell / Top Bar — persistent header above the routed page content
 // (Figma node reference: "App Shell / Top Bar"). Of the three controls the
@@ -12,7 +26,9 @@ import { usePageHeaderState } from '../../context/PageHeaderContext'
 // as non-functional decoration. Pages publish their own title and actions
 // via `usePageHeader`; this component only renders what's published.
 export default function TopBar() {
-  const { title, actions } = usePageHeaderState()
+  const { title: publishedTitle, actions } = usePageHeaderState()
+  const pathname = usePathname() ?? '/'
+  const title = publishedTitle || routeTitle(pathname)
 
   return (
     <header className="bg-background pt-8">
