@@ -30,6 +30,18 @@ export function isQualifyingCity(city: string | null | undefined): boolean {
   return ORANGE_COUNTY_CITIES.has(normalized) || CLARK_COUNTY_CITIES.has(normalized)
 }
 
+// The same cities, checked against GA4's city and region. GA4 always has
+// the state, so a namesake elsewhere (Orange, Texas; Henderson, Kentucky)
+// doesn't count.
+export function isServiceAreaCity(city: string, region: string): boolean {
+  const normalized = city.trim().toLowerCase()
+  const state = region.trim().toLowerCase()
+  return (
+    (state === 'california' && ORANGE_COUNTY_CITIES.has(normalized)) ||
+    (state === 'nevada' && CLARK_COUNTY_CITIES.has(normalized))
+  )
+}
+
 export function isQualifiedLead(lead: {
   city: string | null | undefined
   phone: string | null | undefined

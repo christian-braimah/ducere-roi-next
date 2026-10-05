@@ -1,3 +1,5 @@
+import { format, parseISO } from 'date-fns'
+
 export type MonthRange = { from: string; to: string }
 
 function pad(value: number): string {
@@ -106,10 +108,128 @@ export function reportingMonthRange(now = new Date()): MonthRange {
   return monthRangeFromId(reportingToday(now).slice(0, 7))
 }
 
-// What to compare a selected range with. A calendar month is compared
-// like-for-like (see comparableMonthRanges); a custom range has no single
-// previous period, so null.
+export function quarterRangeOf(year: number, quarter: number): MonthRange {
+  const startMonth = (quarter - 1) * 3 + 1
+  return { from: `${year}-${pad(startMonth)}-01`, to: `${year}-${pad(startMonth + 2)}-${pad(lastDay(year, startMonth + 2))}` }
+}
+
+// The calendar quarter `from`/`to` covers exactly, if it does.
+export function calendarQuarterOf(from: string, to: string): { year: number; quarter: number } | null {
+  const year = Number(from.slice(0, 4))
+  const month = Number(from.slice(5, 7))
+  if ((month - 1) % 3 !== 0) return null
+  const quarter = (month - 1) / 3 + 1
+  const range = quarterRangeOf(year, quarter)
+  return range.from === from && range.to === to ? { year, quarter } : null
+}
+
+// Like-for-like comparison for a quarter, the same rule as for a month:
+// the whole previous quarter once it's over, otherwise its same number of
+// elapsed days.
+function comparableQuarterPrevious(year: number, quarter: number, today: string): MonthRange {
+  const current = quarterRangeOf(year, quarter)
+  const previous = quarter === 1 ? quarterRangeOf(year - 1, 4) : quarterRangeOf(year, quarter - 1)
+  if (today > current.to || today < current.from) return previous
+  const end = addDays(previous.from, daysBetweenInclusive(current.from, today) - 1)
+  return { from: previous.from, to: end > previous.to ? previous.to : end }
+}
+
+// What to compare a selected range with. A calendar month or quarter is
+// compared like-for-like; any other range has no single previous period,
+// so null.
 export function comparablePreviousRange(from: string, to: string, today = reportingToday()): MonthRange | null {
-  if (!isCalendarMonth(from, to)) return null
-  return comparableMonthRanges(from.slice(0, 7), today).previous
+  if (isCalendarMonth(from, to)) return comparableMonthRanges(from.slice(0, 7), today).previous
+  const quarter = calendarQuarterOf(from, to)
+  return quarter ? comparableQuarterPrevious(quarter.year, quarter.quarter, today) : null
+}
+
+export type PeriodPreset = { id: string; label: string; range: MonthRange }
+
+// The quick periods offered next to the date picker: this month, last
+// month, this year's quarters so far (plus last year's Q4 while Q1 is the
+// only one), and year to date. Ranges run to the period's last day, like
+// the month ranges the pages already use.
+export function periodPresets(today = reportingToday()): PeriodPreset[] {
+  const year = Number(today.slice(0, 4))
+  const month = Number(today.slice(5, 7))
+  const currentQuarter = Math.floor((month - 1) / 3) + 1
+  const thisMonth = monthRangeFromId(today.slice(0, 7))
+  const lastMonth = monthRangeFromId(previousPeriodId(today.slice(0, 7)))
+
+  const quarters: PeriodPreset[] = []
+  if (currentQuarter === 1) {
+    quarters.push({ id: `${year - 1}-Q4`, label: `Q4 ${year - 1}`, range: quarterRangeOf(year - 1, 4) })
+  }
+  for (let q = 1; q <= currentQuarter; q++) {
+    quarters.push({
+      id: `${year}-Q${q}`,
+      label: q === currentQuarter ? `Q${q} ${year} (so far)` : `Q${q} ${year}`,
+      range: quarterRangeOf(year, q),
+    })
+  }
+
+  return [
+    { id: 'this-month', label: 'This month', range: thisMonth },
+    { id: 'last-month', label: 'Last month', range: lastMonth },
+    ...quarters,
+    { id: 'ytd', label: 'Year to date', range: { from: `${year}-01-01`, to: today } },
+  ]
+}
+
+// The preset a range is exactly, or null for a custom range.
+export function matchPeriodPreset(from: string, to: string, today = reportingToday()): PeriodPreset | null {
+  return periodPresets(today).find((p) => p.range.from === from && p.range.to === to) ?? null
+}
+
+// A `from`/`to` pair read from the URL, or null when either is missing or
+// not a real ISO date, or the range runs backwards.
+export function parseRangeParams(from: string | null, to: string | null): MonthRange | null {
+  if (!from || !to || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return null
+  if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to)) || from > to) return null
+  return { from, to }
+}
+
+// Same display format as formatDate() in formatDate.ts ("Apr-01-2026"),
+// repeated here so this file stays free of local imports (the tests load
+// it directly with Node).
+function displayDate(iso: string): string {
+  return format(parseISO(iso), 'MMM-dd-yyyy')
+}
+
+// The sentence under a page's date range saying what its change badges
+// compare against, e.g. "Changes compare with Apr-01-2026 to Jun-30-2026,
+// the previous quarter." Uses the same rule the page used to fetch the
+// comparison (comparablePreviousRange), so the two can't disagree.
+// `hasComparison` is false when the earlier period couldn't be loaded.
+export function comparisonNote(
+  range: { from: string; to: string },
+  hasComparison: boolean,
+  today = reportingToday(),
+): string {
+  const previous = comparablePreviousRange(range.from, range.to, today)
+  if (!previous) {
+    return 'Change figures only show for a single month or quarter; this range has no one previous period to compare with.'
+  }
+  if (!hasComparison) return 'The previous period could not be loaded, so change figures are not shown.'
+
+  const unit = isCalendarMonth(range.from, range.to) ? 'month' : calendarQuarterOf(range.from, range.to) ? 'quarter' : 'period'
+  const running = today >= range.from && today <= range.to
+  const dates = `${displayDate(previous.from)} to ${displayDate(previous.to)}`
+  if (!running) return `Changes compare with ${dates}, the previous ${unit}.`
+  const days = daysBetweenInclusive(range.from, today)
+  return `Changes compare with ${dates}: the first ${days} ${days === 1 ? 'day' : 'days'} of the previous ${unit}, to match the ${days} so far.`
+}
+
+// The short form for beside a change badge: "vs Q2 2026", "vs Aug 2026", or
+// "vs Sep-01 – Sep-05" for a period still running. Null when the range has
+// no single previous period.
+export function comparisonLabel(range: { from: string; to: string }, today = reportingToday()): string | null {
+  const previous = comparablePreviousRange(range.from, range.to, today)
+  if (!previous) return null
+  if (today >= range.from && today <= range.to) {
+    return `vs ${format(parseISO(previous.from), 'MMM-dd')} – ${format(parseISO(previous.to), 'MMM-dd')}`
+  }
+  if (isCalendarMonth(range.from, range.to)) return `vs ${format(parseISO(previous.from), 'MMM yyyy')}`
+  const quarter = calendarQuarterOf(previous.from, previous.to)
+  return quarter ? `vs Q${quarter.quarter} ${quarter.year}` : null
 }

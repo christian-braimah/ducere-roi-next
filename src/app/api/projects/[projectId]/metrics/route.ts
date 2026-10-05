@@ -73,20 +73,35 @@ export const GET = withApi<Context>(async (request, { params }) => {
           unavailableReason: 'HubSpot is not connected yet. Set HUBSPOT_SERVICE_KEY and redeploy.',
         })
 
-    const [metrics, growth, channelGrowth, contactFormResult] = await Promise.all([
-      googleAnalyticsService.getWebsiteMetrics(integration.propertyId as string, {
-        startDate: requestedRange.from,
-        endDate: requestedRange.to,
+    const propertyId = integration.propertyId as string
+    const metricsPromise = googleAnalyticsService.getWebsiteMetrics(propertyId, {
+      startDate: requestedRange.from,
+      endDate: requestedRange.to,
+    })
+    // Same range the summary resolved to. A failure here only hides the
+    // city card rather than failing the whole page.
+    const citiesPromise = metricsPromise.then(({ range }) =>
+      // 100 cities, so the page's filters still have a full list to show.
+      googleAnalyticsService.getUsersByCity(propertyId, { startDate: range.from, endDate: range.to }, 100).catch((err: unknown) => {
+        console.error('Website metrics: users by city failed', err instanceof Error ? err.message : err)
+        return null
       }),
+    )
+    const [metrics, usersByCity, growth, channelGrowth, contactFormResult] = await Promise.all([
+      metricsPromise,
+      citiesPromise,
       // Month-over-month growth trend for the chart — independent of the
       // from/to range above (always a fixed trailing window), same
       // reasoning as WebsitePage's separate "at a glance" vs. "over time"
       // sections.
-      googleAnalyticsService.getWebsiteGrowth(integration.propertyId as string),
-      googleAnalyticsService.getTrafficByChannel(integration.propertyId as string),
+      googleAnalyticsService.getWebsiteGrowth(propertyId),
+      googleAnalyticsService.getTrafficByChannel(propertyId),
       contactFormPromise,
     ])
-    return NextResponse.json({ provider, metrics: { ...metrics, growth, channelGrowth, contactForm: contactFormResult } })
+    return NextResponse.json({
+      provider,
+      metrics: { ...metrics, usersByCity, growth, channelGrowth, contactForm: contactFormResult },
+    })
   }
 
   if (provider === 'hubspot') {

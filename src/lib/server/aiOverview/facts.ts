@@ -17,6 +17,7 @@ import * as integrationsRepo from '../firestore/integrations.repo'
 import * as hubspotService from '../hubspot/hubspot.service'
 import * as googleAnalyticsService from '../google-analytics/googleAnalytics.service'
 import * as googleAdsService from '../google-ads/googleAds.service'
+import { coverageOf, noCoverageNote, partialCoverageNote, type Coverage } from '../google-ads/coverage'
 import type { LinkedInImport } from '../linkedin/parseImport'
 import { sumDailyInRange, type DailyRow } from '@/lib/linkedinDaily'
 import {
@@ -51,6 +52,8 @@ type Sources = {
   gaPropertyId: string | null
   hubspot: boolean
   ads: Awaited<ReturnType<typeof googleAdsService.getDiscoveredTables>> | null
+  /** The days the BigQuery export holds; spend outside them is unknown, not zero. */
+  adsCoverage: Coverage | null
   /** Daily rows from each uploaded LinkedIn Page Analytics export, if any. */
   linkedin: { followers?: DailyRow[]; visitors?: DailyRow[]; content?: DailyRow[] }
   unavailable: string[]
@@ -76,6 +79,8 @@ const METRIC_DEFS: MetricDef[] = [
   { key: 'becameClient', label: 'Leads marked became client', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
   { key: 'websiteActiveUsers', label: 'Website active users', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ga' },
   { key: 'websiteNewUsers', label: 'Website new users', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ga' },
+  // Included in the active users above; see botTraffic.ts for how it's judged.
+  { key: 'websiteLikelyBotUsers', label: 'Website users that look like bots', unit: 'count', kind: 'live', polarity: 'downIsGood', source: 'ga' },
   { key: 'contactFormSubmissions', label: 'Contact form submissions', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
   { key: 'socialContacts', label: 'Social contacts', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
   // LinkedIn's export has new followers per day, not the running follower
@@ -116,8 +121,13 @@ async function resolveSources(uid: string, linkedinImports: Record<string, Linke
   } else {
     unavailable.push('Google Ads is not configured, so ad figures are left out.')
   }
+  const adsCoverage = ads ? await googleAdsService.getSpendCoverage().catch(() => null) : null
 
-  return { gaPropertyId, hubspot, ads, linkedin, unavailable }
+  return { gaPropertyId, hubspot, ads, adsCoverage, linkedin, unavailable }
+}
+
+function mentionsAdsCoverage(value: QuarterValue): boolean {
+  return /Google Ads data/.test(value.note ?? '')
 }
 
 // Counts below this on both sides (e.g. 0 against 2 leads) swing by ±100%
@@ -232,18 +242,39 @@ async function collectRaw(
           raw.websiteActiveUsers = { value: null, note: 'Unavailable' }
           raw.websiteNewUsers = { value: null, note: 'Unavailable' }
         }),
+      // Users from data-centre towns or never-engaging traffic, across the
+      // top 100 cities (where crawler traffic concentrates).
+      googleAnalyticsService
+        .getUsersByCity(sources.gaPropertyId, { startDate: range.from, endDate: range.to }, 100)
+        .then((cities) => {
+          raw.websiteLikelyBotUsers = {
+            value: cities.filter((c) => c.likelyBot).reduce((sum, c) => sum + c.activeUsers, 0),
+          }
+        })
+        .catch((err) => {
+          logFailure('GA4 users by city', range)(err)
+          raw.websiteLikelyBotUsers = { value: null, note: 'Unavailable' }
+        }),
     )
   }
 
-  if (sources.ads) {
+  const covered = coverageOf(range, sources.adsCoverage)
+  if (sources.ads && covered === 'none' && sources.adsCoverage) {
+    // Before the export begins: unknown, not $0.
+    const note = noCoverageNote(sources.adsCoverage)
+    raw.adsSpend = { value: null, note }
+    raw.adsClicks = { value: null, note }
+    raw.adsConversions = { value: null, note }
+  } else if (sources.ads) {
     const { datasetId, campaignStatsTable, campaignTable } = sources.ads
+    const partial = covered === 'part' && sources.adsCoverage ? { note: partialCoverageNote(sources.adsCoverage) } : {}
     tasks.push(
       googleAdsService
         .getCampaignStats(datasetId, campaignStatsTable, campaignTable, range)
         .then(({ campaigns }) => {
-          raw.adsSpend = { value: campaigns.reduce((s, c) => s + c.cost, 0) }
-          raw.adsClicks = { value: campaigns.reduce((s, c) => s + c.clicks, 0) }
-          raw.adsConversions = { value: campaigns.reduce((s, c) => s + c.conversions, 0) }
+          raw.adsSpend = { value: campaigns.reduce((s, c) => s + c.cost, 0), ...partial }
+          raw.adsClicks = { value: campaigns.reduce((s, c) => s + c.clicks, 0), ...partial }
+          raw.adsConversions = { value: campaigns.reduce((s, c) => s + c.conversions, 0), ...partial }
         })
         .catch((err) => {
           logFailure('Google Ads campaign stats', range)(err)
@@ -265,7 +296,15 @@ async function collectRaw(
   const googleSpend = googleFromBigQuery ? bigQueryGoogle : manualGoogleAdsSpend
   const notes: string[] = []
   if (googleSpend.value == null) {
-    notes.push(bigQueryGoogle?.note === 'Unavailable' ? 'Google Ads spend unavailable' : 'Google Ads spend not entered')
+    notes.push(
+      bigQueryGoogle?.note === 'Unavailable'
+        ? 'Google Ads spend unavailable'
+        : covered === 'none' && bigQueryGoogle?.note
+          ? bigQueryGoogle.note
+          : 'Google Ads spend not entered',
+    )
+  } else if (googleFromBigQuery && bigQueryGoogle?.note) {
+    notes.push(bigQueryGoogle.note)
   }
   if (linkedinSpend.value == null) notes.push('LinkedIn Ads spend not entered')
   else if (linkedinSpend.note) notes.push(linkedinSpend.note)
@@ -322,7 +361,7 @@ function dayCount(days: number): string {
 
 // Bump when the way raw figures are computed changes, so quarters frozen
 // under the old rules are recomputed.
-const RAW_VERSION = 2
+const RAW_VERSION = 5
 
 function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], inputsVersion: string): string {
   const relevant = months.map((m) => periodsById.get(m) ?? null)
@@ -382,7 +421,8 @@ export async function buildQuarterFacts({
 
   const rawCache: RawQuarterCache = {}
   async function rawFor(key: string, range: DateRange, frozen: boolean): Promise<Raw> {
-    const hash = hashInputs(periodsById, monthIdsInRange(range), inputsVersion)
+    // A backfill moves where the export starts, which changes these figures.
+    const hash = hashInputs(periodsById, monthIdsInRange(range), `${inputsVersion}|ads:${sources.adsCoverage?.from ?? ''}`)
     const cached = cache[key]
     const reusable = frozen && cached?.hash === hash && !hasFailures(cached.raw)
     const raw = reusable ? cached.raw : await collectRaw(range, periodsById, sources)
@@ -417,7 +457,12 @@ export async function buildQuarterFacts({
       kind: def.kind,
       polarity: def.polarity,
       values,
-      change: compareMetric(current.value, baseline.value, def.unit, def.polarity),
+      // Partial Google Ads data on either side would make the change mostly
+      // about missing days, so it isn't compared.
+      change:
+        mentionsAdsCoverage(current) || mentionsAdsCoverage(baseline)
+          ? null
+          : compareMetric(current.value, baseline.value, def.unit, def.polarity),
       baseline,
       ...(lowVolume ? { lowVolume } : {}),
     }

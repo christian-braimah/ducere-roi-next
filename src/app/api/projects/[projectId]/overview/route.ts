@@ -55,7 +55,7 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
   const comparison = comparableMonthRanges(period.id, todayIso())
   const previousRange = comparison.previous
 
-  const [allPeriods, leads, previousLeads, outcomes, trend, bigQueryGoogleAdsSpend, previousBigQuerySpend] =
+  const [allPeriods, leads, previousLeads, outcomes, trend, bigQuerySpend, previousBigQuerySpendResult] =
     await Promise.all([
       periodsService.listPeriods(projectId),
       hubspotService.getQualifiedLeads(range),
@@ -65,16 +65,22 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
       }),
       leadOutcomesRepo.getAll(),
       periodsService.getPeriodTrend(projectId),
-      googleAdsService.getTotalSpend(range).catch((err: unknown) => {
+      googleAdsService.getSpendForRange(range).catch((err: unknown) => {
         console.error('Overview: Google Ads spend from BigQuery failed', err)
-        return null
+        return { amount: null, note: null }
       }),
-      googleAdsService.getTotalSpend(previousRange).catch(() => null),
+      googleAdsService.getSpendForRange(previousRange).catch(() => ({ amount: null, note: null })),
     ])
 
   const previousPeriod = await periodsRepo.get(projectId, previousId)
+  const bigQueryGoogleAdsSpend = bigQuerySpend.amount
   const media = mediaFor(period, bigQueryGoogleAdsSpend)
-  const previousMedia = mediaFor(previousPeriod, previousBigQuerySpend)
+  // The export covering only part of the month is worth saying beside the figure.
+  const mediaNote = [media.note, bigQuerySpend.note].filter(Boolean).join('. ') || null
+  // If the export only partly covers either month, a change in media spend
+  // would mostly reflect the missing days, so it isn't compared.
+  const previousMedia = mediaFor(previousPeriod, previousBigQuerySpendResult.amount)
+  const mediaComparable = !bigQuerySpend.note && !previousBigQuerySpendResult.note
 
   const investmentEntered = amountEntered(period.investment, period.investmentSet)
   const investment = investmentEntered ? Number(period.investment) || 0 : null
@@ -121,7 +127,7 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
     headline: {
       investment,
       mediaSpend: media.amount,
-      mediaNote: media.note,
+      mediaNote,
       qualifiedLeads: qualifiedCount,
       becameClient,
       costPerLead: costPer(investment, qualifiedCount),
@@ -129,11 +135,12 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
     },
     previous: {
       investment: previousInvestment,
-      mediaSpend: previousMedia.amount,
+      mediaSpend: mediaComparable ? previousMedia.amount : null,
       qualifiedLeads: previousQualified,
       becameClient: previousBecame,
       costPerLead: previousQualified == null ? null : costPer(previousInvestment, previousQualified),
-      mediaCostPerLead: previousQualified == null ? null : costPer(previousMedia.amount, previousQualified),
+      mediaCostPerLead:
+        previousQualified == null || !mediaComparable ? null : costPer(previousMedia.amount, previousQualified),
     },
     comparison: { previous: comparison.previous, elapsedDays: comparison.elapsedDays },
     toDate: toDateFigures(allPeriods, clientsWon),

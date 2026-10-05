@@ -9,7 +9,7 @@ import { getEnv } from '../env'
 
 const METRIC_KEYS = [
   'investment', 'mediaSpend', 'qualifiedLeads', 'becameClient', 'costPerLead', 'mediaCostPerLead', 'websiteActiveUsers',
-  'websiteNewUsers', 'contactFormSubmissions', 'socialContacts', 'linkedinNewFollowers', 'linkedinPageViews',
+  'websiteNewUsers', 'websiteLikelyBotUsers', 'contactFormSubmissions', 'socialContacts', 'linkedinNewFollowers', 'linkedinPageViews',
   'linkedinImpressions', 'adsSpend', 'adsClicks',
   'adsConversions',
 ] as const satisfies readonly MetricKey[]
@@ -54,6 +54,8 @@ Rules:
 - Changes are already computed in each metric's "change" and are measured against "focus.comparedToDetail". Describe them; do not recompute them.
 - A metric's "change.good" says whether the change is good news (null means neither). Do not contradict it.
 - If "focus.toDate" is true, the quarter is still in progress: say "so far" and never imply the quarter is finished.
+- "websiteLikelyBotUsers" counts website users that look like crawlers or bots (visits from cloud data-centre towns such as Ashburn, Virginia, or traffic that never engages). They are already inside "websiteActiveUsers" and "websiteNewUsers". When that figure is a noticeable part of website users, or moved a lot, say website user numbers include bot or data-centre traffic and describe user growth cautiously — do not present it as more real visitors. When it is small, don't mention it.
+- A note like "Google Ads data from Sep-14-2026 only" or "No Google Ads data before …" means the Google Ads export doesn't cover the whole period: that figure is incomplete, not low. Never describe it as a fall or rise in spend; say ad figures are only partly available.
 - Write any date exactly as it appears in FACTS (for example "Sep-30-2026"); never reformat it or spell out the month.
 - If "focus.pending" is set, a newer quarter has started but has too few days to compare yet; the card says so. Describe the focus quarter only, and don't comment on the pending quarter's figures.
 - Say "manually entered" for kind "manual" and "from the uploaded LinkedIn export" for kind "imported". Mention any "note" that affects how a figure should be read.

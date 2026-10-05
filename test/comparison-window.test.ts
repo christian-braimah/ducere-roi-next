@@ -4,6 +4,9 @@ import {
   COMPARISON_GRACE_DAYS,
   comparableMonthRanges,
   comparablePreviousRange,
+  matchPeriodPreset,
+  parseRangeParams,
+  periodPresets,
   comparisonStartsOn,
   isoDateInZone,
   reportingMonthRange,
@@ -63,5 +66,49 @@ describe('comparablePreviousRange', () => {
 describe('reportingMonthRange', () => {
   it('is still September on the evening of 30 Sep in California', () => {
     assert.deepEqual(reportingMonthRange(new Date('2026-10-01T03:00:00Z')), { from: '2026-09-01', to: '2026-09-30' })
+  })
+})
+
+describe('quarter comparisons', () => {
+  it('compares a finished quarter with the whole previous one', () => {
+    assert.deepEqual(comparablePreviousRange('2026-07-01', '2026-09-30', '2026-10-05'), { from: '2026-04-01', to: '2026-06-30' })
+  })
+
+  it('compares a running quarter with the same days of the previous one', () => {
+    assert.deepEqual(comparablePreviousRange('2026-10-01', '2026-12-31', '2026-10-20'), { from: '2026-07-01', to: '2026-07-20' })
+  })
+
+  it('compares Q1 with last year’s Q4', () => {
+    assert.deepEqual(comparablePreviousRange('2027-01-01', '2027-03-31', '2027-04-02'), { from: '2026-10-01', to: '2026-12-31' })
+  })
+})
+
+describe('periodPresets', () => {
+  it('lists this year’s quarters so far, the current one marked', () => {
+    const labels = periodPresets('2026-10-05').map((p) => p.label)
+    assert.deepEqual(labels, ['This month', 'Last month', 'Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026 (so far)', 'Year to date'])
+  })
+
+  it('adds last year’s Q4 while Q1 is the only quarter', () => {
+    const labels = periodPresets('2027-01-10').map((p) => p.label)
+    assert.deepEqual(labels, ['This month', 'Last month', 'Q4 2026', 'Q1 2027 (so far)', 'Year to date'])
+  })
+
+  it('recognises a range that is a preset', () => {
+    assert.equal(matchPeriodPreset('2026-07-01', '2026-09-30', '2026-10-05')?.label, 'Q3 2026')
+    assert.equal(matchPeriodPreset('2026-07-03', '2026-09-30', '2026-10-05'), null)
+  })
+})
+
+describe('parseRangeParams', () => {
+  it('accepts a valid ISO range', () => {
+    assert.deepEqual(parseRangeParams('2026-07-01', '2026-09-30'), { from: '2026-07-01', to: '2026-09-30' })
+  })
+
+  it('rejects missing, malformed or backwards ranges', () => {
+    assert.equal(parseRangeParams(null, '2026-09-30'), null)
+    assert.equal(parseRangeParams('2026-7-1', '2026-09-30'), null)
+    assert.equal(parseRangeParams('2026-13-01', '2026-13-30'), null)
+    assert.equal(parseRangeParams('2026-09-30', '2026-07-01'), null)
   })
 })

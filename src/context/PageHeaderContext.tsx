@@ -15,7 +15,9 @@ type PageHeaderState = {
   actions: ReactNode | null
 }
 
-const DEFAULT_STATE: PageHeaderState = { title: 'Ducere · Marketing Performance', actions: null }
+// No title until a page publishes one; TopBar falls back to the route's
+// own name meanwhile, so nothing generic flashes up on load or navigation.
+const DEFAULT_STATE: PageHeaderState = { title: '', actions: null }
 
 // State and dispatch are split into two contexts, not one combined
 // `{ state, setState }` value. `usePageHeader` (the writer, called by every

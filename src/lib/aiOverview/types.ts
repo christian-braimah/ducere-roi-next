@@ -19,6 +19,7 @@ export type MetricKey =
   | 'mediaCostPerLead'
   | 'websiteActiveUsers'
   | 'websiteNewUsers'
+  | 'websiteLikelyBotUsers'
   | 'contactFormSubmissions'
   | 'socialContacts'
   | 'linkedinNewFollowers'

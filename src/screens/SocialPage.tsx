@@ -7,6 +7,8 @@ import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
+import { PeriodSelect } from '@/components/PeriodSelect'
+import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { CursorPreviewCard } from '@/components/CursorPreviewCard'
 import { getSocialMetrics, type DateRange, type SocialMetrics } from '../services/metricsService'
 import {
@@ -41,7 +43,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
-import { comparablePreviousRange, reportingMonthRange } from '@/lib/monthRange'
+import { comparisonLabel, comparisonNote, comparablePreviousRange, type MonthRange } from '@/lib/monthRange'
 
 type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
 
@@ -117,11 +119,6 @@ function fromDateInputValue(value: string | undefined, fallback: Date): Date {
   if (!value) return fallback
   const [year, month, day] = value.split('-').map(Number)
   return new Date(year, (month ?? 1) - 1, day ?? 1)
-}
-
-function isOverviewMonth(from: string, to: string) {
-  const current = reportingMonthRange()
-  return from === current.from && to === current.to
 }
 
 const numberFormatter = new Intl.NumberFormat('en-US')
@@ -254,7 +251,9 @@ export default function SocialPage() {
 
   // Seeded with the current calendar month, the same window Overview uses,
   // then kept in sync with the range the backend actually used.
-  const [dateRange, setDateRange] = useState<DateRange>(() => reportingMonthRange())
+  const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
+  // The picker's dates. Apply, or a quick period, puts them in the URL.
+  const [dateRange, setDateRange] = useState<DateRange>(urlRange)
   const [previousMetrics, setPreviousMetrics] = useState<SocialMetrics | null>(null)
 
   const [newProjectName, setNewProjectName] = useState('')
@@ -346,12 +345,18 @@ export default function SocialPage() {
     [idToken, currentProject],
   )
 
+  // The URL's range decides what's loaded, so Back/Forward and moving
+  // between pages keep the period.
   useEffect(() => {
-    fetchMetrics(reportingMonthRange())
-  }, [fetchMetrics])
+    setDateRange(urlRange)
+    fetchMetrics(urlRange)
+  }, [fetchMetrics, urlRange])
 
   function handleApplyRange() {
-    fetchMetrics(dateRange)
+    const next = { from: dateRange.from ?? '', to: dateRange.to ?? '' }
+    // Same range as the URL: just reload it.
+    if (next.from === urlRange.from && next.to === urlRange.to) fetchMetrics(urlRange)
+    else setUrlRange(next)
   }
 
   // `DateRangePicker` works in terms of `Date`s; `dateRange` itself (and the
@@ -364,6 +369,12 @@ export default function SocialPage() {
     }),
     [dateRange.from, dateRange.to],
   )
+
+  // A quick period loads at once; dates picked in the calendar wait for Apply.
+  function handlePeriodSelect(range: MonthRange) {
+    setDateRange(range)
+    setUrlRange(range)
+  }
 
   function handleRangeChange(next: DateRangeValue) {
     setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
@@ -403,11 +414,20 @@ export default function SocialPage() {
   // page isn't showing the "connect HubSpot" empty state — mirrors the
   // Website page's convention of putting the filter into the shared TopBar
   // via `usePageHeader`'s `actions` slot.
+  // Shown beside each change badge, e.g. "vs Q2 2026".
+  const compareLabel = metrics && previousMetrics ? comparisonLabel(metrics.range) : null
+
   const showDateRangeControls = Boolean(currentProject) && status !== 'not-connected'
   usePageHeader(
     'Social',
     showDateRangeControls ? (
       <>
+        <PeriodSelect
+          from={dateRange.from ?? ''}
+          to={dateRange.to ?? ''}
+          onSelect={handlePeriodSelect}
+          disabled={status === 'loading'}
+        />
         <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
         <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading'}>
           Apply
@@ -663,10 +683,8 @@ export default function SocialPage() {
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">Data note:</span>
             <span>
-              HubSpot social-sourced contacts for {metrics.range.from} to {metrics.range.to}.
-              {isOverviewMonth(metrics.range.from, metrics.range.to)
-                ? ''
-                : ' This range is not the month shown on Overview.'}
+              HubSpot social-sourced contacts for {formatDate(metrics.range.from)} to {formatDate(metrics.range.to)}.{' '}
+              {comparisonNote(metrics.range, previousMetrics != null)}
             </span>
           </div>
 
@@ -682,6 +700,7 @@ export default function SocialPage() {
               label="Total Social Contacts"
               value={formatNumber(metrics.summary.totalSocialContacts)}
               tone="positive"
+              comparedWith={compareLabel}
               change={compareMetric(
                 metrics.summary.totalSocialContacts,
                 previousMetrics?.summary.totalSocialContacts ?? null,
