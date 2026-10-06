@@ -143,11 +143,25 @@ export function comparablePreviousRange(from: string, to: string, today = report
   return quarter ? comparableQuarterPrevious(quarter.year, quarter.quarter, today) : null
 }
 
+// The two complete quarters before the one containing `today`, e.g. Q2–Q3
+// during Q4. The pages' default period.
+export function lastTwoQuartersRange(today = reportingToday()): MonthRange {
+  const year = Number(today.slice(0, 4))
+  const currentQuarter = Math.floor((Number(today.slice(5, 7)) - 1) / 3) + 1
+  // Quarters counted from year 0, so stepping back crosses years cleanly.
+  const twoBack = year * 4 + (currentQuarter - 1) - 2
+  const lastOne = twoBack + 1
+  return {
+    from: quarterRangeOf(Math.floor(twoBack / 4), (twoBack % 4) + 1).from,
+    to: quarterRangeOf(Math.floor(lastOne / 4), (lastOne % 4) + 1).to,
+  }
+}
+
 export type PeriodPreset = { id: string; label: string; range: MonthRange }
 
 // The quick periods offered next to the date picker: this month, last
 // month, this year's quarters so far (plus last year's Q4 while Q1 is the
-// only one), and year to date. Ranges run to the period's last day, like
+// only one), the last two complete quarters, and year to date. Ranges run to the period's last day, like
 // the month ranges the pages already use.
 export function periodPresets(today = reportingToday()): PeriodPreset[] {
   const year = Number(today.slice(0, 4))
@@ -172,6 +186,7 @@ export function periodPresets(today = reportingToday()): PeriodPreset[] {
     { id: 'this-month', label: 'This month', range: thisMonth },
     { id: 'last-month', label: 'Last month', range: lastMonth },
     ...quarters,
+    { id: 'last-2-quarters', label: 'Last 2 quarters', range: lastTwoQuartersRange(today) },
     { id: 'ytd', label: 'Year to date', range: { from: `${year}-01-01`, to: today } },
   ]
 }

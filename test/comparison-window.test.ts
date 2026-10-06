@@ -90,17 +90,27 @@ describe('quarter comparisons', () => {
 describe('periodPresets', () => {
   it('lists this year’s quarters so far, the current one marked', () => {
     const labels = periodPresets('2026-10-05').map((p) => p.label)
-    assert.deepEqual(labels, ['This month', 'Last month', 'Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026 (so far)', 'Year to date'])
+    assert.deepEqual(labels, ['This month', 'Last month', 'Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026 (so far)', 'Last 2 quarters', 'Year to date'])
   })
 
   it('adds last year’s Q4 while Q1 is the only quarter', () => {
     const labels = periodPresets('2027-01-10').map((p) => p.label)
-    assert.deepEqual(labels, ['This month', 'Last month', 'Q4 2026', 'Q1 2027 (so far)', 'Year to date'])
+    assert.deepEqual(labels, ['This month', 'Last month', 'Q4 2026', 'Q1 2027 (so far)', 'Last 2 quarters', 'Year to date'])
+  })
+
+  it('covers the two complete quarters before the current one', () => {
+    const range = (today: string) => periodPresets(today).find((p) => p.id === 'last-2-quarters')?.range
+    assert.deepEqual(range('2026-10-06'), { from: '2026-04-01', to: '2026-09-30' })
+    // Across a year boundary: in Q1 2027, Q3 and Q4 2026.
+    assert.deepEqual(range('2027-01-10'), { from: '2026-07-01', to: '2026-12-31' })
+    // In Q2, last year's Q4 and this year's Q1.
+    assert.deepEqual(range('2027-05-15'), { from: '2026-10-01', to: '2027-03-31' })
   })
 
   it('recognises a range that is a preset', () => {
     assert.equal(matchPeriodPreset('2026-07-01', '2026-09-30', '2026-10-05')?.label, 'Q3 2026')
     assert.equal(matchPeriodPreset('2026-07-03', '2026-09-30', '2026-10-05'), null)
+    assert.equal(matchPeriodPreset('2026-04-01', '2026-09-30', '2026-10-05')?.label, 'Last 2 quarters')
   })
 })
 

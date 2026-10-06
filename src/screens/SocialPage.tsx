@@ -184,7 +184,7 @@ export default function SocialPage() {
   const { idToken } = useAuth()
   const { currentProject, loading: projectLoading, createProject } = useProject()
 
-  // The applied period lives in the URL (this month when there's none).
+  // The applied period lives in the URL (the last two complete quarters when there's none).
   const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
   // The picker's dates. Apply, or a quick period, puts them in the URL.
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
