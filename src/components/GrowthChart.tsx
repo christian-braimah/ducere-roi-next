@@ -58,6 +58,7 @@ export default function GrowthChart({
   type = 'line',
   xKey = 'month',
   granularity = 'month',
+  sparse = false,
 }: {
   data: TrendPoint[]
   series: TrendSeries[]
@@ -67,6 +68,11 @@ export default function GrowthChart({
   xKey?: string
   /** How the buckets are labelled: by day, week or month. */
   granularity?: Granularity
+  /**
+   * Values exist only in some buckets (e.g. a rate in weeks something was
+   * sent): draw a dot on each and join them across the empty buckets.
+   */
+  sparse?: boolean
 }) {
   const maxValue = useMemo(
     () => {
@@ -172,7 +178,8 @@ export default function GrowthChart({
             type="monotone"
             stroke={item.color}
             strokeWidth={2}
-            dot={data.length === 1}
+            dot={sparse ? { r: 3, fill: item.color } : data.length === 1}
+            connectNulls={sparse}
             activeDot={{ r: 4 }}
           />
         ))}
