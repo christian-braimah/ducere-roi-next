@@ -231,6 +231,149 @@ export async function getWebsiteMetrics(
   }
 }
 
+export type BlogPost = {
+  /** Normalised path, e.g. "/blog/beyond-60-40-modern-portfolio-construction". */
+  path: string
+  title: string
+  url: string | null
+  views: number
+  /** Active users who read it. */
+  readers: number
+  /** Average engagement time per reader, in seconds. */
+  avgEngagementSeconds: number
+  /** Sessions that started on the post (arrived from search, email, social). */
+  entrances: number
+  /** The first day GA4 recorded a view of the post ('YYYY-MM-DD'): roughly when it was published. */
+  firstViewed: string | null
+}
+
+// How far back to look for a post's first view. GA4 property history for
+// this site is shorter than this, so older posts just read as "before".
+const BLOG_FIRST_VIEW_LOOKBACK = '730daysAgo'
+
+// One post can show up under several paths (".html", a trailing slash, an
+// old /insights/ address, upper case); they're counted as one.
+function blogKey(path: string): string {
+  return path
+    .split('?')[0]
+    .toLowerCase()
+    .replace(/\.html$/, '')
+    .replace(/\/$/, '')
+    .replace(/^\/insights\//, '/blog/')
+}
+
+// Per-post performance for blog posts (pages under /blog/) in the range,
+// busiest first. Readers are summed across a post's path variants, which
+// can count someone twice if they hit two variants; rare in practice.
+export async function getBlogPerformance(
+  propertyId: string,
+  { startDate, endDate }: { startDate: string; endDate: string },
+): Promise<BlogPost[]> {
+  const blogPaths = (fieldName: string) => ({
+    orGroup: {
+      expressions: ['/blog/', '/insights/'].map((value) => ({
+        filter: { fieldName, stringFilter: { matchType: 'BEGINS_WITH' as const, value } },
+      })),
+    },
+  })
+  // Entrances come from the landing-page report: GA4's `entrances` metric
+  // isn't available through the Data API for this property.
+  const [[report], [landings], [firstViews]] = await Promise.all([
+    analyticsDataClient.runReport({
+      property: `properties/${propertyId}`,
+      dateRanges: [{ startDate, endDate }],
+      dimensions: [{ name: 'pagePath' }, { name: 'pageTitle' }, { name: 'hostName' }],
+      metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }, { name: 'userEngagementDuration' }],
+      dimensionFilter: blogPaths('pagePath'),
+      orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }],
+      limit: 500,
+    }),
+    analyticsDataClient.runReport({
+      property: `properties/${propertyId}`,
+      dateRanges: [{ startDate, endDate }],
+      dimensions: [{ name: 'landingPage' }],
+      metrics: [{ name: 'sessions' }],
+      dimensionFilter: blogPaths('landingPage'),
+      limit: 500,
+    }),
+    // Views per post per day over two years, for each post's first day:
+    // without it a post published mid-period looks like it grew, when the
+    // earlier period just had fewer days of it.
+    analyticsDataClient.runReport({
+      property: `properties/${propertyId}`,
+      dateRanges: [{ startDate: BLOG_FIRST_VIEW_LOOKBACK, endDate }],
+      dimensions: [{ name: 'pagePath' }, { name: 'date' }],
+      metrics: [{ name: 'screenPageViews' }],
+      dimensionFilter: blogPaths('pagePath'),
+      limit: 25000,
+    }),
+  ])
+  const firstViewedByPost = new Map<string, string>()
+  for (const row of firstViews.rows || []) {
+    const key = blogKey(String(row.dimensionValues?.[0]?.value || ''))
+    const raw = String(row.dimensionValues?.[1]?.value || '')
+    const date = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`
+    const known = firstViewedByPost.get(key)
+    if (!known || date < known) firstViewedByPost.set(key, date)
+  }
+  const entrancesByPost = new Map<string, number>()
+  for (const row of landings.rows || []) {
+    const key = blogKey(String(row.dimensionValues?.[0]?.value || ''))
+    entrancesByPost.set(key, (entrancesByPost.get(key) ?? 0) + (Number(row.metricValues?.[0]?.value) || 0))
+  }
+
+  const posts = new Map<string, BlogPost & { engagement: number; topViews: number }>()
+  for (const row of report.rows || []) {
+    const rawPath = String(row.dimensionValues?.[0]?.value || '')
+    const key = blogKey(rawPath)
+    if (key === '/blog' || key === '') continue
+    const views = Number(row.metricValues?.[0]?.value) || 0
+    const readers = Number(row.metricValues?.[1]?.value) || 0
+    const engagement = Number(row.metricValues?.[2]?.value) || 0
+    const title = String(row.dimensionValues?.[1]?.value || '').trim()
+    // A mistyped or removed address serves the 404 page: not a post.
+    if (/not.?found/i.test(title)) continue
+    const host = String(row.dimensionValues?.[2]?.value || '')
+    const post = posts.get(key)
+    if (!post) {
+      posts.set(key, {
+        path: key,
+        title: title && title !== '(not set)' ? title : key,
+        url: pageUrl(host, key),
+        views,
+        readers,
+        engagement,
+        entrances: entrancesByPost.get(key) ?? 0,
+        avgEngagementSeconds: 0,
+        firstViewed: null,
+        topViews: views,
+      })
+      continue
+    }
+    post.views += views
+    post.readers += readers
+    post.engagement += engagement
+    // The busiest variant's title and address stand for the post.
+    if (views > post.topViews && title && title !== '(not set)') {
+      post.topViews = views
+      post.title = title
+      post.url = pageUrl(host, key)
+    }
+  }
+  return [...posts.values()]
+    .map((post) => ({
+      path: post.path,
+      title: post.title,
+      url: post.url,
+      views: post.views,
+      readers: post.readers,
+      avgEngagementSeconds: post.readers > 0 ? Math.round(post.engagement / post.readers) : 0,
+      entrances: post.entrances,
+      firstViewed: firstViewedByPost.get(post.path) ?? null,
+    }))
+    .sort((a, b) => b.views - a.views)
+}
+
 export type CityTraffic = {
   city: string
   region: string

@@ -71,9 +71,10 @@ export function getEnv(): Env {
     // a key the overview falls back to a template-written summary of the same
     // figures, so the rest of the app never depends on it.
     geminiApiKey: process.env.GEMINI_API_KEY || '',
-    // A "-latest" alias rather than a pinned version, so a retired model id
-    // doesn't break the overview; pin a specific id here if output drifts.
-    geminiModel: process.env.GEMINI_MODEL || 'gemini-flash-lite-latest',
+    // Flash rather than Flash-Lite: the overview has to reason across several
+    // figures (why something moved), which Lite does poorly. A "-latest"
+    // alias, so a retired model id doesn't break it; pin one if output drifts.
+    geminiModel: process.env.GEMINI_MODEL || 'gemini-flash-latest',
   })
 
   return cached

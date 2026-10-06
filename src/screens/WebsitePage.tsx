@@ -12,10 +12,12 @@ import { PeriodSelect } from '@/components/PeriodSelect'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { PagePreviewLink } from '@/components/PagePreviewLink'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
+import { ChangeBadge } from '@/components/overview/ChangeBadge'
 import {
   connectGoogleAnalytics,
   getSyncStatus,
   getWebsiteMetrics,
+  type BlogPost,
   type CityTraffic,
   type ChartGranularity,
   type DateRange,
@@ -371,6 +373,94 @@ function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
         ) : null}
         <ShowMoreFooter {...rows} />
       </CardContent>
+    </Card>
+  )
+}
+
+// "1:31" for 91 seconds.
+function formatDuration(seconds: number) {
+  const minutes = Math.floor(seconds / 60)
+  return `${minutes}:${String(Math.round(seconds % 60)).padStart(2, '0')}`
+}
+
+// Per-post performance for the blog (pages under /blog/), busiest first,
+// 8 at a time. Views carry a change badge against the same post in the
+// previous period, when there is one.
+function BlogPerformanceCard({
+  posts,
+  previous,
+  previousFrom,
+  comparedWith,
+}: {
+  posts: BlogPost[]
+  previous: BlogPost[] | null
+  /** First day of the comparison period, when there is one. */
+  previousFrom: string | null
+  comparedWith: string | null
+}) {
+  const rows = useShowMore(posts)
+  const previousViews = new Map((previous ?? []).map((post) => [post.path, post.views]))
+  const totalViews = posts.reduce((sum, post) => sum + post.views, 0)
+  const totalEntrances = posts.reduce((sum, post) => sum + post.entrances, 0)
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Blog Performance</CardTitle>
+        <CardDescription>
+          {posts.length > 0
+            ? `${posts.length} ${posts.length === 1 ? 'post' : 'posts'} read: ${formatNumber(totalViews)} views, and ${formatNumber(totalEntrances)} visits that started on a post.`
+            : 'No blog posts were read in this period.'}
+          {comparedWith && previous ? ` Changes ${comparedWith}.` : ''}
+        </CardDescription>
+      </CardHeader>
+      {posts.length > 0 ? (
+        <CardContent className="flex flex-col gap-3">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Post</TableHead>
+                <TableHead>Views</TableHead>
+                <TableHead>Readers</TableHead>
+                <TableHead title="Average engagement time per reader">Avg. Time</TableHead>
+                <TableHead title="Visits that started on this post, e.g. from search, email or LinkedIn">Entrances</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.shown.map((post) => {
+                // Only compare a post that was live for the whole previous period;
+                // one first read partway through had fewer days to collect views.
+                const liveAllPrevious = previousFrom != null && post.firstViewed != null && post.firstViewed <= previousFrom
+                const change =
+                  previous && liveAllPrevious
+                    ? compareMetric(post.views, previousViews.get(post.path) ?? null, 'count', 'upIsGood')
+                    : null
+                return (
+                  <TableRow key={post.path}>
+                    <TableCell className="font-medium">
+                      <PageTitleLink title={post.title} url={post.url} />
+                      <span className="mt-0.5 block text-xs font-normal break-all text-muted-foreground">
+                        {post.path}
+                        {post.firstViewed && !liveAllPrevious ? ` · First read ${formatDate(post.firstViewed)}` : ''}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <span className="flex flex-wrap items-center gap-2">
+                        {formatNumber(post.views)}
+                        {change ? <ChangeBadge change={change} /> : null}
+                      </span>
+                    </TableCell>
+                    <TableCell>{formatNumber(post.readers)}</TableCell>
+                    <TableCell>{formatDuration(post.avgEngagementSeconds)}</TableCell>
+                    <TableCell>{formatNumber(post.entrances)}</TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+          <ShowMoreFooter {...rows} />
+        </CardContent>
+      ) : null}
     </Card>
   )
 }
@@ -871,6 +961,15 @@ export default function WebsitePage() {
               </Table>
             </CardContent>
           </Card>
+
+          {metrics.blogs ? (
+            <BlogPerformanceCard
+              posts={metrics.blogs}
+              previous={previousMetrics?.blogs ?? null}
+              previousFrom={previousMetrics?.range.from ?? null}
+              comparedWith={compareLabel}
+            />
+          ) : null}
 
           {metrics.usersByCity && metrics.usersByCity.length > 0 ? <UsersByCityCard cities={metrics.usersByCity} /> : null}
 

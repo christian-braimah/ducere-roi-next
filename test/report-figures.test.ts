@@ -195,3 +195,14 @@ describe('compareMetric for rates', () => {
     assert.equal(compareMetric(6.6, 6.6, 'percent', 'upIsGood')?.direction, 'flat')
   })
 })
+
+describe('compareMetric for cents and ratios', () => {
+  it('keeps cents when judging a cost per click', () => {
+    assert.equal(compareMetric(2.4, 2.13, 'usdCents', 'downIsGood')?.direction, 'up')
+    assert.equal(compareMetric(2.13, 9.56, 'usdCents', 'downIsGood')?.good, true)
+  })
+
+  it('keeps one decimal for ratios', () => {
+    assert.equal(compareMetric(0.6, 0.5, 'ratio', 'upIsGood')?.direction, 'up')
+  })
+})

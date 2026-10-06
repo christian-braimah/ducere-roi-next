@@ -95,8 +95,24 @@ export type CityTraffic = {
   inServiceArea: boolean
 }
 
+export type BlogPost = {
+  path: string
+  title: string
+  url: string | null
+  views: number
+  readers: number
+  /** Average engagement time per reader, in seconds. */
+  avgEngagementSeconds: number
+  /** Sessions that started on the post. */
+  entrances: number
+  /** First day GA4 recorded a view ('YYYY-MM-DD'): roughly its publish date. */
+  firstViewed: string | null
+}
+
 export type WebsiteMetrics = {
   range: MetricsDateRange
+  /** Blog posts read in the range, busiest first; null when the report couldn't be read. */
+  blogs: BlogPost[] | null
   /** Null when the city report couldn't be read. */
   usersByCity: CityTraffic[] | null
   summary: WebsiteSummary

@@ -11,9 +11,16 @@ export const METRIC_GROUPS: { key: string; label: string; metrics: MetricKey[] }
   {
     key: 'social',
     label: 'Social',
-    metrics: ['linkedinNewFollowers', 'linkedinPageViews', 'linkedinImpressions'],
+    metrics: [
+      'linkedinNewFollowers',
+      'linkedinPageViews',
+      'linkedinImpressions',
+      'linkedinPosts',
+      'linkedinImpressionsPerPost',
+      'linkedinEngagementRate',
+    ],
   },
-  { key: 'ads', label: 'Ads', metrics: ['adsSpend'] },
+  { key: 'ads', label: 'Ads', metrics: ['adsSpend', 'adsClicks', 'adsClickThroughRate'] },
   {
     key: 'leads',
     label: 'Leads & Cost',
@@ -21,19 +28,27 @@ export const METRIC_GROUPS: { key: string; label: string; metrics: MetricKey[] }
   },
 ]
 
-// Metrics left out of the quarter comparison table. The bot estimate still
-// goes to the AI so it can caveat website numbers; the rest were retired
-// but can still appear in an overview saved before they were.
-const NOT_IN_TABLE = new Set(['websiteLikelyBotUsers', 'socialContacts', 'adsClicks', 'adsConversions', 'linkedinReach'])
+// Metrics left out of the quarter comparison table. The bot estimate and
+// the derived ratios still go to the AI, to caveat and explain changes; the
+// rest were retired but can still appear in an overview saved before.
+const NOT_IN_TABLE = new Set([
+  'websiteLikelyBotUsers',
+  'websiteBotShare',
+  'websiteFormsPer1kVisitors',
+  'adsCostPerClick',
+  'socialContacts',
+  'adsConversions',
+  'linkedinReach',
+])
 
 /** Whether a metric is shown in the quarter comparison table. */
 export function shownInTable(key: string): boolean {
   return !NOT_IN_TABLE.has(key)
 }
 
-/** Whether the AI overview may show a point about this metric (retired ones are dropped). */
+/** Whether the AI overview may list this metric as a high or low: only table metrics. */
 export function shownInOverview(key: string): boolean {
-  return key === 'websiteLikelyBotUsers' || shownInTable(key)
+  return shownInTable(key)
 }
 
 // The facts' metrics split into those sections, in section order, dropping

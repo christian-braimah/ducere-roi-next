@@ -2,6 +2,7 @@
 
 import { formatDate } from '@/lib/formatDate'
 import { useState } from 'react'
+import { Info } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import type { MetricFacts, QuarterFacts, QuarterValue } from '@/lib/aiOverview/types'
 import { groupMetrics, shownInTable } from '@/lib/aiOverview/groups'
@@ -85,6 +86,18 @@ function QuarterChart({ facts }: { facts: QuarterFacts }) {
   )
 }
 
+// An ⓘ beside a metric's name that shows what it means on hover.
+function DefinitionHint({ text }: { text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span />} className="ml-1 inline-flex cursor-help align-middle text-muted-foreground">
+        <Info className="size-3.5" aria-label="What this means" />
+      </TooltipTrigger>
+      <TooltipContent className="max-w-72">{text}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
   const facts = {
     ...source,
@@ -150,6 +163,7 @@ export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
                             {metric.kind === 'manual' || metric.kind === 'imported' ? (
                               <span className="ml-1 text-muted-foreground">({metric.kind})</span>
                             ) : null}
+                            {metric.definition ? <DefinitionHint text={metric.definition} /> : null}
                           </TableCell>
                           {metric.values.map((value, i) => (
                             <TableCell

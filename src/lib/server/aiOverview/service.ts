@@ -10,6 +10,7 @@ import type { AiOverview } from '@/lib/aiOverview/types'
 import { AppError } from '../AppError'
 import * as periodsService from '../periods.service'
 import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
+import * as overviewNotesRepo from '../firestore/overviewNotes.repo'
 import * as aiOverviewsRepo from '../firestore/aiOverviews.repo'
 import * as linkedinImportsRepo from '../firestore/linkedinImports.repo'
 import { pendingQuarter, quarterRange, todayIso } from '../quarters'
@@ -43,11 +44,12 @@ export async function getAiOverview({
   const year = pending?.quarter === 1 && pending.year === requestedYear ? requestedYear - 1 : requestedYear
 
   // The previous Q4 is included because it's Q1's comparison baseline.
-  const [periods, outcomes, stored, linkedinImports] = await Promise.all([
+  const [periods, outcomes, stored, linkedinImports, teamNotes] = await Promise.all([
     periodsService.listPeriods(projectId),
     leadOutcomesRepo.getAll(),
     aiOverviewsRepo.get(projectId, year),
     linkedinImportsRepo.listImports(projectId),
+    overviewNotesRepo.get(projectId, year),
   ])
   const relevantPeriods = periods.filter((p) => p.id >= `${year - 1}-10` && p.id <= `${year}-12`)
   // Anything besides period docs that feeds the figures: lead outcomes, and
@@ -60,7 +62,9 @@ export async function getAiOverview({
       .map(([kind, imported]) => [kind, imported.uploadedAt])
       .sort(),
   })
-  const inputsKey = sha1({ relevantPeriods, inputsVersion })
+  // Team notes change the narrative, not the figures, so they're in the
+  // overview's key but not in the raw figures' cache key (inputsVersion).
+  const inputsKey = sha1({ relevantPeriods, inputsVersion, teamNotes })
   const yearStillLive = quarterRange(year, 4).to >= today
 
   if (stored && !force) {
@@ -86,8 +90,16 @@ export async function getAiOverview({
     inputsVersion,
     cache: stored?.rawCache ?? {},
   })
-  const { narrative, source, model } = await generateNarrative(facts)
-  const overview: AiOverview = { facts, narrative, source, model, generatedAt: new Date().toISOString() }
+  const notesForFocus = teamNotes[facts.focus.key]?.trim() || null
+  const { narrative, source, model } = await generateNarrative(facts, notesForFocus)
+  const overview: AiOverview = {
+    facts,
+    narrative,
+    teamNotes: notesForFocus,
+    source,
+    model,
+    generatedAt: new Date().toISOString(),
+  }
 
   await aiOverviewsRepo.set(projectId, year, { overview, rawCache, inputsKey, dayKey: today })
   return overview

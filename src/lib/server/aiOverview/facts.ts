@@ -19,7 +19,7 @@ import * as googleAnalyticsService from '../google-analytics/googleAnalytics.ser
 import * as googleAdsService from '../google-ads/googleAds.service'
 import { coverageOf, partialCoverageNote, type Coverage } from '../google-ads/coverage'
 import type { LinkedInImport } from '../linkedin/parseImport'
-import { sumDailyInRange, type DailyRow } from '@/lib/linkedinDaily'
+import { postStatsInRange, sumDailyInRange, type DailyRow, type PostRow } from '@/lib/linkedinDaily'
 import {
   monthIdsInRange,
   pendingQuarter,
@@ -54,8 +54,8 @@ type Sources = {
   ads: Awaited<ReturnType<typeof googleAdsService.getDiscoveredTables>> | null
   /** The days the BigQuery export holds; spend outside them is unknown, not zero. */
   adsCoverage: Coverage | null
-  /** Daily rows from each uploaded LinkedIn Page Analytics export, if any. */
-  linkedin: { followers?: DailyRow[]; visitors?: DailyRow[]; content?: DailyRow[] }
+  /** Daily rows from each uploaded LinkedIn Page Analytics export, plus the content export's posts. */
+  linkedin: { followers?: DailyRow[]; visitors?: DailyRow[]; content?: DailyRow[]; posts?: PostRow[] }
   unavailable: string[]
 }
 
@@ -66,14 +66,21 @@ type MetricDef = {
   kind: MetricKind
   polarity: MetricPolarity
   source: 'periods' | 'hubspot' | 'ga' | 'ads' | 'computed' | 'linkedinFollowers' | 'linkedinVisitors' | 'linkedinContent'
+  /** Shown beside the metric and given to the AI, for figures that need explaining. */
+  definition?: string
 }
+
+// How a qualified lead is counted (see lib/server/qualifiedLead.ts), and why
+// it's the number that matters.
+const QUALIFIED_LEAD_DEFINITION =
+  'A contact with a phone number, an email address and a city in our Orange County or Clark County service area: a reachable prospect we can actually serve, unlike raw form fills.'
 
 // Order here is the order the comparison table shows. Both spend figures
 // are shown, matching GET /overview's single shared view.
 const METRIC_DEFS: MetricDef[] = [
   { key: 'investment', label: 'Total investment', unit: 'usd', kind: 'manual', polarity: 'neutral', source: 'periods' },
   { key: 'mediaSpend', label: 'Media spend', unit: 'usd', kind: 'computed', polarity: 'neutral', source: 'computed' },
-  { key: 'qualifiedLeads', label: 'Qualified leads', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
+  { key: 'qualifiedLeads', label: 'Qualified leads', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot', definition: QUALIFIED_LEAD_DEFINITION },
   { key: 'costPerLead', label: 'Cost per lead, all in', unit: 'usd', kind: 'computed', polarity: 'downIsGood', source: 'computed' },
   { key: 'mediaCostPerLead', label: 'Cost per lead, media only', unit: 'usd', kind: 'computed', polarity: 'downIsGood', source: 'computed' },
   { key: 'becameClient', label: 'Leads marked became client', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
@@ -87,7 +94,21 @@ const METRIC_DEFS: MetricDef[] = [
   { key: 'linkedinNewFollowers', label: 'LinkedIn new followers', unit: 'count', kind: 'imported', polarity: 'upIsGood', source: 'linkedinFollowers' },
   { key: 'linkedinPageViews', label: 'LinkedIn page views', unit: 'count', kind: 'imported', polarity: 'upIsGood', source: 'linkedinVisitors' },
   { key: 'linkedinImpressions', label: 'LinkedIn post impressions', unit: 'count', kind: 'imported', polarity: 'upIsGood', source: 'linkedinContent' },
+  { key: 'linkedinPosts', label: 'LinkedIn posts published', unit: 'count', kind: 'imported', polarity: 'upIsGood', source: 'linkedinContent' },
+  // Per post, over the posts published in the quarter (each post's own figures).
+  { key: 'linkedinImpressionsPerPost', label: 'Impressions per post', unit: 'count', kind: 'imported', polarity: 'upIsGood', source: 'linkedinContent' },
+  {
+    key: 'linkedinEngagementRate',
+    label: 'LinkedIn engagement rate',
+    unit: 'percent',
+    kind: 'imported',
+    polarity: 'upIsGood',
+    source: 'linkedinContent',
+    definition: 'Likes, comments and reposts per impression, on posts published in the quarter.',
+  },
   { key: 'adsSpend', label: 'Google Ads spend', unit: 'usd', kind: 'live', polarity: 'neutral', source: 'ads' },
+  { key: 'adsClicks', label: 'Google Ads clicks', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ads' },
+  { key: 'adsClickThroughRate', label: 'Google Ads click-through rate', unit: 'percent', kind: 'live', polarity: 'upIsGood', source: 'ads' },
 ]
 
 async function resolveSources(uid: string, linkedinImports: Record<string, LinkedInImport>): Promise<Sources> {
@@ -97,7 +118,13 @@ async function resolveSources(uid: string, linkedinImports: Record<string, Linke
     const imported = linkedinImports[kind]
     return imported && 'daily' in imported ? (imported.daily as DailyRow[]) : undefined
   }
-  const linkedin = { followers: dailyOf('followers'), visitors: dailyOf('visitors'), content: dailyOf('content') }
+  const content = linkedinImports.content
+  const linkedin = {
+    followers: dailyOf('followers'),
+    visitors: dailyOf('visitors'),
+    content: dailyOf('content'),
+    posts: content && 'posts' in content ? (content.posts as PostRow[]) : undefined,
+  }
   if (!linkedin.followers && !linkedin.visitors && !linkedin.content) {
     unavailable.push('No LinkedIn exports have been imported, so LinkedIn figures are left out.')
   }
@@ -185,7 +212,13 @@ async function collectRaw(
   // the same ones the Social page sums.
   if (sources.linkedin.followers) raw.linkedinNewFollowers = sumDailyInRange(sources.linkedin.followers, 'totalFollowers', range)
   if (sources.linkedin.visitors) raw.linkedinPageViews = sumDailyInRange(sources.linkedin.visitors, 'totalPageViewsTotal', range)
-  if (sources.linkedin.content) raw.linkedinImpressions = sumDailyInRange(sources.linkedin.content, 'impressionsTotal', range)
+  if (sources.linkedin.content) {
+    raw.linkedinImpressions = sumDailyInRange(sources.linkedin.content, 'impressionsTotal', range)
+    const postStats = postStatsInRange(sources.linkedin.posts, sources.linkedin.content, range)
+    raw.linkedinPosts = postStats.posts
+    raw.linkedinImpressionsPerPost = postStats.impressionsPerPost
+    raw.linkedinEngagementRate = postStats.engagementRate
+  }
 
   const tasks: Promise<void>[] = []
 
@@ -252,16 +285,27 @@ async function collectRaw(
     const { datasetId, campaignStatsTable } = sources.ads
     const coverage = sources.adsCoverage
 
-    // Spend is built month by month: the export where it covers the whole
-    // month, otherwise a monthly figure entered by hand (e.g. from a Google
-    // Ads report), otherwise whatever part the export has, flagged.
+    // Spend, clicks and click-through rate are built month by month: the
+    // export where it covers the whole month, otherwise monthly figures
+    // entered by hand (e.g. imported from a Google Ads report), otherwise
+    // whatever part the export has, flagged.
     tasks.push(
       (async () => {
         const daily = covered === 'none' ? [] : await googleAdsService.getDailySpend(datasetId, campaignStatsTable, range)
-        const exportByMonth = new Map<string, number>()
-        for (const day of daily) exportByMonth.set(day.date.slice(0, 7), (exportByMonth.get(day.date.slice(0, 7)) ?? 0) + day.cost)
+        const exportByMonth = new Map<string, { cost: number; clicks: number; impressions: number }>()
+        for (const day of daily) {
+          const month = exportByMonth.get(day.date.slice(0, 7)) ?? { cost: 0, clicks: 0, impressions: 0 }
+          month.cost += day.cost
+          month.clicks += day.clicks
+          month.impressions += day.impressions
+          exportByMonth.set(day.date.slice(0, 7), month)
+        }
         let total = 0
         let known = 0
+        // Clicks and click-through rate need those figures for every month.
+        let clicks = 0
+        let impressions = 0
+        let clicksKnown = true
         const partialMonths: string[] = []
         const missing: string[] = []
         for (const monthRange of splitRangeByMonth(range)) {
@@ -269,12 +313,23 @@ async function collectRaw(
           const monthCovered = coverageOf(monthRange, coverage)
           const period = periodsById.get(monthId)
           const manual = period && amountEntered(storedSpend(period).googleAds, period.googleAdsSet)
+          const fromExport = exportByMonth.get(monthId) ?? { cost: 0, clicks: 0, impressions: 0 }
           if (monthCovered === 'all') {
-            total += exportByMonth.get(monthId) ?? 0
+            total += fromExport.cost
+            clicks += fromExport.clicks
+            impressions += fromExport.impressions
           } else if (manual) {
             total += Number(storedSpend(period).googleAds) || 0
+            if (typeof period.googleAdsClicks === 'number' && typeof period.googleAdsImpressions === 'number') {
+              clicks += period.googleAdsClicks
+              impressions += period.googleAdsImpressions
+            } else {
+              clicksKnown = false
+            }
           } else if (monthCovered === 'part') {
-            total += exportByMonth.get(monthId) ?? 0
+            total += fromExport.cost
+            clicks += fromExport.clicks
+            impressions += fromExport.impressions
             partialMonths.push(monthId)
           } else {
             missing.push(monthLabel.format(new Date(`${monthId}-01T00:00:00Z`)))
@@ -288,9 +343,21 @@ async function collectRaw(
           ...(missing.length > 0 ? [`No Google Ads figure for ${missing.join(', ')}`] : []),
         ]
         raw.adsSpend = known === 0 ? { value: null, note: notes.join('. ') } : { value: total, ...(notes.length ? { note: notes.join('. ') } : {}) }
+        const noteFields = notes.length ? { note: notes.join('. ') } : {}
+        if (known === 0 || !clicksKnown) {
+          const note = notes.join('. ') || 'Clicks not entered'
+          raw.adsClicks = { value: null, note }
+          raw.adsClickThroughRate = { value: null, note }
+        } else {
+          raw.adsClicks = { value: clicks, ...noteFields }
+          raw.adsClickThroughRate =
+            impressions > 0 ? { value: (clicks / impressions) * 100, ...noteFields } : { value: null, note: 'No impressions' }
+        }
       })().catch((err) => {
         logFailure('Google Ads daily spend', range)(err)
         raw.adsSpend = { value: null, note: 'Unavailable' }
+        raw.adsClicks = { value: null, note: 'Unavailable' }
+        raw.adsClickThroughRate = { value: null, note: 'Unavailable' }
       }),
     )
   }
@@ -347,10 +414,91 @@ function hasFailures(raw: Raw): boolean {
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 const count = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const usdCents = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 })
+const ratio = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
 
 function formatValue(value: number, unit: MetricUnit): string {
   if (unit === 'percent') return `${value.toFixed(1)}%`
+  if (unit === 'usdCents') return usdCents.format(value)
+  if (unit === 'ratio') return ratio.format(value)
   return unit === 'usd' ? usd.format(value) : count.format(value)
+}
+
+// Ratios worked out from the metrics, so the AI can explain changes with
+// them ("forms per 1,000 visitors rose: the site converts better") rather
+// than pairing two raw totals. Computed here, never by the model, and not
+// shown as table rows.
+const DERIVED_DEFS: Array<{
+  key: MetricKey
+  label: string
+  unit: MetricUnit
+  polarity: MetricPolarity
+  from: [MetricKey, MetricKey]
+  calc: (top: number, bottom: number) => number | null
+  definition: string
+}> = [
+  {
+    key: 'websiteFormsPer1kVisitors',
+    label: 'Contact forms per 1,000 website visitors',
+    unit: 'ratio',
+    polarity: 'upIsGood',
+    from: ['contactFormSubmissions', 'websiteActiveUsers'],
+    calc: (forms, users) => (users > 0 ? (forms / users) * 1000 : null),
+    definition: 'How well the website turns visitors into enquiries, whatever the traffic level.',
+  },
+  {
+    key: 'adsCostPerClick',
+    label: 'Google Ads cost per click',
+    unit: 'usdCents',
+    polarity: 'downIsGood',
+    from: ['adsSpend', 'adsClicks'],
+    calc: (spend, clicks) => (clicks > 0 ? spend / clicks : null),
+    definition: 'What each ad click cost: how efficiently ad money bought visits.',
+  },
+  {
+    key: 'websiteBotShare',
+    label: 'Share of website users that look like bots',
+    unit: 'percent',
+    polarity: 'downIsGood',
+    from: ['websiteLikelyBotUsers', 'websiteActiveUsers'],
+    calc: (bots, users) => (users > 0 ? (bots / users) * 100 : null),
+    definition: 'How much of the website user count is likely crawlers rather than people.',
+  },
+]
+
+// The derived ratios for every quarter and the baseline, from metrics
+// already built. A ratio of incomplete figures carries their notes.
+function deriveMetrics(metrics: MetricFacts[], focusIndex: number): MetricFacts[] {
+  const byKey = new Map(metrics.map((m) => [m.key, m]))
+  return DERIVED_DEFS.flatMap((def): MetricFacts[] => {
+    const top = byKey.get(def.from[0])
+    const bottom = byKey.get(def.from[1])
+    if (!top || !bottom) return []
+    const combine = (a: QuarterValue | null, b: QuarterValue | null): QuarterValue => {
+      const value = a?.value != null && b?.value != null ? def.calc(a.value, b.value) : null
+      const note = [a?.note, b?.note].filter((n): n is string => !!n && n !== 'Not started').join('. ')
+      if (value == null) return { value: null, display: '—', note: note || 'Not enough data' }
+      return { value, display: formatValue(value, def.unit), ...(note ? { note } : {}) }
+    }
+    const values = top.values.map((value, i) => combine(value, bottom.values[i]))
+    const baseline = combine(top.baseline, bottom.baseline)
+    const current = values[focusIndex]
+    const comparable = top.change != null && bottom.change != null
+    return [
+      {
+        key: def.key,
+        label: def.label,
+        unit: def.unit,
+        kind: 'computed',
+        polarity: def.polarity,
+        values,
+        baseline,
+        change: comparable ? compareMetric(current.value, baseline.value, def.unit, def.polarity) : null,
+        definition: def.definition,
+        derived: true,
+      },
+    ]
+  })
 }
 
 function toQuarterValue(entry: { value: number | null; note?: string } | undefined, unit: MetricUnit): QuarterValue {
@@ -364,7 +512,7 @@ function dayCount(days: number): string {
 
 // Bump when the way raw figures are computed changes, so quarters frozen
 // under the old rules are recomputed.
-const RAW_VERSION = 10
+const RAW_VERSION = 12
 
 function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], inputsVersion: string): string {
   const relevant = months.map((m) => periodsById.get(m) ?? null)
@@ -468,8 +616,10 @@ export async function buildQuarterFacts({
           : compareMetric(current.value, baseline.value, def.unit, def.polarity),
       baseline,
       ...(lowVolume ? { lowVolume } : {}),
+      ...(def.definition ? { definition: def.definition } : {}),
     }
   })
+  metrics.push(...deriveMetrics(metrics, quarters.indexOf(focus)))
 
   return {
     facts: {
