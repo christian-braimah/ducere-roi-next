@@ -15,6 +15,10 @@ type Env = {
   ceoEmails: string[]
   geminiApiKey: string
   geminiModel: string
+  zoomAccountId: string
+  zoomClientId: string
+  zoomClientSecret: string
+  webflowApiToken: string
 }
 
 // Load-bearing for the whole API (Firebase project ID for Admin SDK init) —
@@ -75,6 +79,16 @@ export function getEnv(): Env {
     // figures (why something moved), which Lite does poorly. A "-latest"
     // alias, so a retired model id doesn't break it; pin one if output drifts.
     geminiModel: process.env.GEMINI_MODEL || 'gemini-flash-latest',
+    // Zoom Server-to-Server OAuth app credentials — one account-wide app, same
+    // model as hubspotServiceKey. Not in `required`: zoom/client.ts throws a
+    // clear error the moment something tries to call Zoom without them.
+    zoomAccountId: process.env.ZOOM_ACCOUNT_ID || '',
+    zoomClientId: process.env.ZOOM_CLIENT_ID || '',
+    zoomClientSecret: process.env.ZOOM_CLIENT_SECRET || '',
+    // Webflow site API token (CMS read-only), for the website's Videos
+    // collection on the Webinars page. Not in `required`: webflow/client.ts
+    // throws a clear error when it's missing.
+    webflowApiToken: process.env.WEBFLOW_API_TOKEN || '',
   })
 
   return cached
