@@ -319,6 +319,8 @@ export default function EmailPage() {
               xKey="period"
               granularity={trend.granularity}
               type={trendMetric === 'delivered' ? 'bar' : 'line'}
+              // Rates exist only in buckets with sends.
+              sparse
               ariaLabel={`Email ${TREND_METRICS[trendMetric].tab.toLowerCase()} by ${trend.granularity}`}
             />
           </CardContent>

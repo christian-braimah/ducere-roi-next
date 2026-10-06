@@ -4,7 +4,7 @@ import { Suspense, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { ChevronsUpDown, Globe, LayoutDashboard, LogOut, Mail, Megaphone, Share2 } from 'lucide-react'
+import { ChevronsUpDown, Globe, LayoutDashboard, LogOut, Mail, Megaphone, Share2, Video } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { DucereLogo } from '@/components/brand/DucereLogo'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -44,6 +44,7 @@ const navItems: NavEntry[] = [
   { label: 'Website', to: '/website', sharesPeriod: true, icon: <Globe /> },
   { label: 'Social', to: '/social', sharesPeriod: true, icon: <Share2 /> },
   { label: 'Email', to: '/email', sharesPeriod: true, icon: <Mail /> },
+  { label: 'Webinars', to: '/webinars', sharesPeriod: true, icon: <Video /> },
   { label: 'Advertising', to: '/ads', sharesPeriod: true, icon: <Megaphone /> },
 ]
 
