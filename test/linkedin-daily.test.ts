@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { sumDailyInRange } from '../src/lib/linkedinDaily.ts'
+import { postStatsInRange, sumDailyInRange } from '../src/lib/linkedinDaily.ts'
 
 const rows = [
   { date: '2026-06-30', totalFollowers: 5 },
@@ -35,5 +35,30 @@ describe('LinkedIn daily sums', () => {
   it('ignores rows without a parsed date and non-numeric cells', () => {
     const messy = [...rows, { date: 'Total', totalFollowers: 999 }, { date: '2026-07-02', totalFollowers: 'n/a' }]
     assert.equal(sumDailyInRange(messy, 'totalFollowers', { from: '2026-07-01', to: '2026-08-31' }).value, 5)
+  })
+})
+
+describe('postStatsInRange', () => {
+  const daily = [{ date: '2026-07-01', impressionsTotal: 10 }, { date: '2026-09-30', impressionsTotal: 10 }]
+  const posts = [
+    { createdDate: '2026-07-05', impressions: 300, likes: 6, comments: 2, reposts: 1 },
+    { createdDate: '2026-08-10', impressions: 100, likes: 2, comments: 0, reposts: 1 },
+    { createdDate: '2026-10-02', impressions: 50 },
+  ]
+
+  it('counts posts and averages impressions and engagement', () => {
+    const stats = postStatsInRange(posts, daily, { from: '2026-07-01', to: '2026-08-31' })
+    assert.deepEqual(stats.posts, { value: 2 })
+    assert.deepEqual(stats.impressionsPerPost, { value: 200 })
+    assert.deepEqual(stats.engagementRate, { value: 3 })
+  })
+
+  it('flags a range reaching the export end as still collecting', () => {
+    const stats = postStatsInRange(posts, daily, { from: '2026-07-01', to: '2026-09-30' })
+    assert.equal(stats.impressionsPerPost.note, 'Recent posts are still collecting impressions')
+  })
+
+  it('is missing without a content export', () => {
+    assert.equal(postStatsInRange(posts, undefined, { from: '2026-07-01', to: '2026-09-30' }).posts.value, null)
   })
 })

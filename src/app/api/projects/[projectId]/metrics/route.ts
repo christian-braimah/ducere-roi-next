@@ -94,12 +94,21 @@ export const GET = withApi<Context>(async (request, { params }) => {
     // week or month depending on its length.
     const growthPromise = metricsPromise.then(({ range }) => googleAnalyticsService.getWebsiteGrowth(propertyId, range))
     const channelPromise = metricsPromise.then(({ range }) => googleAnalyticsService.getTrafficByChannel(propertyId, range))
-    const [metrics, usersByCity, growth, channelGrowth, contactFormResult] = await Promise.all([
+    // Blog posts for the same range. Like the city card, a failure only
+    // hides the blog section.
+    const blogsPromise = metricsPromise.then(({ range }) =>
+      googleAnalyticsService.getBlogPerformance(propertyId, { startDate: range.from, endDate: range.to }).catch((err: unknown) => {
+        console.error('Website metrics: blog performance failed', err instanceof Error ? err.message : err)
+        return null
+      }),
+    )
+    const [metrics, usersByCity, growth, channelGrowth, contactFormResult, blogs] = await Promise.all([
       metricsPromise,
       citiesPromise,
       growthPromise,
       channelPromise,
       contactFormPromise,
+      blogsPromise,
     ])
 
     // Submissions bucketed to match the other charts (up to today).
@@ -121,7 +130,7 @@ export const GET = withApi<Context>(async (request, { params }) => {
 
     return NextResponse.json({
       provider,
-      metrics: { ...metrics, usersByCity, growth, channelGrowth, contactForm },
+      metrics: { ...metrics, usersByCity, blogs, growth, channelGrowth, contactForm },
     })
   }
 

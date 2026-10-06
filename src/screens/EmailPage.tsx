@@ -1,0 +1,345 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { toast } from 'sonner'
+import { useAuth } from '../context/AuthContext'
+import { useProject } from '../context/ProjectContext'
+import { usePageHeader } from '../context/PageHeaderContext'
+import StatCard from '../components/StatCard'
+import GrowthChart from '../components/GrowthChart'
+import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
+import { PeriodSelect } from '@/components/PeriodSelect'
+import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
+import { useUrlDateRange } from '@/hooks/useUrlDateRange'
+import { getEmailImport, uploadEmailExport, type EmailCampaign, type EmailImport } from '@/services/emailImportService'
+import type { DateRange } from '@/services/metricsService'
+import { compareMetric } from '@/lib/compare'
+import { emailPeriod, emailTrend } from '@/lib/emailStats'
+import { formatDate } from '@/lib/formatDate'
+import { comparisonNote, rangeSoFar, reportingToday, type MonthRange } from '@/lib/monthRange'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+
+const numberFormatter = new Intl.NumberFormat('en-US')
+
+function formatNumber(value: number) {
+  return numberFormatter.format(value)
+}
+
+function formatRate(value: number | null) {
+  return value == null ? '—' : `${value.toFixed(1)}%`
+}
+
+function toDateInputValue(date: Date) {
+  return date.toISOString().slice(0, 10)
+}
+
+// Parses 'yyyy-mm-dd' as a local calendar date (not UTC midnight) for the
+// shadcn DateRangePicker's Date-based API.
+function fromDateInputValue(value: string | undefined, fallback: Date): Date {
+  if (!value) return fallback
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(year, (month ?? 1) - 1, day ?? 1)
+}
+
+// The trend chart's metric choices.
+type TrendMetric = 'openRate' | 'clickRate' | 'delivered'
+const TREND_METRICS: Record<TrendMetric, { label: string; tab: string }> = {
+  openRate: { label: 'Open rate (%)', tab: 'Open rate' },
+  clickRate: { label: 'Click rate (%)', tab: 'Click rate' },
+  delivered: { label: 'Delivered', tab: 'Delivered' },
+}
+
+// Emails sent in the period, newest first, 8 at a time.
+function EmailsTable({ emails }: { emails: EmailCampaign[] }) {
+  const rows = useShowMore(emails)
+  return (
+    <div className="flex flex-col gap-3">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Email</TableHead>
+            <TableHead>Sent</TableHead>
+            <TableHead>Delivered</TableHead>
+            <TableHead>Open Rate</TableHead>
+            <TableHead>Click Rate</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.shown.map((email) => (
+            <TableRow key={`${email.sentAt}-${email.name}`}>
+              <TableCell className="max-w-96 truncate font-medium" title={email.name}>
+                {email.name}
+              </TableCell>
+              <TableCell>{formatDate(email.sentDate)}</TableCell>
+              <TableCell>{email.delivered == null ? '—' : formatNumber(email.delivered)}</TableCell>
+              <TableCell>{formatRate(email.openRate)}</TableCell>
+              <TableCell>{formatRate(email.clickRate)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <ShowMoreFooter {...rows} />
+    </div>
+  )
+}
+
+// Email marketing from HubSpot's email dashboard export, uploaded here the
+// same way LinkedIn exports are on the Social page. Everything below is
+// worked out from that upload in the browser.
+export default function EmailPage() {
+  const { idToken } = useAuth()
+  const { currentProject, loading: projectLoading } = useProject()
+
+  const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
+  // The picker's dates. Apply, or a quick period, puts them in the URL.
+  const [dateRange, setDateRange] = useState<DateRange>(urlRange)
+  const [trendMetric, setTrendMetric] = useState<TrendMetric>('openRate')
+
+  const [emailImport, setEmailImport] = useState<EmailImport | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [uploading, setUploading] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const fetchImport = useCallback(async () => {
+    if (!idToken || !currentProject) return
+    setLoading(true)
+    try {
+      setEmailImport(await getEmailImport(idToken, currentProject.id))
+    } catch {
+      setEmailImport(null)
+    } finally {
+      setLoading(false)
+    }
+  }, [idToken, currentProject])
+
+  useEffect(() => {
+    fetchImport()
+  }, [fetchImport])
+
+  // The picker follows the URL's range, so Back/Forward and moving between
+  // pages keep the period.
+  useEffect(() => {
+    setDateRange(urlRange)
+  }, [urlRange])
+
+  async function handleFileSelected(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !idToken || !currentProject) return
+    setUploading(true)
+    try {
+      const imported = await uploadEmailExport(idToken, currentProject.id, file)
+      toast.success(`Imported ${imported.emails.length} emails from "${file.name}".`)
+      setEmailImport(imported)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to import this file')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const dateRangePickerValue: DateRangeValue = useMemo(
+    () => ({
+      from: fromDateInputValue(dateRange.from, new Date()),
+      to: fromDateInputValue(dateRange.to, new Date()),
+    }),
+    [dateRange.from, dateRange.to],
+  )
+
+  function handlePeriodSelect(range: MonthRange) {
+    setDateRange(range)
+    setUrlRange(range)
+  }
+
+  usePageHeader(
+    'Email',
+    currentProject ? (
+      <>
+        <PeriodSelect from={dateRange.from ?? ''} to={dateRange.to ?? ''} onSelect={handlePeriodSelect} />
+        <DateRangePicker
+          range={dateRangePickerValue}
+          onRangeChange={(next) => setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })}
+        />
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => setUrlRange({ from: dateRange.from ?? '', to: dateRange.to ?? '' })}
+        >
+          Apply
+        </Button>
+      </>
+    ) : undefined,
+  )
+
+  // Emails sent in the applied period, newest first (the export is sorted).
+  const emailsInRange = useMemo(
+    () => (emailImport?.emails ?? []).filter((email) => email.sentDate >= urlRange.from && email.sentDate <= urlRange.to),
+    [emailImport, urlRange],
+  )
+
+  if (projectLoading) {
+    return (
+      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
+        <Spinner />
+      </main>
+    )
+  }
+
+  if (!currentProject) {
+    return (
+      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
+        <p className="text-muted-foreground">Create a project on the Overview page to get started.</p>
+      </main>
+    )
+  }
+
+  const today = reportingToday()
+  const exportedOn = emailImport ? emailImport.uploadedAt.slice(0, 10) : today
+  const firstSent = emailImport?.emails.at(-1)?.sentDate ?? null
+  const period = emailImport ? emailPeriod(emailImport.emails, urlRange, today, exportedOn, firstSent) : null
+  const trend = emailImport ? emailTrend(emailImport.emails, urlRange, today, exportedOn) : null
+  const chartPoints = (trend?.points ?? []).map((point) => ({
+    ...point,
+    // Rates to one decimal, so the tooltip reads "32.4", not "32.388…".
+    openRate: point.openRate == null ? null : Math.round(Number(point.openRate) * 10) / 10,
+    clickRate: point.clickRate == null ? null : Math.round(Number(point.clickRate) * 10) / 10,
+  }))
+  const runsPastExport = (urlRange.to < today ? urlRange.to : today) > exportedOn
+
+  return (
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
+      <header>
+        <p className="text-sm text-muted-foreground">
+          Email sends, opens and clicks from your HubSpot email export, for the selected date range.
+        </p>
+      </header>
+
+      {emailImport ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">Data note:</span>
+          <span>
+            {rangeSoFar(urlRange)}. {comparisonNote(urlRange, period?.previous != null)}
+            {runsPastExport ? ` Imported data runs to ${formatDate(exportedOn)} (last import).` : ''}
+          </span>
+        </div>
+      ) : null}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Email Performance</CardTitle>
+          <CardAction>
+            <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleFileSelected} />
+            <Button type="button" variant="outline" disabled={uploading} onClick={() => fileInputRef.current?.click()}>
+              {uploading ? 'Importing...' : 'Import HubSpot export'}
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-6">
+          {loading ? (
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <Card key={index} size="sm">
+                  <CardHeader>
+                    <Skeleton className="h-4 w-20" />
+                    <Skeleton className="h-8 w-16" />
+                  </CardHeader>
+                </Card>
+              ))}
+            </div>
+          ) : !emailImport || !period ? (
+            <p className="text-muted-foreground">
+              No email data imported yet. In HubSpot, go to Marketing → Email, export the emails dashboard as CSV,
+              and import it above.
+            </p>
+          ) : (
+            <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Email summary">
+              <StatCard
+                label="Emails Sent"
+                value={formatNumber(period.current.sent)}
+                tone="neutral"
+                comparedWith={period.comparedWith}
+                change={compareMetric(period.current.sent, period.previous?.sent ?? null, 'count', 'neutral')}
+              />
+              <StatCard
+                label="Delivered"
+                value={formatNumber(period.current.delivered)}
+                tone="neutral"
+                comparedWith={period.comparedWith}
+                change={compareMetric(period.current.delivered, period.previous?.delivered ?? null, 'count', 'upIsGood')}
+              />
+              <StatCard
+                label="Open Rate"
+                value={formatRate(period.current.openRate)}
+                helper="Weighted by deliveries"
+                tone="neutral"
+                comparedWith={period.comparedWith}
+                change={compareMetric(period.current.openRate, period.previous?.openRate ?? null, 'percent', 'upIsGood')}
+              />
+              <StatCard
+                label="Click Rate"
+                value={formatRate(period.current.clickRate)}
+                helper="Weighted by deliveries"
+                tone="neutral"
+                comparedWith={period.comparedWith}
+                change={compareMetric(period.current.clickRate, period.previous?.clickRate ?? null, 'percent', 'upIsGood')}
+              />
+            </section>
+          )}
+        </CardContent>
+      </Card>
+
+      {emailImport && trend && chartPoints.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Email Trends</CardTitle>
+            <CardDescription>
+              {TREND_METRICS[trendMetric].tab}, by {trend.granularity}.
+            </CardDescription>
+            <CardAction>
+              <Tabs value={trendMetric} onValueChange={(value) => setTrendMetric(value as TrendMetric)}>
+                <TabsList aria-label="Metric">
+                  {(Object.keys(TREND_METRICS) as TrendMetric[]).map((key) => (
+                    <TabsTrigger key={key} value={key}>
+                      {TREND_METRICS[key].tab}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <GrowthChart
+              data={chartPoints}
+              series={[{ key: trendMetric, label: TREND_METRICS[trendMetric].label, color: 'var(--chart-1)' }]}
+              xKey="period"
+              granularity={trend.granularity}
+              type={trendMetric === 'delivered' ? 'bar' : 'line'}
+              ariaLabel={`Email ${TREND_METRICS[trendMetric].tab.toLowerCase()} by ${trend.granularity}`}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {emailImport ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Emails Sent</CardTitle>
+            <CardDescription>Every email sent in this period, newest first.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {emailsInRange.length > 0 ? (
+              <EmailsTable emails={emailsInRange} />
+            ) : (
+              <p className="text-muted-foreground">No emails sent in this date range.</p>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+    </main>
+  )
+}

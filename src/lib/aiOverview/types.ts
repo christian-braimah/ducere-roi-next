@@ -19,17 +19,24 @@ export type MetricKey =
   | 'mediaCostPerLead'
   | 'websiteActiveUsers'
   | 'websiteNewUsers'
+  | 'websiteFormsPer1kVisitors'
+  | 'websiteBotShare'
   | 'websiteLikelyBotUsers'
   | 'contactFormSubmissions'
-  | 'socialContacts'
   | 'linkedinNewFollowers'
   | 'linkedinPageViews'
   | 'linkedinImpressions'
+  | 'linkedinPosts'
+  | 'linkedinImpressionsPerPost'
+  | 'linkedinEngagementRate'
   | 'adsSpend'
   | 'adsClicks'
-  | 'adsConversions'
+  | 'adsClickThroughRate'
+  | 'adsCostPerClick'
 
-export type MetricUnit = 'count' | 'usd'
+// 'percent' values are percentages (6.6 means 6.6%); their changes are in points.
+// 'usdCents' is money shown to the cent ($9.56); 'ratio' a decimal to one place (2.2).
+export type MetricUnit = 'count' | 'usd' | 'usdCents' | 'ratio' | 'percent'
 
 // live = pulled from an integration (GA4/HubSpot/Google Ads);
 // manual = typed in on the Overview page; imported = from an uploaded
@@ -72,6 +79,10 @@ export type MetricFacts = {
   change: MetricChange | null
   /** The baseline the focus-quarter change was measured against. */
   baseline: QuarterValue | null
+  /** What the metric means, shown beside it, e.g. how a qualified lead is defined. */
+  definition?: string
+  /** Worked out from other metrics (a ratio) for the AI's explanations; not a table row. */
+  derived?: boolean
   /**
    * Both sides are too small for the change to mean much (e.g. 0 against 2
    * leads). Still shown in the table; left out of the narrative.
@@ -124,6 +135,8 @@ export type AiNarrative = {
 export type AiOverview = {
   facts: QuarterFacts
   narrative: AiNarrative
+  /** The team's context notes for the focus quarter that the narrative was written with. */
+  teamNotes?: string | null
   /** 'template' when no model is configured or the model's output failed checks. */
   source: 'gemini' | 'template'
   model: string | null

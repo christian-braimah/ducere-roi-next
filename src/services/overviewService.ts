@@ -32,6 +32,8 @@ export type MonthHeadline = {
   investment: number | null
   mediaSpend: number | null
   mediaNote: string | null
+  /** Which channels the media spend covers, e.g. "Google Ads". */
+  mediaChannels: string | null
   qualifiedLeads: number
   becameClient: number
   costPerLead: number | null

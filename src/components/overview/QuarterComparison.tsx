@@ -2,9 +2,10 @@
 
 import { formatDate } from '@/lib/formatDate'
 import { useState } from 'react'
+import { Info } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import type { MetricFacts, QuarterFacts, QuarterValue } from '@/lib/aiOverview/types'
-import { groupMetrics } from '@/lib/aiOverview/groups'
+import { groupMetrics, shownInTable } from '@/lib/aiOverview/groups'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -43,7 +44,11 @@ function QuarterChart({ facts }: { facts: QuarterFacts }) {
     value: metric.values[i].value,
   }))
   const format = (v: number) =>
-    metric.unit === 'usd' ? `$${Math.round(v).toLocaleString('en-US')}` : Math.round(v).toLocaleString('en-US')
+    metric.unit === 'usd'
+      ? `$${Math.round(v).toLocaleString('en-US')}`
+      : metric.unit === 'percent'
+        ? `${v.toFixed(1)}%`
+        : Math.round(v).toLocaleString('en-US')
 
   return (
     <div className="flex flex-col gap-4">
@@ -81,10 +86,22 @@ function QuarterChart({ facts }: { facts: QuarterFacts }) {
   )
 }
 
+// An ⓘ beside a metric's name that shows what it means on hover.
+function DefinitionHint({ text }: { text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span />} className="ml-1 inline-flex cursor-help align-middle text-muted-foreground">
+        <Info className="size-3.5" aria-label="What this means" />
+      </TooltipTrigger>
+      <TooltipContent className="max-w-72">{text}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
   const facts = {
     ...source,
-    metrics: source.metrics.filter((metric) => (metric.key as string) !== 'linkedinReach'),
+    metrics: source.metrics.filter((metric) => shownInTable(metric.key)),
   }
   const focusIndex = facts.quarters.findIndex((q) => q.key === facts.focus.key)
   const groups = groupMetrics(facts.metrics)
@@ -146,6 +163,7 @@ export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
                             {metric.kind === 'manual' || metric.kind === 'imported' ? (
                               <span className="ml-1 text-muted-foreground">({metric.kind})</span>
                             ) : null}
+                            {metric.definition ? <DefinitionHint text={metric.definition} /> : null}
                           </TableCell>
                           {metric.values.map((value, i) => (
                             <TableCell

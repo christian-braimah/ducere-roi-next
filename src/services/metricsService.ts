@@ -95,8 +95,24 @@ export type CityTraffic = {
   inServiceArea: boolean
 }
 
+export type BlogPost = {
+  path: string
+  title: string
+  url: string | null
+  views: number
+  readers: number
+  /** Average engagement time per reader, in seconds. */
+  avgEngagementSeconds: number
+  /** Sessions that started on the post. */
+  entrances: number
+  /** First day GA4 recorded a view ('YYYY-MM-DD'): roughly its publish date. */
+  firstViewed: string | null
+}
+
 export type WebsiteMetrics = {
   range: MetricsDateRange
+  /** Blog posts read in the range, busiest first; null when the report couldn't be read. */
+  blogs: BlogPost[] | null
   /** Null when the city report couldn't be read. */
   usersByCity: CityTraffic[] | null
   summary: WebsiteSummary
@@ -230,14 +246,20 @@ export type AdvertisingInsights = {
     clickThroughRate: number | null
   }
   staleNotice: string | null
-  /** Spend and clicks per day, oldest first. */
-  dailySpend: { date: string; cost: number; clicks: number }[]
+  /** Spend, clicks and impressions per day, oldest first. */
+  dailySpend: { date: string; cost: number; clicks: number; impressions: number }[]
   /** First and last day the BigQuery export holds. */
   coverage: { from: string; to: string } | null
   /** Spend for the chart: by day/week/month inside the export, by month (with entered totals) before it. */
   spendSeries: {
     granularity: ChartGranularity
-    points: Array<{ period: string; cost: number | null; source: 'export' | 'entered' | 'partial' | 'missing' }>
+    points: Array<{
+      period: string
+      cost: number | null
+      clicks: number | null
+      impressions: number | null
+      source: 'export' | 'entered' | 'partial' | 'missing'
+    }>
     monthlyFallbackBefore: string | null
   }
   /** Every campaign that ran (had impressions or spend) in the range, by spend. */

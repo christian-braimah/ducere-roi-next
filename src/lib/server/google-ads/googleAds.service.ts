@@ -282,9 +282,9 @@ export async function getSearchTerms(
   return { range, searchTerms }
 }
 
-export type DailySpend = { date: string; cost: number; clicks: number }
+export type DailySpend = { date: string; cost: number; clicks: number; impressions: number }
 
-// Spend and clicks per day across all campaigns, so the Advertising page
+// Spend, clicks and impressions per day across all campaigns, so the Advertising page
 // can show when the money went out. Stats rows are one per campaign per
 // day; no campaign join needed.
 export async function getDailySpend(
@@ -299,7 +299,8 @@ export async function getDailySpend(
       SELECT
         FORMAT_DATE('%Y-%m-%d', _DATA_DATE) AS date,
         SUM(metrics_cost_micros) / 1000000 AS cost,
-        SUM(metrics_clicks) AS clicks
+        SUM(metrics_clicks) AS clicks,
+        SUM(metrics_impressions) AS impressions
       FROM \`${projectId}.${datasetId}\`.${campaignStatsTable}
       WHERE _DATA_DATE BETWEEN @from AND @to
       GROUP BY date
@@ -311,6 +312,7 @@ export async function getDailySpend(
     date: String(row.date),
     cost: Number(row.cost) || 0,
     clicks: Number(row.clicks) || 0,
+    impressions: Number(row.impressions) || 0,
   }))
 }
 

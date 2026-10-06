@@ -8,6 +8,7 @@ import { usePageHeaderState } from '../../context/PageHeaderContext'
 const ROUTE_TITLES: { prefix: string; title: string }[] = [
   { prefix: '/website', title: 'Website' },
   { prefix: '/social', title: 'Social' },
+  { prefix: '/email', title: 'Email' },
   { prefix: '/ads', title: 'Advertising' },
 ]
 

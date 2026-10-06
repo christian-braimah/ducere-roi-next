@@ -2,9 +2,9 @@
 
 import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useCallback, useEffect, useState } from 'react'
-import { CircleAlert, RefreshCw, Sparkles, TriangleAlert } from 'lucide-react'
+import { CircleAlert, Pencil, RefreshCw, Sparkles, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { getAiOverview, regenerateAiOverview, type AiOverview } from '@/services/aiOverviewService'
+import { getAiOverview, regenerateAiOverview, saveOverviewNotes, type AiOverview } from '@/services/aiOverviewService'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ChangeBadge } from './ChangeBadge'
 import { QuarterComparison } from './QuarterComparison'
+import { shownInOverview } from '@/lib/aiOverview/groups'
+import { Textarea } from '@/components/ui/textarea'
 
 function AiOverviewSkeleton() {
   return (
@@ -73,6 +75,22 @@ export function AiOverviewSection({ idToken, projectId, year }: { idToken: strin
     }
   }, [idToken, projectId, year])
 
+  // Saving notes changes the overview's inputs, so fetching it again
+  // regenerates the narrative with them (no Regenerate cooldown involved).
+  const handleSaveNotes = useCallback(
+    async (quarter: string, notes: string) => {
+      await saveOverviewNotes(idToken, projectId, quarter, notes)
+      setRegenerating(true)
+      try {
+        setOverview(await getAiOverview(idToken, projectId, year))
+        toast.success('Notes saved; overview updated')
+      } finally {
+        setRegenerating(false)
+      }
+    },
+    [idToken, projectId, year],
+  )
+
   if (error) {
     return (
       <Alert variant="destructive">
@@ -87,9 +105,97 @@ export function AiOverviewSection({ idToken, projectId, year }: { idToken: strin
 
   return (
     <>
-      <AiOverviewCard overview={overview} regenerating={regenerating} onRegenerate={handleRegenerate} />
+      <AiOverviewCard
+        overview={overview}
+        regenerating={regenerating}
+        onRegenerate={handleRegenerate}
+        onSaveNotes={handleSaveNotes}
+      />
       <QuarterComparison facts={overview.facts} />
     </>
+  )
+}
+
+// The team's context for the quarter: things the figures can't show (a
+// paused campaign, new website pages) that the AI may use as explanations.
+function TeamNotes({
+  quarterKey,
+  quarterLabel,
+  saved,
+  busy,
+  onSave,
+}: {
+  quarterKey: string
+  quarterLabel: string
+  saved: string
+  busy: boolean
+  onSave: (quarter: string, notes: string) => Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState(saved)
+  const [saving, setSaving] = useState(false)
+
+  async function handleSave() {
+    setSaving(true)
+    try {
+      await onSave(quarterKey, draft)
+      setOpen(false)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to save the notes')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!open) {
+    return (
+      <div className="flex flex-wrap items-start gap-2 text-sm">
+        <span className="font-medium">Team context for {quarterLabel}:</span>
+        <span className="flex-1 whitespace-pre-line text-muted-foreground">
+          {saved || 'None yet. Add what the figures can\'t show, like a paused campaign or new website pages.'}
+        </span>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(true)}>
+          <Pencil data-icon="inline-start" />
+          {saved ? 'Edit' : 'Add context'}
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor="team-notes" className="text-sm font-medium">
+        Team context for {quarterLabel}
+      </label>
+      <Textarea
+        id="team-notes"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        rows={3}
+        maxLength={1500}
+        placeholder="e.g. Google Ads paused June–July. New service pages launched in August."
+      />
+      <p className="text-xs text-muted-foreground">
+        The AI may use these as explanations, credited to the team. It won&apos;t contradict the figures.
+      </p>
+      <div className="flex gap-2">
+        <Button type="button" size="sm" onClick={handleSave} disabled={saving || busy}>
+          {saving ? <Spinner data-icon="inline-start" /> : null}
+          Save and update
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setDraft(saved)
+            setOpen(false)
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+    </div>
   )
 }
 
@@ -97,14 +203,17 @@ function AiOverviewCard({
   overview,
   regenerating = false,
   onRegenerate,
+  onSaveNotes,
 }: {
   overview: AiOverview
   regenerating?: boolean
   onRegenerate?: () => void
+  onSaveNotes: (quarter: string, notes: string) => Promise<void>
 }) {
   const { facts, narrative } = overview
   const byKey = new Map(facts.metrics.map((m) => [m.key, m]))
-  const points = narrative.points.filter((point) => (point.metric as string) !== 'linkedinReach')
+  const points = narrative.points.filter((point) => shownInOverview(point.metric))
+  const qualifiedLeads = byKey.get('qualifiedLeads')
 
   return (
     <Card>
@@ -141,6 +250,20 @@ function AiOverviewCard({
             </li>
           ))}
         </ul>
+        {qualifiedLeads?.definition ? (
+          <p className="text-sm text-muted-foreground">
+            <span className="font-medium text-foreground">What counts as a qualified lead: </span>
+            {qualifiedLeads.definition}
+          </p>
+        ) : null}
+        <TeamNotes
+          key={`${facts.focus.key}-${overview.teamNotes ?? ''}`}
+          quarterKey={facts.focus.key}
+          quarterLabel={facts.focus.label}
+          saved={overview.teamNotes ?? ''}
+          busy={regenerating}
+          onSave={onSaveNotes}
+        />
         {narrative.watch ? (
           <Alert>
             <TriangleAlert />

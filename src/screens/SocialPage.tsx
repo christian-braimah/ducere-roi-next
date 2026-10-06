@@ -1,6 +1,6 @@
 'use client'
 
-import { formatDate, formatDateTime } from '@/lib/formatDate'
+import { formatDate } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
@@ -10,14 +10,13 @@ import { DateRangePicker, type DateRangeValue } from '../components/DateRangePic
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { CursorPreviewCard } from '@/components/CursorPreviewCard'
-import { getSocialMetrics, type DateRange, type SocialMetrics } from '../services/metricsService'
+import type { DateRange } from '../services/metricsService'
+import GrowthChart from '../components/GrowthChart'
 import {
   getLinkedInImports,
   uploadLinkedInExport,
-  type LinkedInDailyRow,
   type LinkedInImports,
 } from '../services/linkedinImportService'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -27,10 +26,9 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { CircleAlert, ExternalLink } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Table,
@@ -43,69 +41,9 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
-import { comparablePreviousRange, comparisonLabel, comparisonNote, rangeSoFar, type MonthRange } from '@/lib/monthRange'
-
-type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
-
-// Mirrors the real "loaded" layout below (3 stat cards + two breakdown
-// tables + the recent contacts table) so the loading state reserves the
-// same shape/space instead of jumping the page around once real data
-// arrives — same rationale as `WebsiteMetricsSkeleton` on the Website page.
-function SocialMetricsSkeleton() {
-  return (
-    <>
-      <Skeleton className="h-4 w-64" />
-
-      <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-label="Loading social summary">
-        {Array.from({ length: 3 }).map((_, index) => (
-          <Card key={index} size="sm">
-            <CardHeader>
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-8 w-16" />
-            </CardHeader>
-          </Card>
-        ))}
-      </section>
-
-      <div className="grid gap-6 md:grid-cols-2">
-        {Array.from({ length: 2 }).map((_, cardIndex) => (
-          <Card key={cardIndex}>
-            <CardHeader>
-              <Skeleton className="h-5 w-32" />
-              <Skeleton className="h-4 w-48" />
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <div key={index} className="flex items-center gap-4">
-                  <Skeleton className="h-4 flex-[3]" />
-                  <Skeleton className="h-4 flex-1" />
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      <Card>
-        <CardHeader>
-          <Skeleton className="h-5 w-48" />
-          <Skeleton className="h-4 w-72" />
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <div key={index} className="flex items-center gap-4">
-              <Skeleton className="h-4 flex-[3]" />
-              <Skeleton className="h-4 flex-1" />
-              <Skeleton className="h-4 flex-1" />
-              <Skeleton className="h-4 flex-1" />
-              <Skeleton className="h-4 flex-1" />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-    </>
-  )
-}
+import { comparisonNote, rangeSoFar, reportingToday, type MonthRange } from '@/lib/monthRange'
+import { dailyFigure, linkedinTrend, postFigures, type PeriodFigure } from '@/lib/linkedinStats'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 function toDateInputValue(date: Date) {
   return date.toISOString().slice(0, 10)
@@ -125,17 +63,6 @@ const numberFormatter = new Intl.NumberFormat('en-US')
 
 function formatNumber(value: number) {
   return numberFormatter.format(value)
-}
-
-// Sums one numeric field across whatever daily rows fall within
-// [from, to] — ISO 'YYYY-MM-DD' strings sort lexicographically the same as
-// chronologically, so this is a plain string comparison, no Date parsing
-// needed.
-function sumInRange(rows: LinkedInDailyRow[] | undefined, key: string, from: string, to: string): number {
-  if (!rows) return 0
-  return rows
-    .filter((row) => row.date >= from && row.date <= to)
-    .reduce((sum, row) => sum + (Number(row[key]) || 0), 0)
 }
 
 // LinkedIn's "Post link" column, only when it's a real https LinkedIn URL —
@@ -236,34 +163,41 @@ function PostTitle({ post }: { post: Record<string, unknown> }) {
   )
 }
 
-function formatUploadedAt(iso: string | undefined): string | null {
-  if (!iso) return null
-  return formatDateTime(iso)
+// The trend chart's metric choices.
+type TrendMetricKey = 'followers' | 'pageViews' | 'impressions'
+const TREND_METRICS: Record<TrendMetricKey, { label: string; tab: string }> = {
+  followers: { label: 'New followers', tab: 'Followers' },
+  pageViews: { label: 'Page views', tab: 'Page views' },
+  impressions: { label: 'Post impressions', tab: 'Impressions' },
+}
+
+// A fraction (0.052) as a percentage (5.2), for rate comparisons in points.
+function asPercent(value: number | null): number | null {
+  return value == null ? null : value * 100
+}
+
+function formatFigure(figure: PeriodFigure, format: (value: number) => string): string {
+  return figure.value == null ? '—' : format(figure.value)
 }
 
 export default function SocialPage() {
   const { idToken } = useAuth()
   const { currentProject, loading: projectLoading, createProject } = useProject()
 
-  const [status, setStatus] = useState<PageStatus>('loading')
-  const [metrics, setMetrics] = useState<SocialMetrics | null>(null)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
-
-  // Seeded with the current calendar month, the same window Overview uses,
-  // then kept in sync with the range the backend actually used.
+  // The applied period lives in the URL (this month when there's none).
   const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
   // The picker's dates. Apply, or a quick period, puts them in the URL.
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
-  const [previousMetrics, setPreviousMetrics] = useState<SocialMetrics | null>(null)
+  // Which LinkedIn metric the trend chart shows.
+  const [trendMetric, setTrendMetric] = useState<TrendMetricKey>('followers')
 
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
 
   // LinkedIn Page Analytics — manually-uploaded stopgap while the LinkedIn
   // API app is still pending LinkedIn's review (see linkedinImportService.ts
-  // / lib/server/linkedin/parseImport.ts). Independent of the HubSpot
-  // fetch/status above: it has its own loading state and isn't gated on
-  // HubSpot being connected.
+  // / lib/server/linkedin/parseImport.ts). Everything on this page is
+  // worked out from these imports in the browser.
   const [linkedinImports, setLinkedinImports] = useState<LinkedInImports | null>(null)
   const [linkedinLoading, setLinkedinLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
@@ -276,9 +210,7 @@ export default function SocialPage() {
       const imports = await getLinkedInImports(idToken, currentProject.id)
       setLinkedinImports(imports)
     } catch {
-      // Non-fatal: the rest of the page (HubSpot data) still works without
-      // LinkedIn imports, so this just leaves the upload prompt showing
-      // rather than surfacing a hard page error.
+      // Leaves the upload prompt showing rather than a hard page error.
       setLinkedinImports(null)
     } finally {
       setLinkedinLoading(false)
@@ -306,62 +238,18 @@ export default function SocialPage() {
     }
   }
 
-  const fetchMetrics = useCallback(
-    async (range: DateRange) => {
-      if (!idToken || !currentProject) return
-      setStatus('loading')
-      setErrorMessage(null)
-      setPreviousMetrics(null)
-
-      const requested = { from: range.from ?? '', to: range.to ?? '' }
-      const prior = comparablePreviousRange(requested.from, requested.to)
-
-      try {
-        const [response, priorResponse] = await Promise.all([
-          getSocialMetrics(idToken, currentProject.id, range),
-          prior
-            ? getSocialMetrics(idToken, currentProject.id, prior).catch(() => null)
-            : Promise.resolve(null),
-        ])
-        setMetrics(response.metrics)
-        const resolved = response.metrics.range
-        setPreviousMetrics(
-          prior && resolved.from === requested.from && resolved.to === requested.to
-            ? (priorResponse?.metrics ?? null)
-            : null,
-        )
-        setDateRange({ from: resolved.from, to: resolved.to })
-        setStatus('loaded')
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unable to load metrics'
-        if (message.toLowerCase().includes('not connected')) {
-          setStatus('not-connected')
-        } else {
-          setErrorMessage(message)
-          setStatus('error')
-        }
-      }
-    },
-    [idToken, currentProject],
-  )
-
-  // The URL's range decides what's loaded, so Back/Forward and moving
-  // between pages keep the period.
+  // The picker follows the URL's range, so Back/Forward and moving between
+  // pages keep the period.
   useEffect(() => {
     setDateRange(urlRange)
-    fetchMetrics(urlRange)
-  }, [fetchMetrics, urlRange])
+  }, [urlRange])
 
   function handleApplyRange() {
-    const next = { from: dateRange.from ?? '', to: dateRange.to ?? '' }
-    // Same range as the URL: just reload it.
-    if (next.from === urlRange.from && next.to === urlRange.to) fetchMetrics(urlRange)
-    else setUrlRange(next)
+    setUrlRange({ from: dateRange.from ?? '', to: dateRange.to ?? '' })
   }
 
-  // `DateRangePicker` works in terms of `Date`s; `dateRange` itself (and the
-  // `getSocialMetrics` call it feeds) stays string-based to match the
-  // backend's `from`/`to` query params.
+  // `DateRangePicker` works in terms of `Date`s; `dateRange` itself stays
+  // ISO-string based, like the URL.
   const dateRangePickerValue: DateRangeValue = useMemo(
     () => ({
       from: fromDateInputValue(dateRange.from, new Date()),
@@ -385,8 +273,7 @@ export default function SocialPage() {
   // returns below) since it's a hook and every hook in this component must
   // run unconditionally on every render.
   const topLinkedInPosts = useMemo(() => {
-    const from = dateRange.from ?? ''
-    const to = dateRange.to ?? '9999-12-31'
+    const { from, to } = urlRange
     const posts = linkedinImports?.content?.posts ?? []
     return posts
       .filter((post) => {
@@ -395,7 +282,7 @@ export default function SocialPage() {
       })
       .sort((a, b) => (Number(b.impressions) || 0) - (Number(a.impressions) || 0))
       .slice(0, 5)
-  }, [linkedinImports, dateRange.from, dateRange.to])
+  }, [linkedinImports, urlRange])
 
   // Create a project in the database
   async function handleCreateProject(event: FormEvent) {
@@ -410,14 +297,10 @@ export default function SocialPage() {
     }
   }
 
-  // The date-range control only makes sense once there's a project and the
-  // page isn't showing the "connect HubSpot" empty state — mirrors the
+  // The date-range control only makes sense once there's a project — the
   // Website page's convention of putting the filter into the shared TopBar
   // via `usePageHeader`'s `actions` slot.
-  // Shown beside each change badge, e.g. "vs Q2 2026".
-  const compareLabel = metrics && previousMetrics ? comparisonLabel(metrics.range) : null
-
-  const showDateRangeControls = Boolean(currentProject) && status !== 'not-connected'
+  const showDateRangeControls = Boolean(currentProject)
   usePageHeader(
     'Social',
     showDateRangeControls ? (
@@ -426,10 +309,9 @@ export default function SocialPage() {
           from={dateRange.from ?? ''}
           to={dateRange.to ?? ''}
           onSelect={handlePeriodSelect}
-          disabled={status === 'loading'}
         />
         <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
-        <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading'}>
+        <Button type="button" size="sm" onClick={handleApplyRange}>
           Apply
         </Button>
       </>
@@ -476,25 +358,33 @@ export default function SocialPage() {
     )
   }
 
-  const topNetwork = metrics && metrics.summary.byNetwork.length > 0 ? metrics.summary.byNetwork[0] : null
-  const topLifecycleStage =
-    metrics && metrics.summary.byLifecycleStage.length > 0 ? metrics.summary.byLifecycleStage[0] : null
-
-  const linkedinFrom = dateRange.from ?? ''
-  const linkedinTo = dateRange.to ?? '9999-12-31'
   const hasAnyLinkedInImport = Boolean(
     linkedinImports?.followers || linkedinImports?.content || linkedinImports?.visitors,
   )
 
-  const newFollowersInRange = sumInRange(linkedinImports?.followers?.daily, 'totalFollowers', linkedinFrom, linkedinTo)
-  const pageViewsInRange = sumInRange(linkedinImports?.visitors?.daily, 'totalPageViewsTotal', linkedinFrom, linkedinTo)
-  const uniqueVisitorsInRange = sumInRange(
-    linkedinImports?.visitors?.daily,
-    'totalUniqueVisitorsTotal',
-    linkedinFrom,
-    linkedinTo,
+  // Each figure for the applied period, compared like-for-like with the
+  // previous period as far as the exports reach (see linkedinStats.ts).
+  const today = reportingToday()
+  const followers = dailyFigure(linkedinImports?.followers?.daily, 'totalFollowers', urlRange, today)
+  const pageViews = dailyFigure(linkedinImports?.visitors?.daily, 'totalPageViewsTotal', urlRange, today)
+  const uniqueVisitors = dailyFigure(linkedinImports?.visitors?.daily, 'totalUniqueVisitorsTotal', urlRange, today)
+  const impressions = dailyFigure(linkedinImports?.content?.daily, 'impressionsTotal', urlRange, today)
+  const { published, engagement } = postFigures(
+    linkedinImports?.content?.posts,
+    linkedinImports?.content?.daily,
+    urlRange,
+    today,
   )
-  const impressionsInRange = sumInRange(linkedinImports?.content?.daily, 'impressionsTotal', linkedinFrom, linkedinTo)
+  const trend = linkedinTrend(
+    [
+      { key: 'followers', label: 'New followers', rows: linkedinImports?.followers?.daily, field: 'totalFollowers' },
+      { key: 'pageViews', label: 'Page views', rows: linkedinImports?.visitors?.daily, field: 'totalPageViewsTotal' },
+      { key: 'impressions', label: 'Post impressions', rows: linkedinImports?.content?.daily, field: 'impressionsTotal' },
+    ],
+    urlRange,
+    today,
+  )
+  const lastImportNote = [followers, pageViews, impressions].map((f) => f.note).find((note) => note?.includes('last import'))
 
   // Audience breakdowns (Location/Job function/Seniority/Industry/Company
   // size) aren't a time series in LinkedIn's export — they're a snapshot as
@@ -507,21 +397,25 @@ export default function SocialPage() {
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
       <header>
         <p className="text-sm text-muted-foreground">
-          HubSpot contacts and leads whose original traffic source was social media, for the
-          selected date range.
+          LinkedIn Page analytics from your imported exports, for the selected date range.
         </p>
       </header>
 
+      {hasAnyLinkedInImport ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">Data note:</span>
+          <span>
+            {rangeSoFar(urlRange)}. {comparisonNote(urlRange, true)}
+            {lastImportNote ? ` Imported data runs ${lastImportNote.replace(/^To /, 'to ')}.` : ''}
+          </span>
+        </div>
+      ) : null}
+
       {/* LinkedIn Page Analytics — manually imported (see header comment on
-          the LinkedIn state above for why this isn't live yet). Rendered
-          independent of the HubSpot status below. */}
+          the LinkedIn state above for why this isn't live yet). */}
       <Card>
         <CardHeader>
           <CardTitle>LinkedIn Page Analytics</CardTitle>
-          <CardDescription>
-            Manually imported from LinkedIn Page Analytics exports, until live API access is
-            approved.
-          </CardDescription>
           <CardAction>
             <input
               ref={fileInputRef}
@@ -561,45 +455,59 @@ export default function SocialPage() {
             </p>
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-2">
-                {linkedinImports?.followers ? (
-                  <Badge variant="secondary">
-                    Followers updated {formatUploadedAt(linkedinImports.followers.uploadedAt)}
-                  </Badge>
-                ) : null}
-                {linkedinImports?.visitors ? (
-                  <Badge variant="secondary">
-                    Visitors updated {formatUploadedAt(linkedinImports.visitors.uploadedAt)}
-                  </Badge>
-                ) : null}
-                {linkedinImports?.content ? (
-                  <Badge variant="secondary">
-                    Content updated {formatUploadedAt(linkedinImports.content.uploadedAt)}
-                  </Badge>
-                ) : null}
-              </div>
-
-              <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="LinkedIn summary">
+              <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-label="LinkedIn summary">
                 <StatCard
                   label="New Followers"
-                  value={linkedinImports?.followers ? formatNumber(newFollowersInRange) : '—'}
-                  suppressed={!linkedinImports?.followers}
-                  helper={linkedinImports?.followers ? undefined : 'Import a Followers export'}
-                  tone="positive"
+                  value={formatFigure(followers, formatNumber)}
+                  suppressed={followers.value == null}
+                  helper={followers.note ?? undefined}
+                  tone="neutral"
+                  comparedWith={followers.comparedWith}
+                  change={compareMetric(followers.value, followers.previous, 'count', 'upIsGood')}
                 />
                 <StatCard
                   label="Page Views"
-                  value={linkedinImports?.visitors ? formatNumber(pageViewsInRange) : '—'}
-                  suppressed={!linkedinImports?.visitors}
-                  helper={linkedinImports?.visitors ? `${formatNumber(uniqueVisitorsInRange)} unique visitors` : 'Import a Visitors export'}
+                  value={formatFigure(pageViews, formatNumber)}
+                  suppressed={pageViews.value == null}
+                  helper={
+                    pageViews.note ??
+                    (uniqueVisitors.value != null ? `${formatNumber(uniqueVisitors.value)} unique visitors` : undefined)
+                  }
                   tone="neutral"
+                  comparedWith={pageViews.comparedWith}
+                  change={compareMetric(pageViews.value, pageViews.previous, 'count', 'upIsGood')}
                 />
                 <StatCard
                   label="Post Impressions"
-                  value={linkedinImports?.content ? formatNumber(impressionsInRange) : '—'}
-                  suppressed={!linkedinImports?.content}
-                  helper={linkedinImports?.content ? undefined : 'Import a Content export'}
+                  value={formatFigure(impressions, formatNumber)}
+                  suppressed={impressions.value == null}
+                  helper={impressions.note ?? undefined}
                   tone="neutral"
+                  comparedWith={impressions.comparedWith}
+                  change={compareMetric(impressions.value, impressions.previous, 'count', 'upIsGood')}
+                />
+                <StatCard
+                  label="Engagement Rate"
+                  value={formatFigure(engagement, formatRate)}
+                  suppressed={engagement.value == null}
+                  helper={engagement.note ?? 'Likes, comments and reposts per impression'}
+                  tone="neutral"
+                  comparedWith={engagement.comparedWith}
+                  change={compareMetric(
+                    asPercent(engagement.value),
+                    asPercent(engagement.previous),
+                    'percent',
+                    'upIsGood',
+                  )}
+                />
+                <StatCard
+                  label="Posts Published"
+                  value={formatFigure(published, formatNumber)}
+                  suppressed={published.value == null}
+                  helper={published.note ?? undefined}
+                  tone="neutral"
+                  comparedWith={published.comparedWith}
+                  change={compareMetric(published.value, published.previous, 'count', 'upIsGood')}
                 />
                 <StatCard
                   label="Top Follower Location"
@@ -655,177 +563,35 @@ export default function SocialPage() {
         </CardContent>
       </Card>
 
-      {status === 'loading' ? <SocialMetricsSkeleton /> : null}
-
-      {status === 'error' ? (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>Unable to load social metrics</AlertTitle>
-          <AlertDescription>{errorMessage}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {status === 'not-connected' ? (
+      {hasAnyLinkedInImport && trend.points.length > 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle>HubSpot Isn&apos;t Connected</CardTitle>
+            <CardTitle>LinkedIn Growth</CardTitle>
             <CardDescription>
-              This app connects to HubSpot with one account-wide Service Key set at deploy time,
-              not a key entered here. Set the <code>HUBSPOT_SERVICE_KEY</code> environment variable
-              and redeploy to start pulling social contact metrics.
+              {TREND_METRICS[trendMetric].label}, by {trend.granularity}.
             </CardDescription>
+            <CardAction>
+              <Tabs value={trendMetric} onValueChange={(value) => setTrendMetric(value as TrendMetricKey)}>
+                <TabsList aria-label="Metric">
+                  {(Object.keys(TREND_METRICS) as TrendMetricKey[]).map((key) => (
+                    <TabsTrigger key={key} value={key}>
+                      {TREND_METRICS[key].tab}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            </CardAction>
           </CardHeader>
+          <CardContent>
+            <GrowthChart
+              data={trend.points}
+              series={[{ key: trendMetric, label: TREND_METRICS[trendMetric].label, color: 'var(--chart-1)' }]}
+              xKey="period"
+              granularity={trend.granularity}
+              ariaLabel={`LinkedIn ${TREND_METRICS[trendMetric].label.toLowerCase()} by ${trend.granularity}`}
+            />
+          </CardContent>
         </Card>
-      ) : null}
-
-      {status === 'loaded' && metrics ? (
-        <>
-          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">Data note:</span>
-            <span>
-              {rangeSoFar(metrics.range)}. {comparisonNote(metrics.range, previousMetrics != null)}
-            </span>
-          </div>
-
-          {metrics.truncated ? (
-            <p className="text-sm text-muted-foreground">
-              Showing the most recent 100 of {formatNumber(metrics.summary.totalSocialContacts)}{' '}
-              social contacts; network/lifecycle breakdowns reflect this sample.
-            </p>
-          ) : null}
-
-          <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-label="Social summary">
-            <StatCard
-              label="Total Social Contacts"
-              value={formatNumber(metrics.summary.totalSocialContacts)}
-              tone="positive"
-              comparedWith={compareLabel}
-              change={compareMetric(
-                metrics.summary.totalSocialContacts,
-                previousMetrics?.summary.totalSocialContacts ?? null,
-                'count',
-                'upIsGood',
-              )}
-            />
-            <StatCard
-              label="Top Network"
-              value={topNetwork ? topNetwork.network : '—'}
-              helper={topNetwork ? `${formatNumber(topNetwork.count)} contacts` : undefined}
-              tone="neutral"
-            />
-            <StatCard
-              label="Top Lifecycle Stage"
-              value={topLifecycleStage ? topLifecycleStage.stage : '—'}
-              helper={
-                topLifecycleStage ? `${formatNumber(topLifecycleStage.count)} contacts` : undefined
-              }
-              tone="neutral"
-            />
-          </section>
-
-          <div className="grid gap-6 md:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>By Network</CardTitle>
-                <CardDescription>Social contacts grouped by originating network.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {metrics.summary.byNetwork.length > 0 ? (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Network</TableHead>
-                        <TableHead>Contacts</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {metrics.summary.byNetwork.map((entry) => (
-                        <TableRow key={entry.network}>
-                          <TableCell className="font-medium">{entry.network}</TableCell>
-                          <TableCell>{formatNumber(entry.count)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                ) : (
-                  <p className="text-muted-foreground">
-                    No social-sourced contacts in this date range.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>By Lifecycle Stage</CardTitle>
-                <CardDescription>Social contacts grouped by HubSpot lifecycle stage.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {metrics.summary.byLifecycleStage.length > 0 ? (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Stage</TableHead>
-                        <TableHead>Contacts</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {metrics.summary.byLifecycleStage.map((entry) => (
-                        <TableRow key={entry.stage}>
-                          <TableCell className="font-medium">{entry.stage}</TableCell>
-                          <TableCell>{formatNumber(entry.count)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                ) : (
-                  <p className="text-muted-foreground">
-                    No social-sourced contacts in this date range.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Recent Social Contacts</CardTitle>
-              <CardDescription>
-                Name, email, network, and lifecycle stage for the current period.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {metrics.contacts.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead>Email</TableHead>
-                      <TableHead>Network</TableHead>
-                      <TableHead>Created</TableHead>
-                      <TableHead>Lifecycle Stage</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {metrics.contacts.map((contact) => (
-                      <TableRow key={contact.id}>
-                        <TableCell className="font-medium">{contact.name}</TableCell>
-                        <TableCell>{contact.email || '—'}</TableCell>
-                        <TableCell>{contact.network}</TableCell>
-                        <TableCell>{formatDate(contact.createdAt)}</TableCell>
-                        <TableCell>{contact.lifecycleStage || 'Unknown'}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <p className="text-muted-foreground">
-                  No social-sourced contacts in this date range.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </>
       ) : null}
     </main>
   )

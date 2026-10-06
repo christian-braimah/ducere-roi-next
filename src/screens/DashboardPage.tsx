@@ -216,7 +216,7 @@ function ExecutiveSnapshot({
           <StatCard
             label="Media Spend"
             value={headline.mediaSpend == null ? '—' : formatCurrency(headline.mediaSpend)}
-            helper={headline.mediaNote ?? 'Google Ads and LinkedIn Ads'}
+            helper={headline.mediaNote ?? headline.mediaChannels ?? undefined}
             suppressed={headline.mediaSpend == null}
             change={againstPrevious(headline.mediaSpend, previous.mediaSpend, 'usd', 'neutral')}
           />
