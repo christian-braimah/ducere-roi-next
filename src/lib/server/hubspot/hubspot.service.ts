@@ -6,6 +6,7 @@
 import { createHubspotClient } from './client'
 import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
 import { isQualifiedLead } from '@/lib/server/qualifiedLead'
+import { reportingToday } from '@/lib/monthRange'
 
 // Whether the account-wide HubSpot connection is usable — checked by the
 // metrics route in place of the old per-user Firestore `connected` flag.
@@ -156,6 +157,7 @@ export async function getContactFormSubmissions({ from, to }: { from?: string; t
       totalSubmissions: 0,
       uniqueContacts: 0,
       byMonth: monthIdsBetween(range.from, range.to).map((month) => ({ month, submissions: 0 })),
+      byDay: [],
       recentSubmissions: [],
       unavailableReason: `No HubSpot form found named "${process.env.HUBSPOT_CONTACT_FORM_NAME || DEFAULT_CONTACT_FORM_NAME}".`,
     }
@@ -163,6 +165,9 @@ export async function getContactFormSubmissions({ from, to }: { from?: string; t
 
   const client = createHubspotClient()
   const byMonth = new Map(monthIdsBetween(range.from, range.to).map((month) => [month, 0]))
+  // Pacific calendar day of each submission, so charts can group by day,
+  // week or month to match the selected range.
+  const byDay = new Map<string, number>()
   const uniqueEmails = new Set<string>()
   const recentSubmissions: Array<{ id: string; submittedAt: string; pageUrl: string | null; email: string | null }> = []
   let totalSubmissions = 0
@@ -187,6 +192,8 @@ export async function getContactFormSubmissions({ from, to }: { from?: string; t
       totalSubmissions += 1
       const month = monthIdFromMs(submittedAt)
       byMonth.set(month, (byMonth.get(month) || 0) + 1)
+      const day = reportingToday(new Date(submittedAt))
+      byDay.set(day, (byDay.get(day) || 0) + 1)
 
       const email = emailFromSubmission(submission)
       if (email) uniqueEmails.add(email)
@@ -209,6 +216,7 @@ export async function getContactFormSubmissions({ from, to }: { from?: string; t
     totalSubmissions,
     uniqueContacts: uniqueEmails.size,
     byMonth: Array.from(byMonth.entries()).map(([month, submissions]) => ({ month, submissions })),
+    byDay: Array.from(byDay.entries()).map(([date, submissions]) => ({ date, submissions })),
     recentSubmissions,
     unavailableReason: null,
   }

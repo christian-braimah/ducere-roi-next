@@ -73,14 +73,36 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
     ])
 
   const previousPeriod = await periodsRepo.get(projectId, previousId)
-  const bigQueryGoogleAdsSpend = bigQuerySpend.amount
+  // The export covering only part of a month (it began mid-month) is
+  // incomplete, so a monthly figure entered by hand, e.g. from a Google Ads
+  // report, takes priority; the Google Ads field stays editable for it.
+  function exportFor(record: Record<string, unknown> | null, spend: { amount: number | null; note: string | null }) {
+    const manualEntered = amountEntered(storedMedia(record).googleAds, record?.googleAdsSet)
+    const useManual = Boolean(spend.note) && manualEntered
+    return {
+      amount: useManual ? null : spend.amount,
+      // Still partial when no manual figure replaced it.
+      partialNote: !useManual ? spend.note : null,
+      editable: Boolean(spend.note) || spend.amount == null,
+    }
+  }
+  const current = exportFor(period, bigQuerySpend)
+  const prior = exportFor(previousPeriod, previousBigQuerySpendResult)
+  const bigQueryGoogleAdsSpend = current.amount
   const media = mediaFor(period, bigQueryGoogleAdsSpend)
-  // The export covering only part of the month is worth saying beside the figure.
-  const mediaNote = [media.note, bigQuerySpend.note].filter(Boolean).join('. ') || null
-  // If the export only partly covers either month, a change in media spend
-  // would mostly reflect the missing days, so it isn't compared.
-  const previousMedia = mediaFor(previousPeriod, previousBigQuerySpendResult.amount)
-  const mediaComparable = !bigQuerySpend.note && !previousBigQuerySpendResult.note
+  const mediaNote = [media.note, current.partialNote].filter(Boolean).join('. ') || null
+  // If either month's Google Ads figure is still partial, a change in media
+  // spend would mostly reflect the missing days, so it isn't compared.
+  const previousMedia = mediaFor(previousPeriod, prior.amount)
+  // A monthly Google Ads total entered by hand covers the whole month, so it
+  // can't stand in for the first few days of last month while this month is
+  // still running (it made October's 5 days read as -86% against all of
+  // September).
+  const priorIsWholeMonthFigure =
+    comparison.elapsedDays != null &&
+    prior.amount == null &&
+    amountEntered(storedMedia(previousPeriod).googleAds, previousPeriod?.googleAdsSet)
+  const mediaComparable = !current.partialNote && !prior.partialNote && !priorIsWholeMonthFigure
 
   const investmentEntered = amountEntered(period.investment, period.investmentSet)
   const investment = investmentEntered ? Number(period.investment) || 0 : null
@@ -122,7 +144,8 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
       linkedinEntered: amountEntered(manual.linkedin, period.linkedinSet),
       googleAdsManual: amountEntered(manual.googleAds, period.googleAdsSet) ? Number(manual.googleAds) || 0 : null,
       googleAdsEntered: amountEntered(manual.googleAds, period.googleAdsSet),
-      googleAdsFromBigQuery: bigQueryGoogleAdsSpend,
+      // Null when the Google Ads field should be editable (no export data, or only part of the month).
+      googleAdsFromBigQuery: current.editable ? null : bigQueryGoogleAdsSpend,
     },
     headline: {
       investment,

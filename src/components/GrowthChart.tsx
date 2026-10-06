@@ -19,15 +19,13 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@/components/ui/chart'
+import { bucketLabel, type Granularity } from '@/lib/monthRange'
 
 export type TrendSeries = { key: string; label: string; color: string }
-export type TrendPoint = { month: string } & Record<string, number | string | null>
+// One point per bucket: `xKey` holds the bucket ('YYYY-MM' for a month,
+// 'YYYY-MM-DD' for a day or a week's first day), the rest are series values.
+export type TrendPoint = Record<string, number | string | null>
 export type TrendChartType = 'line' | 'area' | 'bar'
-
-function monthLabel(month: string): string {
-  const [year, m] = month.split('-').map(Number)
-  return new Date(Date.UTC(year, m - 1, 1)).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })
-}
 
 // Rounds up to a "clean" axis max (1/2/5 x a power of ten) rather than the
 // raw data max, so y-axis ticks land on round numbers.
@@ -45,7 +43,7 @@ function numberAt(point: TrendPoint, key: string): number | null {
   return typeof value === 'number' ? value : 0
 }
 
-// Generic month-over-month line chart — used for the Website page's Active/
+// Generic trend chart (by day, week or month) — used for the Website page's Active/
 // New users, the Website page's traffic-by-channel breakdown, and the
 // Overview page's investment and clients-won trends. Built on shadcn Chart (Recharts).
 // Per the dataviz skill: 2px lines, 4px end-markers with a surface ring, a
@@ -58,11 +56,17 @@ export default function GrowthChart({
   series,
   ariaLabel,
   type = 'line',
+  xKey = 'month',
+  granularity = 'month',
 }: {
   data: TrendPoint[]
   series: TrendSeries[]
   ariaLabel: string
   type?: TrendChartType
+  /** The field holding each point's bucket. */
+  xKey?: string
+  /** How the buckets are labelled: by day, week or month. */
+  granularity?: Granularity
 }) {
   const maxValue = useMemo(
     () => {
@@ -88,11 +92,12 @@ export default function GrowthChart({
     <>
       <CartesianGrid vertical={false} />
       <XAxis
-        dataKey="month"
+        dataKey={xKey}
         tickLine={false}
         axisLine={false}
         tickMargin={8}
-        tickFormatter={monthLabel}
+        minTickGap={16}
+        tickFormatter={(value) => bucketLabel(String(value), granularity)}
       />
       <YAxis
         tickLine={false}
@@ -106,10 +111,7 @@ export default function GrowthChart({
         cursor={false}
         content={
           <ChartTooltipContent
-            labelFormatter={(label) => {
-              const month = String(label)
-              return `${monthLabel(month)} ${month.split('-')[0]}`
-            }}
+            labelFormatter={(label) => bucketLabel(String(label), granularity, true)}
           />
         }
       />

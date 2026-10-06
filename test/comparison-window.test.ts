@@ -6,6 +6,10 @@ import {
   comparablePreviousRange,
   matchPeriodPreset,
   parseRangeParams,
+  granularityFor,
+  bucketKeys,
+  isoWeekStart,
+  bucketLabel,
   periodPresets,
   comparisonStartsOn,
   isoDateInZone,
@@ -110,5 +114,31 @@ describe('parseRangeParams', () => {
     assert.equal(parseRangeParams('2026-7-1', '2026-09-30'), null)
     assert.equal(parseRangeParams('2026-13-01', '2026-13-30'), null)
     assert.equal(parseRangeParams('2026-09-30', '2026-07-01'), null)
+  })
+})
+
+describe('chart buckets', () => {
+  it('picks the step from the range length', () => {
+    assert.equal(granularityFor('2026-10-01', '2026-10-31'), 'day')
+    assert.equal(granularityFor('2026-07-01', '2026-09-30'), 'week')
+    assert.equal(granularityFor('2026-01-01', '2026-10-05'), 'month')
+  })
+
+  it('lists every day, week or month in the range', () => {
+    assert.deepEqual(bucketKeys('2026-10-01', '2026-10-03', 'day'), ['2026-10-01', '2026-10-02', '2026-10-03'])
+    // Oct-01-2026 is a Thursday: the first week starts at the range start, then Mondays.
+    assert.deepEqual(bucketKeys('2026-10-01', '2026-10-14', 'week'), ['2026-10-01', '2026-10-05', '2026-10-12'])
+    assert.deepEqual(bucketKeys('2026-08-15', '2026-10-05', 'month'), ['2026-08', '2026-09', '2026-10'])
+  })
+
+  it('finds an ISO week’s Monday', () => {
+    assert.equal(isoWeekStart(2026, 40), '2026-09-28')
+    assert.equal(isoWeekStart(2027, 1), '2027-01-04')
+  })
+
+  it('labels buckets for axis and tooltip', () => {
+    assert.equal(bucketLabel('2026-10-05', 'week', true), 'Week of Oct-05-2026')
+    assert.equal(bucketLabel('2026-09', 'month', true), 'Sep 2026')
+    assert.equal(bucketLabel('2026-10-03', 'day'), 'Oct-03')
   })
 })

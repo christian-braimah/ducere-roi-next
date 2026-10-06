@@ -1,6 +1,6 @@
 'use client'
 
-import { formatDate, formatDateTime, formatMonth } from '@/lib/formatDate'
+import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
@@ -11,11 +11,13 @@ import { DateRangePicker, type DateRangeValue } from '../components/DateRangePic
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { PagePreviewLink } from '@/components/PagePreviewLink'
+import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import {
   connectGoogleAnalytics,
   getSyncStatus,
   getWebsiteMetrics,
   type CityTraffic,
+  type ChartGranularity,
   type DateRange,
   type SyncStatus,
   type WebsiteMetrics,
@@ -50,7 +52,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
-import { comparisonLabel, comparisonNote, comparablePreviousRange, type MonthRange } from '@/lib/monthRange'
+import { bucketLabel, comparablePreviousRange, comparisonLabel, comparisonNote, rangeSoFar, type MonthRange } from '@/lib/monthRange'
 
 
 type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
@@ -128,6 +130,9 @@ function fromDateInputValue(value: string | undefined, fallback: Date): Date {
   const [year, month, day] = value.split('-').map(Number)
   return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
+
+// Heading for the first column of a chart's "View as table".
+const STEP_HEADING: Record<ChartGranularity, string> = { day: 'Day', week: 'Week', month: 'Month' }
 
 // Series colours, in order: blue, light grey, plum (see SERIES_COLORS in
 // styles.css).
@@ -221,9 +226,6 @@ function formatPercent(fraction: number) {
 type TrafficFilter = 'people' | 'bots' | 'all'
 type MarketFilter = 'all' | 'serviceArea' | 'outside'
 
-// Rows shown at first, and added per "Show more".
-const CITY_ROWS_STEP = 8
-
 // A small segmented control, styled like the Table / Chart switch.
 function FilterToggle<T extends string>({
   label,
@@ -260,17 +262,6 @@ function FilterToggle<T extends string>({
 function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
   const [traffic, setTraffic] = useState<TrafficFilter>('all')
   const [market, setMarket] = useState<MarketFilter>('all')
-  const [rowsShown, setRowsShown] = useState(CITY_ROWS_STEP)
-
-  // A new filter starts the list from the top again.
-  function changeTraffic(next: TrafficFilter) {
-    setTraffic(next)
-    setRowsShown(CITY_ROWS_STEP)
-  }
-  function changeMarket(next: MarketFilter) {
-    setMarket(next)
-    setRowsShown(CITY_ROWS_STEP)
-  }
 
   const flagged = cities.filter((c) => c.likelyBot)
   const flaggedUsers = flagged.reduce((sum, c) => sum + c.activeUsers, 0)
@@ -279,9 +270,19 @@ function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
       (traffic === 'all' || (traffic === 'bots' ? !!c.likelyBot : !c.likelyBot)) &&
       (market === 'all' || (market === 'serviceArea' ? c.inServiceArea : !c.inServiceArea)),
   )
-  const shown = matching.slice(0, rowsShown)
-  const remaining = matching.length - shown.length
+  const rows = useShowMore(matching)
+  const { shown } = rows
   const matchingUsers = matching.reduce((sum, c) => sum + c.activeUsers, 0)
+
+  // A new filter starts the list from the top again.
+  function changeTraffic(next: TrafficFilter) {
+    setTraffic(next)
+    rows.reset()
+  }
+  function changeMarket(next: MarketFilter) {
+    setMarket(next)
+    rows.reset()
+  }
 
   return (
     <Card>
@@ -368,28 +369,7 @@ function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
             </TableBody>
           </Table>
         ) : null}
-        {remaining > 0 || shown.length > CITY_ROWS_STEP ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {remaining > 0 ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setRowsShown((count) => count + CITY_ROWS_STEP)}
-              >
-                Show {Math.min(CITY_ROWS_STEP, remaining)} more
-              </Button>
-            ) : null}
-            {shown.length > CITY_ROWS_STEP ? (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setRowsShown(CITY_ROWS_STEP)}>
-                Show less
-              </Button>
-            ) : null}
-            <span className="text-xs text-muted-foreground">
-              Showing {shown.length} of {matching.length}
-            </span>
-          </div>
-        ) : null}
+        <ShowMoreFooter {...rows} />
       </CardContent>
     </Card>
   )
@@ -648,8 +628,7 @@ export default function WebsitePage() {
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">Data note:</span>
             <span>
-              Google Analytics activity for {formatDate(metrics.range.from)} to {formatDate(metrics.range.to)}.{' '}
-              {comparisonNote(metrics.range, previousMetrics != null)}
+              {rangeSoFar(metrics.range)}. {comparisonNote(metrics.range, previousMetrics != null)}
             </span>
             <SyncStatusIndicator status={syncStatus} />
           </div>
@@ -709,29 +688,37 @@ export default function WebsitePage() {
           </section>
 
           <section className="grid gap-6 min-[1201px]:grid-cols-3" aria-label="Website performance charts">
-            {/* Month-over-month growth */}
+            {/* User growth over the selected range */}
             <Card>
               <CardHeader>
-                <CardTitle>Growth, Month over Month</CardTitle>
+                <CardTitle>User Growth</CardTitle>
                 <CardDescription>
-                  Active and new users for each of the last {metrics.growth.length} months.
+                  Active and new users, by {metrics.growth.granularity}.
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
-                <GrowthChart data={metrics.growth} series={GROWTH_SERIES} ariaLabel="Monthly active and new users trend" />
+                <GrowthChart
+                  data={metrics.growth.points}
+                  series={GROWTH_SERIES}
+                  xKey="period"
+                  granularity={metrics.growth.granularity}
+                  ariaLabel={`Active and new users per ${metrics.growth.granularity}`}
+                />
                 <TableCollapsible label="View as table">
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Month</TableHead>
+                        <TableHead>{STEP_HEADING[metrics.growth.granularity]}</TableHead>
                         <TableHead>Active users</TableHead>
                         <TableHead>New users</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {metrics.growth.map((point) => (
-                        <TableRow key={point.month}>
-                          <TableCell className="font-medium">{formatMonth(point.month)}</TableCell>
+                      {metrics.growth.points.map((point) => (
+                        <TableRow key={point.period}>
+                          <TableCell className="font-medium">
+                            {bucketLabel(point.period, metrics.growth.granularity, true)}
+                          </TableCell>
                           <TableCell>{formatNumber(point.activeUsers)}</TableCell>
                           <TableCell>{formatNumber(point.newUsers)}</TableCell>
                         </TableRow>
@@ -747,9 +734,7 @@ export default function WebsitePage() {
               <CardHeader>
                 <CardTitle>Traffic by Channel</CardTitle>
                 <CardDescription>
-                  Where sessions came from, by month — the top {metrics.channelGrowth.channels.length > 1 ? metrics.channelGrowth.channels.length - 1 : metrics.channelGrowth.channels.length} channel
-                  {metrics.channelGrowth.channels.length > 2 ? 's' : ''}
-                  {metrics.channelGrowth.channels.includes('Other') ? ', everything else grouped as Other' : ''}.
+                  Sessions by source, by {metrics.channelGrowth.granularity}.
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
@@ -760,13 +745,15 @@ export default function WebsitePage() {
                     label: channel,
                     color: CHANNEL_SERIES_COLORS[index],
                   }))}
-                  ariaLabel="Monthly sessions by traffic channel"
+                  xKey="period"
+                  granularity={metrics.channelGrowth.granularity}
+                  ariaLabel={`Sessions by traffic channel per ${metrics.channelGrowth.granularity}`}
                 />
                 <TableCollapsible label="View as table">
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Month</TableHead>
+                        <TableHead>{STEP_HEADING[metrics.channelGrowth.granularity]}</TableHead>
                         {metrics.channelGrowth.channels.map((channel) => (
                           <TableHead key={channel}>{channel}</TableHead>
                         ))}
@@ -774,8 +761,10 @@ export default function WebsitePage() {
                     </TableHeader>
                     <TableBody>
                       {metrics.channelGrowth.points.map((point) => (
-                        <TableRow key={point.month}>
-                          <TableCell className="font-medium">{formatMonth(point.month)}</TableCell>
+                        <TableRow key={point.period}>
+                          <TableCell className="font-medium">
+                            {bucketLabel(point.period, metrics.channelGrowth.granularity, true)}
+                          </TableCell>
                           {metrics.channelGrowth.channels.map((channel) => (
                             <TableCell key={channel}>{formatNumber(Number(point[channel]) || 0)}</TableCell>
                           ))}
@@ -791,7 +780,7 @@ export default function WebsitePage() {
               <CardHeader>
                 <CardTitle>Contact Form Submissions</CardTitle>
                 <CardDescription>
-                  HubSpot submissions for {metrics.contactForm.form?.name || 'the configured website contact form'}.
+                  Website contact form, by {metrics.contactForm.granularity}.
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
@@ -800,9 +789,11 @@ export default function WebsitePage() {
                 ) : (
                   <>
                     <GrowthChart
-                      data={metrics.contactForm.byMonth}
+                      data={metrics.contactForm.byPeriod}
                       series={CONTACT_FORM_SERIES}
-                      ariaLabel="Monthly website contact form submissions"
+                      xKey="period"
+                      granularity={metrics.contactForm.granularity}
+                      ariaLabel={`Website contact form submissions per ${metrics.contactForm.granularity}`}
                       type="bar"
                     />
                     {metrics.contactForm.recentSubmissions.length > 0 ? (
