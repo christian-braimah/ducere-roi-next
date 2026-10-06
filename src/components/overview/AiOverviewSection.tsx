@@ -2,19 +2,26 @@
 
 import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useCallback, useEffect, useState } from 'react'
-import { CircleAlert, Pencil, RefreshCw, Sparkles, TriangleAlert } from 'lucide-react'
+import { ArrowDownRight, ArrowRight, ArrowUpRight, CircleAlert, Pencil, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
-import { getAiOverview, regenerateAiOverview, saveOverviewNotes, type AiOverview } from '@/services/aiOverviewService'
+import {
+  getAiOverview,
+  regenerateAiOverview,
+  saveOverviewNotes,
+  type AiOverview,
+  type OverviewGranularity,
+} from '@/services/aiOverviewService'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { ChangeBadge } from './ChangeBadge'
 import { QuarterComparison } from './QuarterComparison'
 import { shownInOverview } from '@/lib/aiOverview/groups'
 import { Textarea } from '@/components/ui/textarea'
+import type { MetricChange } from '@/lib/aiOverview/types'
+import { cn } from '@/lib/utils'
 
 function AiOverviewSkeleton() {
   return (
@@ -40,13 +47,25 @@ function AiOverviewSkeleton() {
   )
 }
 
-// Top of the Overview page: an AI-written summary of the year's quarters,
-// with the code-computed comparison table right below it so every sentence
-// can be checked against the figures it came from. Loaded once per
+// The Overview page's AI-written summary: on the quarter tab, of the year's
+// quarters, with the code-computed comparison table right below it so every
+// sentence can be checked against the figures it came from; on the month
+// tab (granularity 'month'), of the latest month against the one before,
+// above the month's own cards. Loaded once per
 // project/year rather than after every field save on the page — the server
 // regenerates when inputs change, so edits show up on the next visit or via
 // Regenerate, without calling the model on every blur.
-export function AiOverviewSection({ idToken, projectId, year }: { idToken: string; projectId: string; year: number }) {
+export function AiOverviewSection({
+  idToken,
+  projectId,
+  year,
+  granularity = 'quarter',
+}: {
+  idToken: string
+  projectId: string
+  year: number
+  granularity?: OverviewGranularity
+}) {
   const [overview, setOverview] = useState<AiOverview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [regenerating, setRegenerating] = useState(false)
@@ -55,25 +74,25 @@ export function AiOverviewSection({ idToken, projectId, year }: { idToken: strin
     let cancelled = false
     setOverview(null)
     setError(null)
-    getAiOverview(idToken, projectId, year)
+    getAiOverview(idToken, projectId, year, granularity)
       .then((data) => !cancelled && setOverview(data))
       .catch((err) => !cancelled && setError(err instanceof Error ? err.message : 'Unable to load the AI overview'))
     return () => {
       cancelled = true
     }
-  }, [idToken, projectId, year])
+  }, [idToken, projectId, year, granularity])
 
   const handleRegenerate = useCallback(async () => {
     setRegenerating(true)
     try {
-      setOverview(await regenerateAiOverview(idToken, projectId, year))
+      setOverview(await regenerateAiOverview(idToken, projectId, year, granularity))
       toast.success('AI overview regenerated')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to regenerate the AI overview')
     } finally {
       setRegenerating(false)
     }
-  }, [idToken, projectId, year])
+  }, [idToken, projectId, year, granularity])
 
   // Saving notes changes the overview's inputs, so fetching it again
   // regenerates the narrative with them (no Regenerate cooldown involved).
@@ -82,13 +101,13 @@ export function AiOverviewSection({ idToken, projectId, year }: { idToken: strin
       await saveOverviewNotes(idToken, projectId, quarter, notes)
       setRegenerating(true)
       try {
-        setOverview(await getAiOverview(idToken, projectId, year))
+        setOverview(await getAiOverview(idToken, projectId, year, granularity))
         toast.success('Notes saved; overview updated')
       } finally {
         setRegenerating(false)
       }
     },
-    [idToken, projectId, year],
+    [idToken, projectId, year, granularity],
   )
 
   if (error) {
@@ -111,7 +130,7 @@ export function AiOverviewSection({ idToken, projectId, year }: { idToken: strin
         onRegenerate={handleRegenerate}
         onSaveNotes={handleSaveNotes}
       />
-      <QuarterComparison facts={overview.facts} />
+      {granularity === 'quarter' ? <QuarterComparison facts={overview.facts} /> : null}
     </>
   )
 }
@@ -149,14 +168,21 @@ function TeamNotes({
 
   if (!open) {
     return (
-      <div className="flex flex-wrap items-start gap-2 text-sm">
-        <span className="font-medium">Team context for {quarterLabel}:</span>
-        <span className="flex-1 whitespace-pre-line text-muted-foreground">
-          {saved || 'None yet. Add what the figures can\'t show, like a paused campaign or new website pages.'}
-        </span>
-        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(true)}>
-          <Pencil data-icon="inline-start" />
-          {saved ? 'Edit' : 'Add context'}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <p className="min-w-0 flex-1">
+          <span className="font-medium">Team context: </span>
+          {saved ? (
+            <span className="whitespace-pre-line text-muted-foreground">{saved}</span>
+          ) : (
+            <span className="text-muted-foreground">
+              <em>none added for {shortLabel(quarterLabel)}.</em> Add what the numbers cannot show, like a paused
+              campaign or a new referral partner.
+            </span>
+          )}
+        </p>
+        <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+          {saved ? <Pencil data-icon="inline-start" /> : null}
+          {saved ? 'Edit context' : 'Add context'}
         </Button>
       </div>
     )
@@ -199,6 +225,76 @@ function TeamNotes({
   )
 }
 
+// Team context, the comparison note, the qualified-lead definition and the
+// AI-generated line under each glance card. Hidden for now; flip to show again.
+const SHOW_CARD_FOOTER = false
+
+// "Q3 2026" → "Q3", "September 2026" → "September".
+function shortLabel(label: string): string {
+  return label.split(' ')[0]
+}
+
+type GlanceItem = { key: string; title: string; text: string; change: MetricChange | null }
+
+// One point: an arrow for the direction (coloured by whether it's good news,
+// like ChangeBadge), the metric as its title, and the AI's sentence.
+function GlanceList({ items }: { items: GlanceItem[] }) {
+  return (
+    <ul className="flex flex-col gap-4">
+      {items.map((item) => {
+        const direction = item.change?.direction ?? 'flat'
+        const Icon = direction === 'up' ? ArrowUpRight : direction === 'down' ? ArrowDownRight : ArrowRight
+        return (
+          <li key={item.key} className="flex gap-3">
+            <Icon
+              aria-hidden
+              className={cn(
+                'mt-0.5 size-4 shrink-0',
+                item.change?.good === true && 'text-positive',
+                item.change?.good === false && 'text-destructive',
+                item.change?.good == null && 'text-muted-foreground',
+              )}
+            />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <p className="font-medium">
+                {item.title}
+                {item.change && item.change.direction !== 'flat' ? (
+                  <span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{item.change.display}</span>
+                ) : null}
+              </p>
+              <p className="text-sm text-pretty text-muted-foreground">{item.text}</p>
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+// `empty` is shown when there's nothing in the group; without it the group is left out.
+function GlanceGroup({
+  label,
+  className,
+  items,
+  empty,
+}: {
+  label: string
+  className: string
+  items: GlanceItem[]
+  empty?: string
+}) {
+  if (items.length === 0 && !empty) return null
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className={cn('text-xs font-semibold tracking-wider uppercase', className)}>{label}</h3>
+      {items.length > 0 ? <GlanceList items={items} /> : <p className="text-sm text-muted-foreground">{empty}</p>}
+    </section>
+  )
+}
+
+// "Q3 at a glance": the AI's points sorted into biggest gains and worth
+// watching by the code-computed change (good news or not), so the grouping
+// can't disagree with the figures in the table below.
 function AiOverviewCard({
   overview,
   regenerating = false,
@@ -212,72 +308,82 @@ function AiOverviewCard({
 }) {
   const { facts, narrative } = overview
   const byKey = new Map(facts.metrics.map((m) => [m.key, m]))
-  const points = narrative.points.filter((point) => shownInOverview(point.metric))
+  const items: GlanceItem[] = narrative.points
+    .filter((point) => shownInOverview(point.metric))
+    .map((point, i) => {
+      const metric = byKey.get(point.metric)
+      return { key: `${point.metric}-${i}`, title: metric?.label ?? point.metric, text: point.text, change: metric?.change ?? null }
+    })
+  const gains = items.filter((item) => item.change?.good === true)
+  const watching = items.filter((item) => item.change?.good === false)
+  const otherChanges = items.filter((item) => item.change?.good == null)
+  if (narrative.watch) {
+    watching.push({ key: 'watch', title: 'Also worth watching', text: narrative.watch, change: null })
+  }
   const qualifiedLeads = byKey.get('qualifiedLeads')
+  const period = facts.granularity === 'month' ? 'month' : 'quarter'
 
   return (
     <Card>
       <CardHeader>
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <Sparkles className="size-5" />
-          </div>
-          <div className="min-w-0">
-            <CardTitle>AI Overview</CardTitle>
-            <CardDescription>
-              {facts.focus.label}
-              {facts.focus.toDate ? ' so far' : ''}, compared with {facts.focus.comparedTo}
-              {facts.focus.pending
-                ? ` · ${facts.focus.pending.label} comparison starts ${formatDate(facts.focus.pending.startsOn)}`
-                : ''}
-            </CardDescription>
-          </div>
-        </div>
-        <CardAction className="self-center">
+        <CardTitle>
+          {shortLabel(facts.focus.label)}
+          {facts.focus.toDate ? ' So Far' : ''} at a Glance
+        </CardTitle>
+        <CardAction>
           <Button variant="ghost" size="sm" onClick={onRegenerate} disabled={regenerating || !onRegenerate}>
             {regenerating ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}
             Regenerate
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex flex-col gap-6">
         <p className="text-base font-medium text-balance">{narrative.headline}</p>
-        <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {points.map((point, i) => (
-            <li key={`${point.metric}-${i}`} className="flex flex-col items-start gap-3 rounded-xl bg-muted/50 p-4">
-              <ChangeBadge change={byKey.get(point.metric)?.change ?? null} />
-              <p className="text-sm text-pretty">{point.text}</p>
-            </li>
-          ))}
-        </ul>
-        {qualifiedLeads?.definition ? (
-          <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">What counts as a qualified lead: </span>
-            {qualifiedLeads.definition}
-          </p>
-        ) : null}
-        <TeamNotes
-          key={`${facts.focus.key}-${overview.teamNotes ?? ''}`}
-          quarterKey={facts.focus.key}
-          quarterLabel={facts.focus.label}
-          saved={overview.teamNotes ?? ''}
-          busy={regenerating}
-          onSave={onSaveNotes}
-        />
-        {narrative.watch ? (
-          <Alert>
-            <TriangleAlert />
-            <AlertTitle>Worth watching</AlertTitle>
-            <AlertDescription>{narrative.watch}</AlertDescription>
-          </Alert>
+        {/* Gains on the left, worth watching on the right; stacked on narrow screens. */}
+        <div className="grid gap-6 md:grid-cols-2 md:gap-10">
+          <GlanceGroup label="Biggest gains" className="text-positive" items={gains} empty={`No clear gains this ${period}.`} />
+          <GlanceGroup
+            label="Worth watching"
+            className="text-destructive"
+            items={watching}
+            empty={`Nothing worth flagging this ${period}.`}
+          />
+        </div>
+        <GlanceGroup label="Also changed" className="text-muted-foreground" items={otherChanges} />
+
+        {SHOW_CARD_FOOTER ? (
+          <div className="flex flex-col gap-3 border-t pt-5">
+            <TeamNotes
+              key={`${facts.focus.key}-${overview.teamNotes ?? ''}`}
+              quarterKey={facts.focus.key}
+              quarterLabel={facts.focus.label}
+              saved={overview.teamNotes ?? ''}
+              busy={regenerating}
+              onSave={onSaveNotes}
+            />
+            <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+              <p>
+                Changes compare {facts.focus.label}
+                {facts.focus.toDate ? ' so far' : ''} with {facts.focus.comparedToDetail}.
+                {facts.focus.pending
+                  ? ` ${facts.focus.pending.label} comparison starts ${formatDate(facts.focus.pending.startsOn)}.`
+                  : ''}
+              </p>
+              {qualifiedLeads?.definition ? (
+                <p>
+                  <span className="font-medium text-foreground">What counts as a qualified lead: </span>
+                  {qualifiedLeads.definition}
+                </p>
+            ) : null}
+            <p className="flex flex-wrap items-center gap-2">
+              <Badge variant="secondary">{overview.source === 'gemini' ? 'AI-generated' : 'Automated summary'}</Badge>
+              {period === 'quarter' ? 'Written from the figures in the table below' : 'Written from the month’s figures'} ·{' '}
+              {formatDateTime(overview.generatedAt)}
+            </p>
+          </div>
+        </div>
         ) : null}
       </CardContent>
-      <CardFooter className="flex-wrap gap-2 text-xs text-muted-foreground">
-        <Badge variant="secondary">{overview.source === 'gemini' ? 'AI-generated' : 'Automated summary'}</Badge>
-        <span>
-          Written from the figures in the quarter comparison below · {formatDateTime(overview.generatedAt)}
-        </span>
-      </CardFooter>
     </Card>
   )
 }

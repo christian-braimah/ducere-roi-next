@@ -14,8 +14,13 @@ function parseYear(request: NextRequest): number {
   return year
 }
 
+function parseGranularity(request: NextRequest): 'quarter' | 'month' {
+  return new URL(request.url).searchParams.get('granularity') === 'month' ? 'month' : 'quarter'
+}
+
 // GET /api/projects/:projectId/overview/ai?year=YYYY — the Overview page's
-// quarter comparison plus its AI-written summary. Served from Firestore
+// quarter comparison plus its AI-written summary. With ?granularity=month,
+// the month tab's overview instead (the year is then ignored). Served from Firestore
 // unless its inputs changed or a new day's live data is due (see
 // aiOverview/service.ts).
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
@@ -23,7 +28,12 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
   const { projectId } = await params
   await requireProjectOwnership(uid, projectId)
 
-  const overview = await aiOverviewService.getAiOverview({ uid, projectId, year: parseYear(request) })
+  const overview = await aiOverviewService.getAiOverview({
+    uid,
+    projectId,
+    year: parseYear(request),
+    granularity: parseGranularity(request),
+  })
   return NextResponse.json(overview)
 })
 
@@ -34,6 +44,12 @@ export const POST = withApi<Context>(async (request: NextRequest, { params }) =>
   const { projectId } = await params
   await requireProjectOwnership(uid, projectId)
 
-  const overview = await aiOverviewService.getAiOverview({ uid, projectId, year: parseYear(request), force: true })
+  const overview = await aiOverviewService.getAiOverview({
+    uid,
+    projectId,
+    year: parseYear(request),
+    granularity: parseGranularity(request),
+    force: true,
+  })
   return NextResponse.json(overview)
 })

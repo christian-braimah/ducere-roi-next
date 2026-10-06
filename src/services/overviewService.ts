@@ -122,9 +122,62 @@ export async function restatePeriod(idToken: string, projectId: string, periodId
   )
 }
 
-export async function setLeadOutcome(idToken: string, projectId: string, leadId: string, outcome: string) {
+// `reason` is required for Not qualified and Not a lead (see OUTCOME_REASONS).
+export async function setLeadOutcome(
+  idToken: string,
+  projectId: string,
+  leadId: string,
+  outcome: string,
+  reason: string | null = null,
+) {
   return apiFetch(`/api/projects/${projectId}/overview/leads/${leadId}`, idToken, {
     method: 'PATCH',
-    body: JSON.stringify({ outcome }),
+    body: JSON.stringify({ outcome, reason }),
+  })
+}
+
+// The Leads page's lead (see hubspot.service.ts's Lead).
+export type MonthLead = {
+  id: string
+  name: string
+  email: string | null
+  phone: string | null
+  createdAt: string | null
+  source: string
+  advisor: string | null
+  investableAssets: string | null
+  referredBy: string | null
+  addedByHand: boolean
+  outcome: string
+  outcomeReason: string | null
+  outcomeUpdatedBy: string | null
+  outcomeUpdatedAt: string | null
+}
+
+export type MonthLeads = { month: string; leads: MonthLead[]; earlier: MonthLead[] }
+
+// GET /api/projects/:projectId/leads?month=YYYY-MM
+export async function getMonthLeads(idToken: string, projectId: string, month: string): Promise<MonthLeads> {
+  return apiFetch<MonthLeads>(`/api/projects/${projectId}/leads?month=${month}`, idToken)
+}
+
+export type NewLead = {
+  name: string
+  email: string
+  phone: string
+  firstContactDate: string
+  source: string
+  referredBy: string
+  investableAssets: string | null
+  advisor: string | null
+  outcome: string
+  notes: string
+}
+
+// POST /api/projects/:projectId/leads — creates the lead in HubSpot.
+export async function addLead(idToken: string, projectId: string, lead: NewLead): Promise<{ id: string }> {
+  return apiFetch<{ id: string }>(`/api/projects/${projectId}/leads`, idToken, {
+    method: 'POST',
+    body: JSON.stringify(lead),
   })
 }

@@ -49,3 +49,24 @@ export function isQualifiedLead(lead: {
 }): boolean {
   return isQualifyingCity(lead.city) && Boolean(lead.phone) && Boolean(lead.email)
 }
+
+// Whether a HubSpot contact is a lead at all: a person who got in touch, not
+// a record copied in from Ducere's other systems (those carry a
+// ducere_record_source, e.g. "member" or "crm_person") and not an existing
+// client. Needs a name and a way to reach them. Checked before the
+// qualified rule above, so synced clients and professional contacts never
+// count as leads.
+export function isLead(contact: {
+  recordSource: string | null | undefined
+  lifecycleStage: string | null | undefined
+  name: string | null | undefined
+  email: string | null | undefined
+  phone: string | null | undefined
+}): boolean {
+  return (
+    !contact.recordSource &&
+    contact.lifecycleStage !== 'customer' &&
+    Boolean(contact.name?.trim()) &&
+    Boolean(contact.email || contact.phone)
+  )
+}

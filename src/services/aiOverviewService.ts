@@ -1,18 +1,36 @@
 import { apiFetch } from './apiClient'
-import type { AiOverview } from '@/lib/aiOverview/types'
+import type { AiOverview, OverviewGranularity } from '@/lib/aiOverview/types'
 
-export type { AiOverview }
+export type { AiOverview, OverviewGranularity }
 
-export async function getAiOverview(idToken: string, projectId: string, year: number): Promise<AiOverview> {
-  return apiFetch<AiOverview>(`/api/projects/${projectId}/overview/ai?year=${year}`, idToken)
+function overviewPath(projectId: string, year: number, granularity: OverviewGranularity): string {
+  const query = granularity === 'month' ? 'granularity=month' : `year=${year}`
+  return `/api/projects/${projectId}/overview/ai?${query}`
 }
 
-export async function regenerateAiOverview(idToken: string, projectId: string, year: number): Promise<AiOverview> {
-  return apiFetch<AiOverview>(`/api/projects/${projectId}/overview/ai?year=${year}`, idToken, { method: 'POST' })
+// The quarterly overview for `year`, or with granularity 'month' the month
+// tab's overview (year ignored).
+export async function getAiOverview(
+  idToken: string,
+  projectId: string,
+  year: number,
+  granularity: OverviewGranularity = 'quarter',
+): Promise<AiOverview> {
+  return apiFetch<AiOverview>(overviewPath(projectId, year, granularity), idToken)
 }
 
-// Saves the team's context notes for a quarter ('2026-Q3'). Fetch the
-// overview again afterwards: it regenerates with the new notes.
+export async function regenerateAiOverview(
+  idToken: string,
+  projectId: string,
+  year: number,
+  granularity: OverviewGranularity = 'quarter',
+): Promise<AiOverview> {
+  return apiFetch<AiOverview>(overviewPath(projectId, year, granularity), idToken, { method: 'POST' })
+}
+
+// Saves the team's context notes for a quarter ('2026-Q3') or month
+// ('2026-09'). Fetch the overview again afterwards: it regenerates with the
+// new notes.
 export async function saveOverviewNotes(idToken: string, projectId: string, quarter: string, notes: string): Promise<void> {
   await apiFetch(`/api/projects/${projectId}/overview/ai/notes`, idToken, {
     method: 'PUT',

@@ -8,8 +8,15 @@ import * as leadOutcomesRepo from '@/lib/server/firestore/leadOutcomes.repo'
 
 type Context = { params: Promise<{ projectId: string; leadId: string }> }
 
-const OUTCOMES = ['Not yet marked', 'In conversation', 'Became client', 'Not a fit', 'No response'] as const
-const outcomeSchema = z.object({ outcome: z.enum(OUTCOMES) })
+import { LEAD_OUTCOMES, OUTCOME_REASONS } from '@/lib/leadSources'
+
+const outcomeSchema = z
+  .object({ outcome: z.enum(LEAD_OUTCOMES), reason: z.string().nullable().optional() })
+  // Not qualified and Not a lead need one of their reasons; nothing else takes one.
+  .refine((body) => {
+    const reasons = OUTCOME_REASONS[body.outcome]
+    return reasons ? !!body.reason && reasons.includes(body.reason) : !body.reason
+  }, 'Choose a reason for this status')
 
 // PATCH /api/projects/:projectId/overview/leads/:leadId —
 // sets a lead's outcome. `leadId` is the HubSpot contact id — see leadOutcomes.repo.ts for
@@ -22,9 +29,14 @@ export const PATCH = withApi<Context>(async (request: NextRequest, { params }) =
 
   const parsed = outcomeSchema.safeParse(await request.json())
   if (!parsed.success) {
-    throw new AppError(400, `outcome must be one of: ${OUTCOMES.join(', ')}`)
+    throw new AppError(400, parsed.error.issues[0]?.message ?? `outcome must be one of: ${LEAD_OUTCOMES.join(', ')}`)
   }
 
-  const outcome = await leadOutcomesRepo.setOutcome(leadId, parsed.data.outcome, firebaseUser.email || uid)
+  const outcome = await leadOutcomesRepo.setOutcome(
+    leadId,
+    parsed.data.outcome,
+    firebaseUser.email || uid,
+    parsed.data.reason ?? null,
+  )
   return NextResponse.json({ outcome })
 })

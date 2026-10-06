@@ -90,15 +90,24 @@ export type MetricFacts = {
   lowVolume?: boolean
 }
 
+// A quarter ('2026-Q3') or, for the monthly overview, a month ('2026-09').
+export type PeriodKey = QuarterKey | string
+
+export type OverviewGranularity = 'quarter' | 'month'
+
 export type QuarterInfo = {
-  key: QuarterKey
+  key: PeriodKey
   label: string
   from: string
   to: string
   status: QuarterStatus
 }
 
+// Despite the name, also the monthly overview's facts: `quarters` then holds
+// the previous and focus months, and `granularity` is 'month'.
 export type QuarterFacts = {
+  /** Absent on overviews stored before monthly ones existed: those are quarterly. */
+  granularity?: OverviewGranularity
   year: number
   asOf: string
   quarters: QuarterInfo[]
@@ -107,7 +116,7 @@ export type QuarterFacts = {
    * days of data, otherwise the last complete one.
    */
   focus: {
-    key: QuarterKey
+    key: PeriodKey
     label: string
     toDate: boolean
     comparedTo: string

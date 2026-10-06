@@ -6,15 +6,16 @@
 // Complete quarters additionally reuse their stored raw figures (see
 // facts.ts), so a closed quarter reads the same until its inputs change.
 import { createHash } from 'node:crypto'
-import type { AiOverview } from '@/lib/aiOverview/types'
+import type { AiOverview, OverviewGranularity } from '@/lib/aiOverview/types'
 import { AppError } from '../AppError'
 import * as periodsService from '../periods.service'
 import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
 import * as overviewNotesRepo from '../firestore/overviewNotes.repo'
 import * as aiOverviewsRepo from '../firestore/aiOverviews.repo'
 import * as linkedinImportsRepo from '../firestore/linkedinImports.repo'
-import { pendingQuarter, quarterRange, todayIso } from '../quarters'
-import { buildQuarterFacts } from './facts'
+import { monthFocus, pendingQuarter, quarterRange, todayIso } from '../quarters'
+import { previousPeriodId } from '@/lib/monthRange'
+import { buildMonthFacts, buildQuarterFacts } from './facts'
 import { generateNarrative } from './narrative'
 
 // Minimum gap between manual regenerations, to stay well inside the
@@ -29,13 +30,16 @@ export async function getAiOverview({
   uid,
   projectId,
   year: requestedYear,
+  granularity = 'quarter',
   force = false,
 }: {
   uid: string
   projectId: string
   year: number
+  granularity?: OverviewGranularity
   force?: boolean
 }): Promise<AiOverview> {
+  if (granularity === 'month') return getMonthOverview({ uid, projectId, force })
   const today = todayIso()
   if (quarterRange(requestedYear, 1).from > today) throw new AppError(400, `${requestedYear} hasn't started yet`)
   // In early January, Q1 is too new to compare, and Q4 lives in last year's
@@ -102,5 +106,61 @@ export async function getAiOverview({
   }
 
   await aiOverviewsRepo.set(projectId, year, { overview, rawCache, inputsKey, dayKey: today })
+  return overview
+}
+
+// The month tab's overview: the latest month with enough data against the
+// one before (see monthFocus). Same caching rules as the quarterly one, kept
+// in its own document; it always has live data, so it refreshes daily.
+async function getMonthOverview({ uid, projectId, force }: { uid: string; projectId: string; force: boolean }): Promise<AiOverview> {
+  const today = todayIso()
+  const { focus, previous } = monthFocus(today)
+  const focusYear = Number(focus.key.slice(0, 4))
+  const docId = 'month'
+
+  const [periods, outcomes, stored, linkedinImports, teamNotes] = await Promise.all([
+    periodsService.listPeriods(projectId),
+    leadOutcomesRepo.getAll(),
+    aiOverviewsRepo.get(projectId, docId),
+    linkedinImportsRepo.listImports(projectId),
+    overviewNotesRepo.get(projectId, focusYear),
+  ])
+  // The focus month, the month before it, and the current month (shown as pending).
+  const earliest = previousPeriodId(previous.key)
+  const relevantPeriods = periods.filter((p) => p.id > earliest && p.id <= today.slice(0, 7))
+  const inputsVersion = sha1({
+    outcomes: Object.values(outcomes)
+      .map((o) => [o.id, o.outcome, o.outcomeUpdatedAt])
+      .sort(),
+    linkedin: Object.entries(linkedinImports)
+      .map(([kind, imported]) => [kind, imported.uploadedAt])
+      .sort(),
+  })
+  const notesForFocus = teamNotes[focus.key]?.trim() || null
+  const inputsKey = sha1({ relevantPeriods, inputsVersion, notesForFocus, focus: focus.key })
+
+  if (stored && !force && stored.inputsKey === inputsKey && stored.dayKey === today) return stored.overview
+  if (force && stored && Date.now() - Date.parse(stored.overview.generatedAt) < REGENERATE_COOLDOWN_MS) {
+    throw new AppError(429, 'The overview was regenerated a few minutes ago. Try again shortly.')
+  }
+
+  const { facts, rawCache } = await buildMonthFacts({
+    uid,
+    periods: relevantPeriods,
+    linkedinImports,
+    inputsVersion,
+    cache: stored?.rawCache ?? {},
+  })
+  const { narrative, source, model } = await generateNarrative(facts, notesForFocus)
+  const overview: AiOverview = {
+    facts,
+    narrative,
+    teamNotes: notesForFocus,
+    source,
+    model,
+    generatedAt: new Date().toISOString(),
+  }
+
+  await aiOverviewsRepo.set(projectId, docId, { overview, rawCache, inputsKey, dayKey: today })
   return overview
 }
