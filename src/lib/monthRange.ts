@@ -196,28 +196,17 @@ function displayDate(iso: string): string {
   return format(parseISO(iso), 'MMM-dd-yyyy')
 }
 
-// The sentence under a page's date range saying what its change badges
-// compare against, e.g. "Changes compare with Apr-01-2026 to Jun-30-2026,
-// the previous quarter." Uses the same rule the page used to fetch the
-// comparison (comparablePreviousRange), so the two can't disagree.
-// `hasComparison` is false when the earlier period couldn't be loaded.
+// A short note for when change badges are missing, so their absence isn't
+// a mystery. Null when they show: each badge already says what it's
+// compared with ("vs Q2 2026"). `hasComparison` is false when the earlier
+// period couldn't be loaded.
 export function comparisonNote(
   range: { from: string; to: string },
   hasComparison: boolean,
   today = reportingToday(),
-): string {
-  const previous = comparablePreviousRange(range.from, range.to, today)
-  if (!previous) {
-    return 'Change figures only show for a single month or quarter; this range has no one previous period to compare with.'
-  }
-  if (!hasComparison) return 'The previous period could not be loaded, so change figures are not shown.'
-
-  const unit = isCalendarMonth(range.from, range.to) ? 'month' : calendarQuarterOf(range.from, range.to) ? 'quarter' : 'period'
-  const running = today >= range.from && today <= range.to
-  const dates = `${displayDate(previous.from)} to ${displayDate(previous.to)}`
-  if (!running) return `Changes compare with ${dates}, the previous ${unit}.`
-  const days = daysBetweenInclusive(range.from, today)
-  return `Changes compare with ${dates}: the first ${days} ${days === 1 ? 'day' : 'days'} of the previous ${unit}, to match the ${days} so far.`
+): string | null {
+  if (!comparablePreviousRange(range.from, range.to, today)) return 'No change figures for this range.'
+  return hasComparison ? null : 'Previous period unavailable.'
 }
 
 // The short form for beside a change badge: "vs Q2 2026", "vs Aug 2026", or
@@ -232,4 +221,66 @@ export function comparisonLabel(range: { from: string; to: string }, today = rep
   if (isCalendarMonth(range.from, range.to)) return `vs ${format(parseISO(previous.from), 'MMM yyyy')}`
   const quarter = calendarQuarterOf(previous.from, previous.to)
   return quarter ? `vs Q${quarter.quarter} ${quarter.year}` : null
+}
+
+// How finely a chart over `from`–`to` is bucketed: daily for up to about
+// two months, weekly for up to about six, monthly beyond that. Keeps every
+// period readable as roughly 5–60 points.
+export type Granularity = 'day' | 'week' | 'month'
+
+export function granularityFor(from: string, to: string): Granularity {
+  const days = daysBetweenInclusive(from, to)
+  if (days <= 62) return 'day'
+  if (days <= 184) return 'week'
+  return 'month'
+}
+
+// Monday of the ISO week `date` falls in.
+function isoMonday(date: string): string {
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() // 0 = Sunday
+  return addDays(date, -((weekday + 6) % 7))
+}
+
+// Monday of ISO week `week` of `isoYear` (week 1 holds the year's first Thursday).
+export function isoWeekStart(isoYear: number, week: number): string {
+  const jan4 = `${isoYear}-01-04`
+  return addDays(isoMonday(jan4), (week - 1) * 7)
+}
+
+// The bucket a day belongs to: the day itself, its week's Monday (or the
+// range start, for a week the range only partly covers), or 'YYYY-MM'.
+export function bucketKey(date: string, granularity: Granularity, rangeFrom: string): string {
+  if (granularity === 'day') return date
+  if (granularity === 'month') return date.slice(0, 7)
+  const monday = isoMonday(date)
+  return monday < rangeFrom ? rangeFrom : monday
+}
+
+// Every bucket from `from` to `to`, in order, so quiet days/weeks/months
+// still get a point rather than a gap.
+export function bucketKeys(from: string, to: string, granularity: Granularity): string[] {
+  const keys: string[] = []
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    const key = bucketKey(date, granularity, from)
+    if (keys[keys.length - 1] !== key) keys.push(key)
+  }
+  return keys
+}
+
+// Axis label and full (tooltip/table) label for a bucket.
+export function bucketLabel(key: string, granularity: Granularity, full = false): string {
+  if (granularity === 'month') {
+    const date = parseISO(`${key}-01`)
+    return format(date, full ? 'MMM yyyy' : 'MMM')
+  }
+  const date = parseISO(key)
+  if (!full) return format(date, 'MMM-dd')
+  return granularity === 'week' ? `Week of ${format(date, 'MMM-dd-yyyy')}` : format(date, 'MMM-dd-yyyy')
+}
+
+// "Oct-01-2026 to Oct-05-2026 (so far)": a range as far as there's data,
+// marking one still running.
+export function rangeSoFar(range: { from: string; to: string }, today = reportingToday()): string {
+  if (today < range.from || today >= range.to) return `${displayDate(range.from)} to ${displayDate(range.to)}`
+  return `${displayDate(range.from)} to ${displayDate(today)} (so far)`
 }

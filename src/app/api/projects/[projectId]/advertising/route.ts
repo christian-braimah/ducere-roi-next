@@ -3,6 +3,10 @@ import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
 import { requireProjectOwnership } from '@/lib/server/projectOwnership'
 import * as adsInsightsService from '@/lib/server/google-ads/adsInsights.service'
+import * as periodsRepo from '@/lib/server/firestore/periods.repo'
+import { amountEntered } from '@/lib/server/metrics'
+import { buildSpendSeries } from '@/lib/server/google-ads/spendSeries'
+import { reportingToday } from '@/lib/monthRange'
 
 type Context = { params: Promise<{ projectId: string }> }
 
@@ -22,5 +26,21 @@ export const GET = withApi<Context>(async (request, { params }) => {
     to: searchParams.get('to') ?? undefined,
   })
 
-  return NextResponse.json({ insights })
+  // Monthly Google Ads totals entered by hand (e.g. imported from a Google
+  // Ads report) fill in months the BigQuery export doesn't cover.
+  const periods = await periodsRepo.list(projectId)
+  const enteredByMonth = new Map<string, number>()
+  for (const period of periods) {
+    const media = (period.mediaSpend as { googleAds?: number } | undefined) || {}
+    if (amountEntered(media.googleAds, period.googleAdsSet)) enteredByMonth.set(period.id, Number(media.googleAds) || 0)
+  }
+  const spendSeries = buildSpendSeries({
+    range: insights.range,
+    today: reportingToday(),
+    daily: insights.dailySpend,
+    coverage: insights.coverage,
+    enteredByMonth,
+  })
+
+  return NextResponse.json({ insights: { ...insights, spendSeries } })
 })

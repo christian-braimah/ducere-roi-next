@@ -43,7 +43,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
-import { comparisonLabel, comparisonNote, comparablePreviousRange, type MonthRange } from '@/lib/monthRange'
+import { comparablePreviousRange, comparisonLabel, comparisonNote, rangeSoFar, type MonthRange } from '@/lib/monthRange'
 
 type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
 
@@ -683,8 +683,7 @@ export default function SocialPage() {
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">Data note:</span>
             <span>
-              HubSpot social-sourced contacts for {formatDate(metrics.range.from)} to {formatDate(metrics.range.to)}.{' '}
-              {comparisonNote(metrics.range, previousMetrics != null)}
+              {rangeSoFar(metrics.range)}. {comparisonNote(metrics.range, previousMetrics != null)}
             </span>
           </div>
 

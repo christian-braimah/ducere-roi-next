@@ -1,19 +1,18 @@
-// Cross-system aggregator for the Advertising page: joins Google Ads spend
-// (BigQuery) with HubSpot qualified-lead counts and GA4 sessions, per
-// campaign, to power the reconciliation view the Figma design specifies —
-// HubSpot CRM is treated as the "governing source" of real lead quality,
-// since Ads' own self-reported conversions can overcount (form-starts,
-// calls, etc. that never became a real qualified lead).
+// Aggregator for the Advertising page: Google Ads spend, clicks and
+// campaigns from BigQuery, with GA4 sessions per campaign.
 //
-// HubSpot and GA4 inputs degrade gracefully rather than failing the whole
-// page: if either isn't configured/connected, its numbers just come back as
-// null/zero and a note is added to `staleNotice`. Google Ads itself is not
-// optional here — getAdvertisingInsights() is the one entry point for this
-// page, and it requires GOOGLE_ADS_BIGQUERY_DATASET_ID to be set.
+// HubSpot lead matching (qualified leads per campaign, cost per qualified
+// lead, conversion reconciliation) is left out until HubSpot carries the
+// campaign attribution it needs; the page showed zeros for all of it.
+//
+// GA4 degrades gracefully rather than failing the whole page: if it isn't
+// connected, sessions come back null and a note is added to `staleNotice`.
+// Google Ads itself is not optional here — getAdvertisingInsights() is the
+// one entry point for this page, and it requires
+// GOOGLE_ADS_BIGQUERY_DATASET_ID to be set.
 import { AppError } from '../AppError'
 import * as integrationsRepo from '../firestore/integrations.repo'
 import * as googleAdsService from './googleAds.service'
-import * as hubspotService from '../hubspot/hubspot.service'
 import * as googleAnalyticsService from '../google-analytics/googleAnalytics.service'
 
 function normalize(name: string): string {
@@ -34,18 +33,9 @@ export type CampaignInventoryRow = {
   impressions: number
   clicks: number
   cost: number
+  conversions: number
+  costPerClick: number | null
   sessions: number | null
-  newContacts: number
-  qualifiedLeads: number
-  costPerLead: number | null
-}
-
-export type ReconciliationRow = {
-  campaignId: string
-  campaignName: string
-  adsConversions: number
-  crmQualifiedLeads: number
-  variance: number
 }
 
 export type SearchTermRow = {
@@ -58,23 +48,23 @@ export type SearchTermRow = {
 
 export type AdvertisingInsights = {
   range: { from: string; to: string }
+  /** Totals across campaigns, from the BigQuery export only. */
   topStats: {
-    costPerQualifiedLead: number | null
-    qualifiedLeads: number
-    displayWaste: number
-    governingSource: string
+    spend: number
+    clicks: number
+    impressions: number
+    costPerClick: number | null
+    /** Clicks per impression, e.g. 0.065. */
+    clickThroughRate: number | null
   }
   staleNotice: string | null
-  /** Spend and clicks per day in the range, for the spend-by-day chart. */
+  /** Spend and clicks per day in the range, for the spend chart. */
   dailySpend: googleAdsService.DailySpend[]
   /** First and last day the BigQuery export holds; spend outside them is unknown. */
   coverage: { from: string; to: string } | null
-  topCampaigns: CampaignInventoryRow[]
+  /** Every campaign that ran (had impressions or spend) in the range, by spend. */
+  campaigns: CampaignInventoryRow[]
   campaignInventory: { rows: CampaignInventoryRow[]; total: CampaignInventoryRow }
-  conversionReconciliation: {
-    rows: ReconciliationRow[]
-    total: { adsConversions: number; crmQualifiedLeads: number; variance: number }
-  }
   searchTerms: SearchTermRow[]
 }
 
@@ -97,16 +87,6 @@ export async function getAdvertisingInsights(
 
   const staleNoticeParts: string[] = []
 
-  const leadsByCampaign = new Map<string, { newContacts: number; qualifiedLeads: number }>()
-  if (hubspotService.isConfigured()) {
-    const { byCampaign } = await hubspotService.getQualifiedLeadsByCampaign({ from: range.from, to: range.to })
-    for (const stat of byCampaign) {
-      leadsByCampaign.set(normalize(stat.campaignKey), stat)
-    }
-  } else {
-    staleNoticeParts.push('HubSpot is not configured — qualified lead counts are unavailable.')
-  }
-
   const sessionsByCampaign = new Map<string, number>()
   const gaIntegration = await integrationsRepo.getIntegration(uid, 'googleAnalytics')
   if (gaIntegration?.connected && gaIntegration.propertyId) {
@@ -123,9 +103,6 @@ export async function getAdvertisingInsights(
 
   const inventoryRows: CampaignInventoryRow[] = campaigns.map((campaign) => {
     const key = normalize(campaign.campaignName)
-    const leadStat = leadsByCampaign.get(key)
-    const qualifiedLeads = leadStat?.qualifiedLeads || 0
-
     return {
       campaignId: campaign.campaignId,
       campaignName: campaign.campaignName,
@@ -133,25 +110,20 @@ export async function getAdvertisingInsights(
       impressions: campaign.impressions,
       clicks: campaign.clicks,
       cost: campaign.cost,
+      conversions: campaign.conversions,
+      costPerClick: campaign.clicks > 0 ? campaign.cost / campaign.clicks : null,
       sessions: sessionsByCampaign.has(key) ? (sessionsByCampaign.get(key) as number) : null,
-      newContacts: leadStat?.newContacts || 0,
-      qualifiedLeads,
-      costPerLead: qualifiedLeads > 0 ? campaign.cost / qualifiedLeads : null,
     }
   })
 
-  const total = inventoryRows.reduce(
+  const total = inventoryRows.reduce<CampaignInventoryRow>(
     (acc, row) => ({
-      campaignId: 'total',
-      campaignName: 'Total',
-      channelType: '',
+      ...acc,
       impressions: acc.impressions + row.impressions,
       clicks: acc.clicks + row.clicks,
       cost: acc.cost + row.cost,
+      conversions: acc.conversions + row.conversions,
       sessions: row.sessions === null && acc.sessions === null ? null : (acc.sessions || 0) + (row.sessions || 0),
-      newContacts: acc.newContacts + row.newContacts,
-      qualifiedLeads: acc.qualifiedLeads + row.qualifiedLeads,
-      costPerLead: null,
     }),
     {
       campaignId: 'total',
@@ -160,47 +132,17 @@ export async function getAdvertisingInsights(
       impressions: 0,
       clicks: 0,
       cost: 0,
-      sessions: null as number | null,
-      newContacts: 0,
-      qualifiedLeads: 0,
-      costPerLead: null as number | null,
+      conversions: 0,
+      costPerClick: null,
+      sessions: null,
     },
   )
-  total.costPerLead = total.qualifiedLeads > 0 ? total.cost / total.qualifiedLeads : null
+  total.costPerClick = total.clicks > 0 ? total.cost / total.clicks : null
 
-  const costPerQualifiedLead = total.qualifiedLeads > 0 ? total.cost / total.qualifiedLeads : null
-
-  // Spend on Display-network campaigns that produced zero qualified leads —
-  // "wasted" in the sense that it drove no CRM-verified outcome, whatever
-  // Ads' own conversion tracking might claim for it.
-  const displayWaste = inventoryRows
-    .filter((row) => row.channelType === 'DISPLAY' && row.qualifiedLeads === 0)
-    .reduce((sum, row) => sum + row.cost, 0)
-
-  const reconciliationRows: ReconciliationRow[] = campaigns.map((campaign) => {
-    const leadStat = leadsByCampaign.get(normalize(campaign.campaignName))
-    const crmQualifiedLeads = leadStat?.qualifiedLeads || 0
-    return {
-      campaignId: campaign.campaignId,
-      campaignName: campaign.campaignName,
-      adsConversions: campaign.conversions,
-      crmQualifiedLeads,
-      variance: campaign.conversions - crmQualifiedLeads,
-    }
-  })
-
-  const reconciliationTotal = reconciliationRows.reduce(
-    (acc, row) => ({
-      adsConversions: acc.adsConversions + row.adsConversions,
-      crmQualifiedLeads: acc.crmQualifiedLeads + row.crmQualifiedLeads,
-      variance: acc.variance + row.variance,
-    }),
-    { adsConversions: 0, crmQualifiedLeads: 0, variance: 0 },
-  )
-
-  const topCampaigns = [...inventoryRows]
-    .sort((a, b) => b.qualifiedLeads - a.qualifiedLeads || b.cost - a.cost)
-    .slice(0, 3)
+  // Campaigns that actually ran in the range, biggest spend first.
+  const ranInRange = inventoryRows
+    .filter((row) => row.impressions > 0 || row.cost > 0)
+    .sort((a, b) => b.cost - a.cost)
 
   const searchTerms: SearchTermRow[] = rawSearchTerms.map((term) => ({
     searchTerm: term.searchTerm,
@@ -216,17 +158,17 @@ export async function getAdvertisingInsights(
   return {
     range,
     topStats: {
-      costPerQualifiedLead,
-      qualifiedLeads: total.qualifiedLeads,
-      displayWaste,
-      governingSource: 'HubSpot CRM',
+      spend: total.cost,
+      clicks: total.clicks,
+      impressions: total.impressions,
+      costPerClick: total.costPerClick,
+      clickThroughRate: total.impressions > 0 ? total.clicks / total.impressions : null,
     },
     staleNotice: staleNoticeParts.length > 0 ? staleNoticeParts.join(' ') : null,
     dailySpend,
     coverage,
-    topCampaigns,
+    campaigns: ranInRange,
     campaignInventory: { rows: inventoryRows, total },
-    conversionReconciliation: { rows: reconciliationRows, total: reconciliationTotal },
     searchTerms,
   }
 }

@@ -6,6 +6,7 @@ import { AppError } from '@/lib/server/AppError'
 import * as integrationsRepo from '@/lib/server/firestore/integrations.repo'
 import * as googleAnalyticsService from '@/lib/server/google-analytics/googleAnalytics.service'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
+import { bucketKey, bucketKeys, granularityFor, reportingToday } from '@/lib/monthRange'
 
 type Context = { params: Promise<{ projectId: string }> }
 
@@ -57,6 +58,7 @@ export const GET = withApi<Context>(async (request, { params }) => {
             totalSubmissions: 0,
             uniqueContacts: 0,
             byMonth: [],
+            byDay: [],
             recentSubmissions: [],
             unavailableReason: error instanceof Error ? error.message : 'HubSpot form submissions unavailable.',
           }))
@@ -69,6 +71,7 @@ export const GET = withApi<Context>(async (request, { params }) => {
           totalSubmissions: 0,
           uniqueContacts: 0,
           byMonth: [],
+          byDay: [],
           recentSubmissions: [],
           unavailableReason: 'HubSpot is not connected yet. Set HUBSPOT_SERVICE_KEY and redeploy.',
         })
@@ -87,20 +90,38 @@ export const GET = withApi<Context>(async (request, { params }) => {
         return null
       }),
     )
+    // The charts cover the same range as the summary, one point per day,
+    // week or month depending on its length.
+    const growthPromise = metricsPromise.then(({ range }) => googleAnalyticsService.getWebsiteGrowth(propertyId, range))
+    const channelPromise = metricsPromise.then(({ range }) => googleAnalyticsService.getTrafficByChannel(propertyId, range))
     const [metrics, usersByCity, growth, channelGrowth, contactFormResult] = await Promise.all([
       metricsPromise,
       citiesPromise,
-      // Month-over-month growth trend for the chart — independent of the
-      // from/to range above (always a fixed trailing window), same
-      // reasoning as WebsitePage's separate "at a glance" vs. "over time"
-      // sections.
-      googleAnalyticsService.getWebsiteGrowth(propertyId),
-      googleAnalyticsService.getTrafficByChannel(propertyId),
+      growthPromise,
+      channelPromise,
       contactFormPromise,
     ])
+
+    // Submissions bucketed to match the other charts (up to today).
+    const today = reportingToday()
+    const chartTo = metrics.range.to < today ? metrics.range.to : today
+    const granularity = granularityFor(metrics.range.from, metrics.range.to)
+    const submissionsByPeriod = new Map(
+      metrics.range.from <= chartTo ? bucketKeys(metrics.range.from, chartTo, granularity).map((key) => [key, 0]) : [],
+    )
+    for (const day of contactFormResult.byDay) {
+      const key = bucketKey(day.date, granularity, metrics.range.from)
+      if (submissionsByPeriod.has(key)) submissionsByPeriod.set(key, (submissionsByPeriod.get(key) ?? 0) + day.submissions)
+    }
+    const contactForm = {
+      ...contactFormResult,
+      granularity,
+      byPeriod: [...submissionsByPeriod.entries()].map(([period, submissions]) => ({ period, submissions })),
+    }
+
     return NextResponse.json({
       provider,
-      metrics: { ...metrics, usersByCity, growth, channelGrowth, contactForm: contactFormResult },
+      metrics: { ...metrics, usersByCity, growth, channelGrowth, contactForm },
     })
   }
 

@@ -190,8 +190,6 @@ function ExecutiveSnapshot({
     previousChannel.website.status === 'loaded' && !previousChannel.website.data?.contactForm.unavailableReason
       ? previousChannel.website.data?.contactForm.totalSubmissions ?? null
       : null
-  const social = channelCount(channelSnapshot.social, (data) => (data as SocialMetrics).summary.totalSocialContacts)
-  const previousSocial = channelCount(previousChannel.social, (data) => (data as SocialMetrics).summary.totalSocialContacts)
   const perHundred = users != null && users > 0 && forms != null ? (forms / users) * 100 : null
 
   return (
@@ -260,13 +258,6 @@ function ExecutiveSnapshot({
             change={againstPrevious(forms, previousForms, 'count', 'upIsGood')}
           />
           <StatCard
-            label="Qualified Leads"
-            value={formatNumber(headline.qualifiedLeads)}
-            helper="Phone, email, and a city on the placeholder list"
-            tone="positive"
-            change={againstPrevious(headline.qualifiedLeads, previous.qualifiedLeads, 'count', 'upIsGood')}
-          />
-          <StatCard
             label="Became Client"
             value={formatNumber(headline.becameClient)}
             helper={
@@ -279,17 +270,6 @@ function ExecutiveSnapshot({
           />
         </section>
 
-        {social != null || channelSnapshot.social.status === 'unavailable' ? (
-          <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Social Contacts">
-            <StatCard
-              label="Social Contacts"
-              value={social == null ? '—' : formatNumber(social)}
-              helper={channelSnapshot.social.status === 'unavailable' ? 'HubSpot not connected' : 'HubSpot contacts from social'}
-              suppressed={channelSnapshot.social.status === 'unavailable'}
-              change={againstPrevious(social, previousSocial, 'count', 'upIsGood')}
-            />
-          </section>
-        ) : null}
       </CardContent>
     </Card>
   )

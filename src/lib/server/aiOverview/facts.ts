@@ -127,7 +127,7 @@ async function resolveSources(uid: string, linkedinImports: Record<string, Linke
 }
 
 function mentionsAdsCoverage(value: QuarterValue): boolean {
-  return /Google Ads data/.test(value.note ?? '')
+  return /Google Ads (data|figure)/.test(value.note ?? '')
 }
 
 // Counts below this on both sides (e.g. 0 against 2 leads) swing by ±100%
@@ -259,52 +259,89 @@ async function collectRaw(
   }
 
   const covered = coverageOf(range, sources.adsCoverage)
-  if (sources.ads && covered === 'none' && sources.adsCoverage) {
-    // Before the export begins: unknown, not $0.
-    const note = noCoverageNote(sources.adsCoverage)
-    raw.adsSpend = { value: null, note }
-    raw.adsClicks = { value: null, note }
-    raw.adsConversions = { value: null, note }
-  } else if (sources.ads) {
+  // Google Ads months with no figure at all (no export data, nothing entered).
+  let googleMissingMonths: string[] = []
+  if (sources.ads) {
     const { datasetId, campaignStatsTable, campaignTable } = sources.ads
-    const partial = covered === 'part' && sources.adsCoverage ? { note: partialCoverageNote(sources.adsCoverage) } : {}
+    const coverage = sources.adsCoverage
+    const partial = covered === 'part' && coverage ? { note: partialCoverageNote(coverage) } : {}
+
+    // Clicks and conversions only exist in the export (nothing is entered by
+    // hand), so outside it they're unknown.
+    if (covered === 'none' && coverage) {
+      raw.adsClicks = { value: null, note: noCoverageNote(coverage) }
+      raw.adsConversions = { value: null, note: noCoverageNote(coverage) }
+    } else {
+      tasks.push(
+        googleAdsService
+          .getCampaignStats(datasetId, campaignStatsTable, campaignTable, range)
+          .then(({ campaigns }) => {
+            raw.adsClicks = { value: campaigns.reduce((s, c) => s + c.clicks, 0), ...partial }
+            raw.adsConversions = { value: campaigns.reduce((s, c) => s + c.conversions, 0), ...partial }
+          })
+          .catch((err) => {
+            logFailure('Google Ads campaign stats', range)(err)
+            raw.adsClicks = { value: null, note: 'Unavailable' }
+            raw.adsConversions = { value: null, note: 'Unavailable' }
+          }),
+      )
+    }
+
+    // Spend is built month by month: the export where it covers the whole
+    // month, otherwise a monthly figure entered by hand (e.g. from a Google
+    // Ads report), otherwise whatever part the export has, flagged.
     tasks.push(
-      googleAdsService
-        .getCampaignStats(datasetId, campaignStatsTable, campaignTable, range)
-        .then(({ campaigns }) => {
-          raw.adsSpend = { value: campaigns.reduce((s, c) => s + c.cost, 0), ...partial }
-          raw.adsClicks = { value: campaigns.reduce((s, c) => s + c.clicks, 0), ...partial }
-          raw.adsConversions = { value: campaigns.reduce((s, c) => s + c.conversions, 0), ...partial }
-        })
-        .catch((err) => {
-          logFailure('Google Ads campaign stats', range)(err)
-          raw.adsSpend = { value: null, note: 'Unavailable' }
-          raw.adsClicks = { value: null, note: 'Unavailable' }
-          raw.adsConversions = { value: null, note: 'Unavailable' }
-        }),
+      (async () => {
+        const daily = covered === 'none' ? [] : await googleAdsService.getDailySpend(datasetId, campaignStatsTable, range)
+        const exportByMonth = new Map<string, number>()
+        for (const day of daily) exportByMonth.set(day.date.slice(0, 7), (exportByMonth.get(day.date.slice(0, 7)) ?? 0) + day.cost)
+        let total = 0
+        let known = 0
+        const partialMonths: string[] = []
+        const missing: string[] = []
+        for (const monthRange of splitRangeByMonth(range)) {
+          const monthId = monthRange.from.slice(0, 7)
+          const monthCovered = coverageOf(monthRange, coverage)
+          const period = periodsById.get(monthId)
+          const manual = period && amountEntered(storedSpend(period).googleAds, period.googleAdsSet)
+          if (monthCovered === 'all') {
+            total += exportByMonth.get(monthId) ?? 0
+          } else if (manual) {
+            total += Number(storedSpend(period).googleAds) || 0
+          } else if (monthCovered === 'part') {
+            total += exportByMonth.get(monthId) ?? 0
+            partialMonths.push(monthId)
+          } else {
+            missing.push(monthLabel.format(new Date(`${monthId}-01T00:00:00Z`)))
+            continue
+          }
+          known += 1
+        }
+        googleMissingMonths = missing
+        const notes = [
+          ...(partialMonths.length > 0 && coverage ? [partialCoverageNote(coverage)] : []),
+          ...(missing.length > 0 ? [`No Google Ads figure for ${missing.join(', ')}`] : []),
+        ]
+        raw.adsSpend = known === 0 ? { value: null, note: notes.join('. ') } : { value: total, ...(notes.length ? { note: notes.join('. ') } : {}) }
+      })().catch((err) => {
+        logFailure('Google Ads daily spend', range)(err)
+        raw.adsSpend = { value: null, note: 'Unavailable' }
+      }),
     )
   }
 
   await Promise.all(tasks)
 
-  // Media spend = LinkedIn Ads (manual) + Google Ads. A BigQuery figure,
-  // including zero, wins. A failed or unconfigured read falls back to a
-  // saved manual figure. A missing side is named rather than treated as
-  // a silent zero — the same rule as GET /overview.
-  const bigQueryGoogle = sources.ads ? raw.adsSpend : undefined
-  const googleFromBigQuery = bigQueryGoogle?.value != null
-  const googleSpend = googleFromBigQuery ? bigQueryGoogle : manualGoogleAdsSpend
+  // Media spend = LinkedIn Ads (manual) + Google Ads (the month-by-month
+  // figure above, or the manual one when Google Ads isn't set up). A missing
+  // side is named rather than treated as a silent zero — the same rule as
+  // GET /overview.
+  const googleSpend = sources.ads ? raw.adsSpend ?? { value: null, note: 'Unavailable' } : manualGoogleAdsSpend
   const notes: string[] = []
   if (googleSpend.value == null) {
-    notes.push(
-      bigQueryGoogle?.note === 'Unavailable'
-        ? 'Google Ads spend unavailable'
-        : covered === 'none' && bigQueryGoogle?.note
-          ? bigQueryGoogle.note
-          : 'Google Ads spend not entered',
-    )
-  } else if (googleFromBigQuery && bigQueryGoogle?.note) {
-    notes.push(bigQueryGoogle.note)
+    notes.push(googleSpend.note === 'Unavailable' ? 'Google Ads spend unavailable' : googleSpend.note || 'Google Ads spend not entered')
+  } else if (googleSpend.note) {
+    notes.push(googleSpend.note)
   }
   if (linkedinSpend.value == null) notes.push('LinkedIn Ads spend not entered')
   else if (linkedinSpend.note) notes.push(linkedinSpend.note)
@@ -322,8 +359,8 @@ async function collectRaw(
     missing.length > 0 ? { value: null, note: `Awaiting ${missing.join(', ')} inputs` } : null
   const missingInvestment = missingMonths(periodsById, months, (p) => amountEntered(p.investment, p.investmentSet))
   const missingLinkedin = missingMonths(periodsById, months, (p) => amountEntered(storedSpend(p).linkedin, p.linkedinSet))
-  const missingGoogle = googleFromBigQuery
-    ? []
+  const missingGoogle = sources.ads
+    ? googleMissingMonths
     : missingMonths(periodsById, months, (p) => amountEntered(storedSpend(p).googleAds, p.googleAdsSet))
   const missingMedia = [...new Set([...missingLinkedin, ...missingGoogle])]
 
@@ -361,7 +398,7 @@ function dayCount(days: number): string {
 
 // Bump when the way raw figures are computed changes, so quarters frozen
 // under the old rules are recomputed.
-const RAW_VERSION = 5
+const RAW_VERSION = 6
 
 function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], inputsVersion: string): string {
   const relevant = months.map((m) => periodsById.get(m) ?? null)

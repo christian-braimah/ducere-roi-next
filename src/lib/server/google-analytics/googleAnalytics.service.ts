@@ -15,6 +15,7 @@ import * as integrationsRepo from '../firestore/integrations.repo'
 import { botReason, type BotReason } from './botTraffic'
 import { mergePagesByHost } from './mergePages'
 import { isServiceAreaCity } from '../qualifiedLead'
+import { bucketKeys, granularityFor, isoWeekStart, reportingToday, type Granularity } from '@/lib/monthRange'
 
 const PROVIDER = 'googleAnalytics'
 
@@ -321,48 +322,71 @@ export async function getUserTotals(
   }
 }
 
-export type MonthlyGrowth = {
-  month: string // 'YYYY-MM'
-  activeUsers: number
-  newUsers: number
+// GA4 dimension for each chart step. Unique users can't be added up
+// across days, so each step asks GA4 for its own buckets.
+const GRANULARITY_DIMENSION: Record<Granularity, string> = {
+  day: 'date',
+  week: 'isoYearIsoWeek',
+  month: 'yearMonth',
 }
 
-// Month-over-month growth trend for the Website page's chart — a longer
-// trailing window bucketed by GA4's `yearMonth` dimension, separate from
-// getWebsiteMetrics()'s single-range totals above. GA4 only returns rows for
-// months that had any activity, so months with zero activity are filled in
-// here rather than left as gaps in the chart's x-axis.
-export async function getWebsiteGrowth(propertyId: string, months = 6): Promise<MonthlyGrowth[]> {
-  const today = new Date()
-  const startOfRange = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - (months - 1), 1))
+// GA4's bucket value ("20261003", "202640", "202610") as this app's bucket
+// key (see bucketKey in monthRange.ts).
+function bucketFromDimension(raw: string, granularity: Granularity, rangeFrom: string): string {
+  if (granularity === 'day') return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`
+  if (granularity === 'month') return `${raw.slice(0, 4)}-${raw.slice(4, 6)}`
+  const monday = isoWeekStart(Number(raw.slice(0, 4)), Number(raw.slice(4, 6)))
+  return monday < rangeFrom ? rangeFrom : monday
+}
+
+// A chart range ends today at the latest: later days have no data and
+// would draw as a cliff to zero.
+function chartRange(range: { from: string; to: string }): { from: string; to: string } | null {
+  const today = reportingToday()
+  const to = range.to < today ? range.to : today
+  return range.from <= to ? { from: range.from, to } : null
+}
+
+export type UserGrowth = {
+  granularity: Granularity
+  /** `period` is the bucket: 'YYYY-MM-DD' for a day or a week's first day, 'YYYY-MM' for a month. */
+  points: Array<{ period: string; activeUsers: number; newUsers: number }>
+}
+
+// Active and new users over the selected range, one point per day, week
+// or month depending on its length (granularityFor). Buckets with no
+// activity are filled in rather than left as gaps.
+export async function getWebsiteGrowth(
+  propertyId: string,
+  range: { from: string; to: string },
+): Promise<UserGrowth> {
+  const granularity = granularityFor(range.from, range.to)
+  const span = chartRange(range)
+  if (!span) return { granularity, points: [] }
 
   const [report] = await analyticsDataClient.runReport({
     property: `properties/${propertyId}`,
-    dateRanges: [{ startDate: toIsoDate(startOfRange), endDate: toIsoDate(today) }],
-    dimensions: [{ name: 'yearMonth' }],
+    dateRanges: [{ startDate: span.from, endDate: span.to }],
+    dimensions: [{ name: GRANULARITY_DIMENSION[granularity] }],
     metrics: [{ name: 'activeUsers' }, { name: 'newUsers' }],
   })
 
-  // GA4's yearMonth dimension comes back as an unpadded numeric string like
-  // "202601" — sliced into 'YYYY-MM' rather than reformatted via Date
-  // parsing, since it's not a real date (no day component).
-  const byMonth = new Map<string, { activeUsers: number; newUsers: number }>()
+  const byBucket = new Map<string, { activeUsers: number; newUsers: number }>()
   ;(report.rows || []).forEach((row) => {
-    const raw = String(row.dimensionValues?.[0]?.value)
-    const month = `${raw.slice(0, 4)}-${raw.slice(4, 6)}`
-    byMonth.set(month, {
+    const bucket = bucketFromDimension(String(row.dimensionValues?.[0]?.value), granularity, span.from)
+    byBucket.set(bucket, {
       activeUsers: Number(row.metricValues?.[0]?.value) || 0,
       newUsers: Number(row.metricValues?.[1]?.value) || 0,
     })
   })
 
-  const result: MonthlyGrowth[] = []
-  for (let i = 0; i < months; i++) {
-    const d = new Date(Date.UTC(startOfRange.getUTCFullYear(), startOfRange.getUTCMonth() + i, 1))
-    const month = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
-    result.push({ month, ...(byMonth.get(month) || { activeUsers: 0, newUsers: 0 }) })
+  return {
+    granularity,
+    points: bucketKeys(span.from, span.to, granularity).map((period) => ({
+      period,
+      ...(byBucket.get(period) || { activeUsers: 0, newUsers: 0 }),
+    })),
   }
-  return result
 }
 
 // Capped at 2 named channels + "Other" (3 series total) to keep the
@@ -371,34 +395,34 @@ const TOP_CHANNEL_COUNT = 2
 const OTHER_CHANNEL_LABEL = 'Other'
 
 export type ChannelGrowth = {
+  granularity: Granularity
   channels: string[]
-  points: Array<{ month: string; [channel: string]: number | string }>
+  points: Array<{ period: string; [channel: string]: number | string }>
 }
 
-// Sessions per month, broken down by GA4's channel grouping — for the
-// Website page's "where did traffic come from" chart. Ranks channels by
-// total sessions across the whole window and keeps only the top
-// TOP_CHANNEL_COUNT, folding everything else into "Other" (never generate/
-// cycle past the app's validated categorical set — see anti-patterns).
-export async function getTrafficByChannel(propertyId: string, months = 6): Promise<ChannelGrowth> {
-  const today = new Date()
-  const startOfRange = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - (months - 1), 1))
+// Sessions over the selected range by GA4's channel grouping, bucketed the
+// same way as getWebsiteGrowth. Ranks channels by total sessions across the
+// range and keeps the top TOP_CHANNEL_COUNT, folding the rest into "Other".
+export async function getTrafficByChannel(
+  propertyId: string,
+  range: { from: string; to: string },
+): Promise<ChannelGrowth> {
+  const granularity = granularityFor(range.from, range.to)
+  const span = chartRange(range)
+  if (!span) return { granularity, channels: [], points: [] }
 
   const [report] = await analyticsDataClient.runReport({
     property: `properties/${propertyId}`,
-    dateRanges: [{ startDate: toIsoDate(startOfRange), endDate: toIsoDate(today) }],
-    dimensions: [{ name: 'yearMonth' }, { name: 'sessionDefaultChannelGroup' }],
+    dateRanges: [{ startDate: span.from, endDate: span.to }],
+    dimensions: [{ name: GRANULARITY_DIMENSION[granularity] }, { name: 'sessionDefaultChannelGroup' }],
     metrics: [{ name: 'sessions' }],
   })
 
-  const rows = (report.rows || []).map((row) => {
-    const raw = String(row.dimensionValues?.[0]?.value)
-    return {
-      month: `${raw.slice(0, 4)}-${raw.slice(4, 6)}`,
-      channel: String(row.dimensionValues?.[1]?.value) || 'Unassigned',
-      sessions: Number(row.metricValues?.[0]?.value) || 0,
-    }
-  })
+  const rows = (report.rows || []).map((row) => ({
+    period: bucketFromDimension(String(row.dimensionValues?.[0]?.value), granularity, span.from),
+    channel: String(row.dimensionValues?.[1]?.value) || 'Unassigned',
+    sessions: Number(row.metricValues?.[0]?.value) || 0,
+  }))
 
   const totalsByChannel = new Map<string, number>()
   rows.forEach((row) => totalsByChannel.set(row.channel, (totalsByChannel.get(row.channel) || 0) + row.sessions))
@@ -410,33 +434,23 @@ export async function getTrafficByChannel(propertyId: string, months = 6): Promi
   const hasOther = totalsByChannel.size > topChannels.length
   const channels = hasOther ? [...topChannels, OTHER_CHANNEL_LABEL] : topChannels
 
-  function bucketFor(channel: string): string {
-    return topChannels.includes(channel) ? channel : OTHER_CHANNEL_LABEL
-  }
-
-  const monthIds: string[] = []
-  for (let i = 0; i < months; i++) {
-    const d = new Date(Date.UTC(startOfRange.getUTCFullYear(), startOfRange.getUTCMonth() + i, 1))
-    monthIds.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`)
-  }
-
-  const points = monthIds.map((month) => {
-    const point: { month: string; [channel: string]: number | string } = { month }
+  const points = bucketKeys(span.from, span.to, granularity).map((period) => {
+    const point: { period: string; [channel: string]: number | string } = { period }
     channels.forEach((channel) => {
       point[channel] = 0
     })
     return point
   })
-  const pointByMonth = new Map(points.map((point) => [point.month, point]))
+  const pointByPeriod = new Map(points.map((point) => [point.period, point]))
 
   rows.forEach((row) => {
-    const point = pointByMonth.get(row.month)
+    const point = pointByPeriod.get(row.period)
     if (!point) return
-    const bucket = bucketFor(row.channel)
+    const bucket = topChannels.includes(row.channel) ? row.channel : OTHER_CHANNEL_LABEL
     point[bucket] = (Number(point[bucket]) || 0) + row.sessions
   })
 
-  return { channels, points }
+  return { granularity, channels, points }
 }
 
 export type CampaignSessionStat = {

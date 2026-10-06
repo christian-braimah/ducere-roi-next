@@ -47,15 +47,20 @@ export type PagesToActOn = {
   fixFirst: FixFirstPage | null
 }
 
-export type MonthlyGrowth = {
-  month: string
-  activeUsers: number
-  newUsers: number
+// Chart points follow the selected range: one per day, week or month
+// depending on its length. `period` is 'YYYY-MM-DD' for a day or a week's
+// first day, 'YYYY-MM' for a month.
+export type ChartGranularity = 'day' | 'week' | 'month'
+
+export type UserGrowth = {
+  granularity: ChartGranularity
+  points: Array<{ period: string; activeUsers: number; newUsers: number }>
 }
 
 export type ChannelGrowth = {
+  granularity: ChartGranularity
   channels: string[]
-  points: Array<{ month: string; [channel: string]: number | string }>
+  points: Array<{ period: string; [channel: string]: number | string }>
 }
 
 export type ContactFormMetrics = {
@@ -64,6 +69,9 @@ export type ContactFormMetrics = {
   totalSubmissions: number
   uniqueContacts: number
   byMonth: Array<{ month: string; submissions: number }>
+  /** Submissions per chart bucket, matching `granularity`. */
+  byPeriod: Array<{ period: string; submissions: number }>
+  granularity: ChartGranularity
   recentSubmissions: Array<{
     id: string
     submittedAt: string
@@ -95,7 +103,7 @@ export type WebsiteMetrics = {
   topPages: TopPageMetric[]
   notFoundWarning: NotFoundWarning | null
   pagesToActOn: PagesToActOn
-  growth: MonthlyGrowth[]
+  growth: UserGrowth
   channelGrowth: ChannelGrowth
   contactForm: ContactFormMetrics
 }
@@ -198,18 +206,9 @@ export type CampaignInventoryRow = {
   impressions: number
   clicks: number
   cost: number
+  conversions: number
+  costPerClick: number | null
   sessions: number | null
-  newContacts: number
-  qualifiedLeads: number
-  costPerLead: number | null
-}
-
-export type ReconciliationRow = {
-  campaignId: string
-  campaignName: string
-  adsConversions: number
-  crmQualifiedLeads: number
-  variance: number
 }
 
 export type SearchTermRow = {
@@ -222,23 +221,28 @@ export type SearchTermRow = {
 
 export type AdvertisingInsights = {
   range: MetricsDateRange
+  /** Totals across campaigns, from the BigQuery export only. */
   topStats: {
-    costPerQualifiedLead: number | null
-    qualifiedLeads: number
-    displayWaste: number
-    governingSource: string
+    spend: number
+    clicks: number
+    impressions: number
+    costPerClick: number | null
+    clickThroughRate: number | null
   }
   staleNotice: string | null
   /** Spend and clicks per day, oldest first. */
   dailySpend: { date: string; cost: number; clicks: number }[]
   /** First and last day the BigQuery export holds. */
   coverage: { from: string; to: string } | null
-  topCampaigns: CampaignInventoryRow[]
-  campaignInventory: { rows: CampaignInventoryRow[]; total: CampaignInventoryRow }
-  conversionReconciliation: {
-    rows: ReconciliationRow[]
-    total: { adsConversions: number; crmQualifiedLeads: number; variance: number }
+  /** Spend for the chart: by day/week/month inside the export, by month (with entered totals) before it. */
+  spendSeries: {
+    granularity: ChartGranularity
+    points: Array<{ period: string; cost: number | null; source: 'export' | 'entered' | 'partial' | 'missing' }>
+    monthlyFallbackBefore: string | null
   }
+  /** Every campaign that ran (had impressions or spend) in the range, by spend. */
+  campaigns: CampaignInventoryRow[]
+  campaignInventory: { rows: CampaignInventoryRow[]; total: CampaignInventoryRow }
   searchTerms: SearchTermRow[]
 }
 

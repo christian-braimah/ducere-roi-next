@@ -2,7 +2,7 @@
 
 import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Info, TriangleAlert, CircleAlert } from 'lucide-react'
+import { ChartColumn, ChartLine, CircleAlert, Info } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
@@ -10,7 +10,9 @@ import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
-import { DailySpendChart } from '@/components/advertising/DailySpendChart'
+import { SpendChart, type SpendChartView } from '@/components/advertising/SpendChart'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import {
   getAdvertisingInsights,
   getSyncStatus,
@@ -42,7 +44,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
-import { comparisonLabel, comparisonNote, comparablePreviousRange, type MonthRange } from '@/lib/monthRange'
+import { comparablePreviousRange, comparisonLabel, comparisonNote, rangeSoFar, type MonthRange } from '@/lib/monthRange'
 
 type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
 
@@ -121,6 +123,19 @@ function formatCurrency(value: number) {
   return currencyFormatter.format(value)
 }
 
+// Sum of the spend chart's points, and whether every month had a figure.
+function seriesTotal(series: AdvertisingInsights['spendSeries']): { amount: number | null; complete: boolean } {
+  const known = series.points.filter((point) => point.cost != null)
+  return {
+    amount: known.length > 0 ? known.reduce((sum, point) => sum + (point.cost ?? 0), 0) : null,
+    complete: series.points.every((point) => point.source === 'export' || point.source === 'entered'),
+  }
+}
+
+function formatRate(value: number) {
+  return `${(value * 100).toFixed(1)}%`
+}
+
 function formatPreciseCurrency(value: number) {
   return preciseCurrencyFormatter.format(value)
 }
@@ -146,6 +161,38 @@ function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
   )
 }
 
+// The search terms table, 8 rows at a time with "Show more".
+function SearchTermsTable({ terms }: { terms: AdvertisingInsights['searchTerms'] }) {
+  const rows = useShowMore(terms)
+  return (
+    <div className="flex flex-col gap-3">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Search Term</TableHead>
+            <TableHead>Spend</TableHead>
+            <TableHead>Clicks</TableHead>
+            <TableHead>Cost / Click</TableHead>
+            <TableHead>Negative Candidate</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.shown.map((term) => (
+            <TableRow key={term.searchTerm}>
+              <TableCell className="font-medium">{term.searchTerm}</TableCell>
+              <TableCell>{formatCurrency(term.spend)}</TableCell>
+              <TableCell>{formatNumber(term.clicks)}</TableCell>
+              <TableCell>{formatOrDash(term.costPerClick, formatPreciseCurrency)}</TableCell>
+              <TableCell>{term.negativeCandidate ? <Badge variant="outline">Review</Badge> : null}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <ShowMoreFooter {...rows} />
+    </div>
+  )
+}
+
 export default function AdsPage() {
   const { idToken } = useAuth()
   const { currentProject, loading: projectLoading, createProject } = useProject()
@@ -156,6 +203,7 @@ export default function AdsPage() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
 
   const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
+  const [spendView, setSpendView] = useState<SpendChartView>('line')
   // The picker's dates. Apply, or a quick period, puts them in the URL.
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
   const [previousInsights, setPreviousInsights] = useState<AdvertisingInsights | null>(null)
@@ -262,6 +310,12 @@ export default function AdsPage() {
   const rangeBeforeData = !!(insights && coverageStart && insights.range.from < coverageStart)
   const spendComparable = !coverageStart || (!rangeBeforeData && !(comparedRange && comparedRange.from < coverageStart))
   const previousSpendInsights = spendComparable ? previousInsights : null
+  // Total spend uses the chart's series, which fills months before the
+  // export with the monthly Google Ads report totals.
+  const totalSpend = insights ? seriesTotal(insights.spendSeries) : { amount: null, complete: false }
+  const previousTotalSpend = previousInsights ? seriesTotal(previousInsights.spendSeries) : null
+  // Clicks and cost per click only exist in the export.
+  const exportOnlyHelper = rangeBeforeData && coverageStart ? `From ${formatDate(coverageStart)} only` : undefined
 
   const showDateRangeControls = Boolean(currentProject) && status !== 'not-connected'
   usePageHeader(
@@ -326,8 +380,7 @@ export default function AdsPage() {
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
       <header>
         <p className="text-sm text-muted-foreground">
-          Google Ads spend reconciled against HubSpot-verified qualified leads and GA4 sessions
-          for the selected date range.
+          Google Ads spend, clicks and campaigns for the selected date range, with GA4 sessions.
         </p>
       </header>
 
@@ -360,70 +413,74 @@ export default function AdsPage() {
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">Data note:</span>
             <span>
-              Google Ads activity for {formatDate(insights.range.from)} to {formatDate(insights.range.to)}.{' '}
-              {comparisonNote(insights.range, previousInsights != null)}
+              {rangeSoFar(insights.range)}. {comparisonNote(insights.range, previousInsights != null)}
               {coverageStart && rangeBeforeData
-                ? ` Google Ads data starts ${formatDate(coverageStart)}, so spend before then isn't included and spend changes aren't shown.`
+                ? ` Clicks from ${formatDate(coverageStart)}.`
                 : coverageStart && !spendComparable
-                  ? ` Spend changes aren't shown: the comparison period starts before the Google Ads data (${formatDate(coverageStart)}).`
+                  ? ` No click changes before ${formatDate(coverageStart)}.`
                   : ''}
             </span>
             <SyncStatusIndicator status={syncStatus} />
           </div>
 
-          {/* Advertising Insight */}
+          {/* Ad performance */}
           <Card>
             <CardHeader>
-              <CardTitle>Advertising Insight</CardTitle>
-              <CardDescription>
-                HubSpot CRM is the governing source for lead quality — Ads conversions alone can
-                overcount.
-              </CardDescription>
+              <CardTitle>Ad Performance</CardTitle>
+              <CardDescription>Spend and clicks across all Google Ads campaigns.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-6">
               <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Advertising summary">
                 <StatCard
-                  label="Cost / Qualified Lead"
-                  value={formatOrDash(insights.topStats.costPerQualifiedLead, formatCurrency)}
+                  label="Total Spend"
+                  value={formatOrDash(totalSpend.amount, formatCurrency)}
+                  helper={totalSpend.complete ? undefined : 'Some months have no figure'}
+                  tone="neutral"
+                  comparedWith={compareLabel}
+                  change={
+                    totalSpend.complete && previousTotalSpend?.complete
+                      ? compareMetric(totalSpend.amount, previousTotalSpend.amount, 'usd', 'neutral')
+                      : null
+                  }
+                />
+                <StatCard
+                  label="Clicks"
+                  value={formatNumber(insights.topStats.clicks)}
+                  helper={exportOnlyHelper}
                   tone="neutral"
                   comparedWith={compareLabel}
                   change={compareMetric(
-                    insights.topStats.costPerQualifiedLead,
-                    previousSpendInsights?.topStats.costPerQualifiedLead ?? null,
-                    'usd',
-                    'downIsGood',
-                  )}
-                />
-                <StatCard
-                  label="Qualified Leads"
-                  value={formatNumber(insights.topStats.qualifiedLeads)}
-                  tone="positive"
-                  comparedWith={compareLabel}
-                  change={compareMetric(
-                    insights.topStats.qualifiedLeads,
-                    previousInsights?.topStats.qualifiedLeads ?? null,
+                    insights.topStats.clicks,
+                    previousSpendInsights?.topStats.clicks ?? null,
                     'count',
                     'upIsGood',
                   )}
                 />
                 <StatCard
-                  label="Display Waste"
-                  value={formatCurrency(insights.topStats.displayWaste)}
-                  helper={insights.topStats.displayWaste > 0 ? 'spend with no qualified leads' : undefined}
-                  tone="warning"
+                  label="Cost per Click"
+                  value={formatOrDash(insights.topStats.costPerClick, formatPreciseCurrency)}
+                  helper={exportOnlyHelper}
+                  tone="neutral"
                   comparedWith={compareLabel}
                   change={compareMetric(
-                    insights.topStats.displayWaste,
-                    previousSpendInsights?.topStats.displayWaste ?? null,
+                    insights.topStats.costPerClick,
+                    previousSpendInsights?.topStats.costPerClick ?? null,
                     'usd',
                     'downIsGood',
                   )}
                 />
                 <StatCard
-                  label="Governing Source"
-                  value="CRM"
-                  helper={insights.topStats.governingSource}
+                  label="Click-through Rate"
+                  value={formatOrDash(insights.topStats.clickThroughRate, formatRate)}
+                  helper={exportOnlyHelper ?? `${formatNumber(insights.topStats.impressions)} impressions`}
                   tone="neutral"
+                  comparedWith={compareLabel}
+                  change={compareMetric(
+                    insights.topStats.clickThroughRate,
+                    previousSpendInsights?.topStats.clickThroughRate ?? null,
+                    'count',
+                    'upIsGood',
+                  )}
                 />
               </section>
 
@@ -437,29 +494,42 @@ export default function AdsPage() {
             </CardContent>
           </Card>
 
-          {/* Spend by Day */}
+          {/* Ad spend over the selected range */}
           <Card>
             <CardHeader>
-              <CardTitle>Spend by Day</CardTitle>
-              <CardDescription>
-                Google Ads spend for each day in this range. Hover a bar for that day&apos;s spend and clicks.
-              </CardDescription>
+              <CardTitle>Ad Spend</CardTitle>
+              <CardDescription>Google Ads spend, by {insights.spendSeries.granularity}.</CardDescription>
+              <CardAction>
+                <Tabs value={spendView} onValueChange={(value) => setSpendView(value as SpendChartView)}>
+                  <TabsList aria-label="Chart type">
+                    <TabsTrigger value="line" aria-label="Line chart" title="Line chart">
+                      <ChartLine />
+                    </TabsTrigger>
+                    <TabsTrigger value="bar" aria-label="Bar chart" title="Bar chart">
+                      <ChartColumn />
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              </CardAction>
             </CardHeader>
             <CardContent>
-              <DailySpendChart range={insights.range} days={insights.dailySpend} coverageStart={coverageStart} />
+              <SpendChart series={insights.spendSeries} view={spendView} />
             </CardContent>
           </Card>
 
-          {/* Top Performing Campaigns */}
+          {/* Campaigns run in the selected range */}
           <Card>
             <CardHeader>
-              <CardTitle>Top Performing Campaigns</CardTitle>
-              <CardDescription>Ranked by qualified leads, then spend.</CardDescription>
+              <CardTitle>Campaigns</CardTitle>
+              <CardDescription>
+                Campaigns that ran in this period, by spend
+                {rangeBeforeData && coverageStart ? `, from ${formatDate(coverageStart)}` : ''}.
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              {insights.topCampaigns.length > 0 ? (
+              {insights.campaigns.length > 0 ? (
                 <div className="grid gap-6 md:grid-cols-3">
-                  {insights.topCampaigns.map((campaign) => (
+                  {insights.campaigns.map((campaign) => (
                     <Card key={campaign.campaignId} size="sm">
                       <CardHeader>
                         <CardTitle>{campaign.campaignName}</CardTitle>
@@ -473,21 +543,27 @@ export default function AdsPage() {
                           <span className="font-medium text-foreground">{formatCurrency(campaign.cost)}</span>
                         </div>
                         <div className="flex justify-between">
+                          <span>Clicks</span>
+                          <span className="font-medium text-foreground">{formatNumber(campaign.clicks)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Cost per click</span>
+                          <span className="font-medium text-foreground">
+                            {formatOrDash(campaign.costPerClick, formatPreciseCurrency)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
                           <span>Sessions</span>
                           <span className="font-medium text-foreground">
                             {campaign.sessions === null ? '—' : formatNumber(campaign.sessions)}
                           </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Qualified leads</span>
-                          <span className="font-medium text-foreground">{formatNumber(campaign.qualifiedLeads)}</span>
                         </div>
                       </CardContent>
                     </Card>
                   ))}
                 </div>
               ) : (
-                <p className="text-muted-foreground">No campaigns in this date range.</p>
+                <p className="text-muted-foreground">No campaigns ran in this date range.</p>
               )}
             </CardContent>
           </Card>
@@ -496,7 +572,7 @@ export default function AdsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Campaign Inventory</CardTitle>
-              <CardDescription>Every campaign active in the current period.</CardDescription>
+              <CardDescription>Every campaign in the Google Ads export for this period.</CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
@@ -507,10 +583,9 @@ export default function AdsPage() {
                     <TableHead>Spend</TableHead>
                     <TableHead>Impressions</TableHead>
                     <TableHead>Clicks</TableHead>
+                    <TableHead>Cost / Click</TableHead>
+                    <TableHead>Conversions</TableHead>
                     <TableHead>Sessions</TableHead>
-                    <TableHead>New Contacts</TableHead>
-                    <TableHead>Qual. Leads</TableHead>
-                    <TableHead>Cost / Lead</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -521,10 +596,9 @@ export default function AdsPage() {
                       <TableCell>{formatCurrency(row.cost)}</TableCell>
                       <TableCell>{formatNumber(row.impressions)}</TableCell>
                       <TableCell>{formatNumber(row.clicks)}</TableCell>
+                      <TableCell>{formatOrDash(row.costPerClick, formatPreciseCurrency)}</TableCell>
+                      <TableCell>{formatNumber(row.conversions)}</TableCell>
                       <TableCell>{row.sessions === null ? '—' : formatNumber(row.sessions)}</TableCell>
-                      <TableCell>{formatNumber(row.newContacts)}</TableCell>
-                      <TableCell>{formatNumber(row.qualifiedLeads)}</TableCell>
-                      <TableCell>{formatOrDash(row.costPerLead, formatCurrency)}</TableCell>
                     </TableRow>
                   ))}
                   <TableRow>
@@ -540,79 +614,19 @@ export default function AdsPage() {
                       {formatNumber(insights.campaignInventory.total.clicks)}
                     </TableCell>
                     <TableCell className="font-semibold">
+                      {formatOrDash(insights.campaignInventory.total.costPerClick, formatPreciseCurrency)}
+                    </TableCell>
+                    <TableCell className="font-semibold">
+                      {formatNumber(insights.campaignInventory.total.conversions)}
+                    </TableCell>
+                    <TableCell className="font-semibold">
                       {insights.campaignInventory.total.sessions === null
                         ? '—'
                         : formatNumber(insights.campaignInventory.total.sessions)}
                     </TableCell>
-                    <TableCell className="font-semibold">
-                      {formatNumber(insights.campaignInventory.total.newContacts)}
-                    </TableCell>
-                    <TableCell className="font-semibold">
-                      {formatNumber(insights.campaignInventory.total.qualifiedLeads)}
-                    </TableCell>
-                    <TableCell className="font-semibold">
-                      {formatOrDash(insights.campaignInventory.total.costPerLead, formatCurrency)}
-                    </TableCell>
                   </TableRow>
                 </TableBody>
               </Table>
-            </CardContent>
-          </Card>
-
-          {/* Conversion Reconciliation */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Conversion Reconciliation</CardTitle>
-              <CardDescription>
-                Google Ads&apos; self-reported conversions vs. HubSpot-verified qualified leads.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-6">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Campaign</TableHead>
-                    <TableHead>Ads Conversions</TableHead>
-                    <TableHead>CRM Qual. Leads</TableHead>
-                    <TableHead>Variance</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {insights.conversionReconciliation.rows.map((row) => (
-                    <TableRow key={row.campaignId}>
-                      <TableCell className="font-medium">{row.campaignName}</TableCell>
-                      <TableCell>{formatNumber(row.adsConversions)}</TableCell>
-                      <TableCell>{formatNumber(row.crmQualifiedLeads)}</TableCell>
-                      <TableCell>{row.variance > 0 ? `+${row.variance}` : row.variance}</TableCell>
-                    </TableRow>
-                  ))}
-                  <TableRow>
-                    <TableCell className="font-semibold">Total</TableCell>
-                    <TableCell className="font-semibold">
-                      {formatNumber(insights.conversionReconciliation.total.adsConversions)}
-                    </TableCell>
-                    <TableCell className="font-semibold">
-                      {formatNumber(insights.conversionReconciliation.total.crmQualifiedLeads)}
-                    </TableCell>
-                    <TableCell className="font-semibold">
-                      {insights.conversionReconciliation.total.variance > 0
-                        ? `+${insights.conversionReconciliation.total.variance}`
-                        : insights.conversionReconciliation.total.variance}
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-              </Table>
-
-              {insights.topStats.displayWaste > 0 ? (
-                <Alert>
-                  <TriangleAlert />
-                  <AlertTitle>Display waste detected</AlertTitle>
-                  <AlertDescription>
-                    {formatCurrency(insights.topStats.displayWaste)} spent on Display-network campaigns
-                    produced zero qualified leads this period.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
             </CardContent>
           </Card>
 
@@ -620,37 +634,11 @@ export default function AdsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Search Terms</CardTitle>
-              <CardDescription>
-                Top search terms by spend. Sessions and qualified leads aren&apos;t attributable at
-                the term level — only spend/clicks are shown here.
-              </CardDescription>
+              <CardDescription>Top search terms by spend.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-6">
               {insights.searchTerms.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Search Term</TableHead>
-                      <TableHead>Spend</TableHead>
-                      <TableHead>Clicks</TableHead>
-                      <TableHead>Cost / Click</TableHead>
-                      <TableHead>Negative Candidate</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {insights.searchTerms.map((term) => (
-                      <TableRow key={term.searchTerm}>
-                        <TableCell className="font-medium">{term.searchTerm}</TableCell>
-                        <TableCell>{formatCurrency(term.spend)}</TableCell>
-                        <TableCell>{formatNumber(term.clicks)}</TableCell>
-                        <TableCell>{formatOrDash(term.costPerClick, formatPreciseCurrency)}</TableCell>
-                        <TableCell>
-                          {term.negativeCandidate ? <Badge variant="outline">Review</Badge> : null}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <SearchTermsTable terms={insights.searchTerms} />
               ) : (
                 <p className="text-muted-foreground">
                   No search-term data available (this account may not have search campaigns).
