@@ -9,11 +9,28 @@ import { getFirestore } from '../firebaseAdmin'
 
 const COLLECTION = 'leadOutcomes'
 
+// What an advisor recorded about a lead added by hand on the Leads page —
+// the parts HubSpot has no contact property for yet. Name, email, phone and
+// advisor live on the HubSpot contact itself.
+export type LeadDetails = {
+  source: string
+  referredBy: string | null
+  investableAssets: string | null
+  /** YYYY-MM-DD: the month the lead counts in, rather than when it was entered. */
+  firstContactDate: string
+  notes: string | null
+  addedBy: string
+  addedAt: string
+}
+
 export type OutcomeRecord = {
   id: string
   outcome: string
   outcomeUpdatedBy: string | null
   outcomeUpdatedAt: string | null
+  /** Why, for statuses that need one (Not qualified, Not a lead). */
+  outcomeReason?: string | null
+  details?: LeadDetails
 }
 
 export const DEFAULT_OUTCOME = 'Not yet marked'
@@ -33,12 +50,32 @@ export async function getAll(): Promise<Record<string, OutcomeRecord>> {
   return result
 }
 
-export async function setOutcome(hubspotContactId: string, outcome: string, updatedBy: string): Promise<OutcomeRecord> {
+export async function setOutcome(
+  hubspotContactId: string,
+  outcome: string,
+  updatedBy: string,
+  reason: string | null = null,
+): Promise<OutcomeRecord> {
   const ref = collection().doc(hubspotContactId)
   await ref.set(
-    { outcome, outcomeUpdatedBy: updatedBy, outcomeUpdatedAt: new Date().toISOString() },
+    { outcome, outcomeReason: reason, outcomeUpdatedBy: updatedBy, outcomeUpdatedAt: new Date().toISOString() },
     { merge: true },
   )
   const snap = await ref.get()
   return { id: snap.id, ...snap.data() } as OutcomeRecord
+}
+
+// Records a hand-added lead's details and starting outcome, keyed by the
+// HubSpot contact id it was created as.
+export async function setLeadDetails(
+  hubspotContactId: string,
+  details: LeadDetails,
+  outcome: string,
+): Promise<void> {
+  await collection()
+    .doc(hubspotContactId)
+    .set(
+      { details, outcome, outcomeUpdatedBy: details.addedBy, outcomeUpdatedAt: details.addedAt },
+      { merge: true },
+    )
 }

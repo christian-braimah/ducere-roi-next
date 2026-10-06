@@ -1,5 +1,5 @@
 // Turns `QuarterFacts` into the short narrative shown above the quarter
-// comparison — via Gemini when GEMINI_API_KEY is set, otherwise (or when the
+// comparison (or on the month tab) — via Gemini when GEMINI_API_KEY is set, otherwise (or when the
 // model's output fails validation twice) via a plain template. Either way,
 // every number in the narrative must come from the facts.
 import { z } from 'zod'
@@ -48,18 +48,20 @@ const responseSchema = {
   required: ['headline', 'points', 'watch'],
 }
 
-const SYSTEM_PROMPT = `You write a short quarterly briefing for the executives of a financial-advisory firm about their marketing performance.
+// The same rules for both overviews; only the period word changes.
+function systemPrompt(period: 'quarter' | 'month'): string {
+  return `You write a short ${period === 'month' ? 'monthly' : 'quarterly'} briefing for the executives of a financial-advisory firm about their marketing performance.
 
 Rules:
 - Use ONLY the figures in FACTS. Never calculate, estimate, round differently or introduce any number that is not in FACTS.
 - When you mention a figure, copy its "display" string exactly (for example "$355" or "+21%").
 - Changes are already computed in each metric's "change" and are measured against "focus.comparedToDetail". Describe them; do not recompute them.
 - A metric's "change.good" says whether the change is good news (null means neither). Do not contradict it.
-- If "focus.toDate" is true, the quarter is still in progress: say "so far" and never imply the quarter is finished.
+- If "focus.toDate" is true, the ${period} is still in progress: say "so far" and never imply the ${period} is finished.
 - "websiteLikelyBotUsers" counts website users that look like crawlers or bots (data-centre towns such as Ashburn, Virginia, or traffic that never engages); "websiteBotShare" is their share of website users. They are already inside the website user figures, so describe user changes cautiously when the share is notable.
 - A note like "Google Ads data from Sep-14-2026 only" or "No Google Ads data before …" means the Google Ads export doesn't cover the whole period: that figure is incomplete, not low. Never describe it as a fall or rise in spend; say ad figures are only partly available.
 - Write any date exactly as it appears in FACTS (for example "Sep-30-2026"); never reformat it or spell out the month.
-- If "focus.pending" is set, a newer quarter has started but has too few days to compare yet; the card says so. Describe the focus quarter only, and don't comment on the pending quarter's figures.
+- If "focus.pending" is set, a newer ${period} has started but has too few days to compare yet; the card says so. Describe the focus ${period} only, and don't comment on the pending ${period}'s figures.
 - Say "manually entered" for kind "manual" and "from the uploaded LinkedIn export" for kind "imported". Mention any "note" that affects how a figure should be read.
 - Each point's "metric" and "direction" must match the metric you are describing and its "change.direction".
 - Pick the 3 to 5 most decision-relevant changes. Lead with pipeline (qualified leads, cost per lead) when available.
@@ -69,14 +71,15 @@ Rules:
 - Use "watch" for the single most important caveat or risk (missing or partial data, a worrying decline), or null if there is none. It must add something the points don't already say; if it would only repeat them, use null.
 
 Avoid repetition — the page already shows some of this:
-- The card header already states the quarter and what it is compared with. Never restate the comparison window ("compared to the first N days of …", "monthly entries compare month for month") in the headline or points.
+- The card header already states the ${period} and what it is compared with. Never restate the comparison window ("compared to the first N days of …", "monthly entries compare month for month") in the headline or points.
 - Each point is displayed next to a badge showing its change.display. Do not repeat that percentage in the point; describe the figures instead (the current value against the baseline display).
-- "headline" is a one-sentence takeaway across the metrics, not a title. Do not start it with the quarter name or words like "briefing" or "overview".
+- "headline" is a one-sentence takeaway across the metrics, not a title. Do not start it with the ${period} name or words like "briefing" or "overview".
 - No two points may say the same thing in different words.
 
 - Plain, calm English for a busy executive. No hype, no jargon, no advice beyond what the figures show.
 
 Reply with JSON only.`
+}
 
 // The subset of facts the model needs — only totals and pre-formatted
 // figures; no lead names or contact details are ever included.
@@ -91,7 +94,8 @@ function promptFacts(facts: QuarterFacts) {
         ? { label: facts.focus.pending.label, startsOn: formatDate(facts.focus.pending.startsOn) }
         : null,
     },
-    quarters: facts.quarters.map((q) => ({ label: q.label, status: q.status })),
+    // Named for what the columns are, so the model isn't told months are quarters.
+    [periodOf(facts) === 'month' ? 'months' : 'quarters']: facts.quarters.map((q) => ({ label: q.label, status: q.status })),
     metrics: facts.metrics.filter((m) => !m.lowVolume).map((m) => ({
       metric: m.key,
       label: m.label,
@@ -185,7 +189,7 @@ async function callGemini(
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        systemInstruction: { parts: [{ text: systemPrompt(periodOf(facts)) }] },
         contents: [{ role: 'user', parts: [{ text: userText }] }],
         // Flash thinks before answering; a bounded budget keeps the reasoning
         // that explains changes without letting a reply run past the timeout.
@@ -206,6 +210,10 @@ async function callGemini(
   const data = (await response.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
   const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
   return JSON.parse(text)
+}
+
+function periodOf(facts: QuarterFacts): 'quarter' | 'month' {
+  return facts.granularity === 'month' ? 'month' : 'quarter'
 }
 
 function directionWord(metric: MetricFacts): string {
@@ -235,7 +243,7 @@ export function templateNarrative(facts: QuarterFacts): AiNarrative {
   const leads = facts.metrics.find((m) => m.key === 'qualifiedLeads')
   const headline = leads?.change
     ? `Qualified leads ${directionWord(leads)}${soFar}.`
-    : 'The biggest changes this quarter.'
+    : `The biggest changes this ${periodOf(facts)}.`
 
   const partial = facts.metrics.find((m) => !m.derived && m.values.some((v) => v.note && v.note !== 'Unavailable'))
   // A large bot share matters more than an incomplete figure: it changes how
@@ -249,7 +257,7 @@ export function templateNarrative(facts: QuarterFacts): AiNarrative {
 
   return {
     headline,
-    points: points.length > 0 ? points : [{ metric: facts.metrics[0]?.key ?? 'qualifiedLeads', direction: 'flat', text: 'There is not enough data yet to compare quarters.' }],
+    points: points.length > 0 ? points : [{ metric: facts.metrics[0]?.key ?? 'qualifiedLeads', direction: 'flat', text: `There is not enough data yet to compare ${periodOf(facts)}s.` }],
     watch,
   }
 }

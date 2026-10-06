@@ -50,9 +50,11 @@ import {
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { compareMetric } from '@/lib/compare'
 import { monthRangeFromId } from '@/lib/monthRange'
+import { LEAD_OUTCOMES, OUTCOME_REASONS, type LeadOutcome } from '@/lib/leadSources'
 import type { MetricChange, MetricPolarity, MetricUnit } from '@/lib/aiOverview/types'
 import {
   Select,
@@ -79,7 +81,9 @@ type ChannelSnapshot = {
   social: SourceSnapshot<SocialMetrics>
 }
 
-const OUTCOMES = ['Not yet marked', 'In conversation', 'Became client', 'Not a fit', 'No response']
+// Every status, so one set on the Leads page reads correctly here. Those
+// needing a reason (Not qualified, Not a lead) are chosen on the Leads page.
+const OUTCOMES: readonly string[] = LEAD_OUTCOMES
 const OUTCOME_ITEMS = OUTCOMES.map((o) => ({ label: o, value: o }))
 
 // Same series colours as the Website page: blue first, light grey second.
@@ -295,6 +299,8 @@ export default function DashboardPage() {
   const [restateReason, setRestateReason] = useState('')
   // Which period-lock confirmation dialog is open, if any.
   const [confirming, setConfirming] = useState<'close' | 'unlock' | null>(null)
+  // The month's figures and close, or the quarter overview and comparison.
+  const [view, setView] = useState<'month' | 'quarter'>('month')
 
   const fetchOverview = useCallback(
     async (periodId?: string) => {
@@ -464,381 +470,402 @@ export default function DashboardPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
-      <header>
-        <p className="text-sm text-muted-foreground">
-          What this month cost, and which of its leads became clients. Compared with the month before.
-        </p>
-      </header>
+      <Tabs value={view} onValueChange={(value) => setView(value as 'month' | 'quarter')} className="gap-8">
+        <header className="flex flex-col gap-4">
+          <TabsList variant="line" aria-label="Overview period">
+            <TabsTrigger value="month">This month</TabsTrigger>
+            <TabsTrigger value="quarter">This quarter</TabsTrigger>
+          </TabsList>
+          <p className="text-sm text-muted-foreground">
+            {view === 'month'
+              ? 'What this month cost, and which of its leads became clients. Compared with the month before.'
+              : 'The quarter at a glance, and every metric quarter by quarter this year.'}
+          </p>
+        </header>
 
-      {status === 'loading' ? <OverviewSkeleton /> : null}
+        {status === 'loading' ? <OverviewSkeleton /> : null}
 
-      {status === 'error' ? (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>Unable to load overview</AlertTitle>
-          <AlertDescription>{errorMessage}</AlertDescription>
-        </Alert>
-      ) : null}
+        {status === 'error' ? (
+          <Alert variant="destructive">
+            <CircleAlert />
+            <AlertTitle>Unable to load overview</AlertTitle>
+            <AlertDescription>{errorMessage}</AlertDescription>
+          </Alert>
+        ) : null}
 
-      {status === 'loaded' && overview ? (
-        <>
-          {/* An open month is the default, so only a closed or restated one is flagged. */}
-          {overview.period.status !== 'open' || overview.period.restated ? (
-            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              {overview.period.status !== 'open' ? <Badge variant="secondary">closed {formatDate(overview.period.closedAt)}</Badge> : null}
-              {overview.period.restated ? <Badge variant="outline">restated</Badge> : null}
-              {overview.period.restated && overview.period.restateReason ? (
-                <span>
-                  Restated {formatDate(overview.period.restatedAt)} by {overview.period.restatedBy}: {overview.period.restateReason}
-                </span>
+        {status === 'loaded' && overview ? (
+          <>
+            {/* Both panels stay mounted, so switching back keeps unsaved entries
+                and doesn't reload the quarter overview. */}
+            <TabsContent value="quarter" keepMounted className="flex flex-col gap-8">
+              {idToken ? (
+                <AiOverviewSection
+                  idToken={idToken}
+                  projectId={currentProject.id}
+                  year={Number(overview.period.id.slice(0, 4))}
+                />
               ) : null}
-            </div>
-          ) : null}
+            </TabsContent>
 
-          {idToken ? (
-            <AiOverviewSection
-              idToken={idToken}
-              projectId={currentProject.id}
-              year={Number(overview.period.id.slice(0, 4))}
-            />
-          ) : null}
-
-          <ExecutiveSnapshot overview={overview} channelSnapshot={channelSnapshot} previousChannel={previousChannel} />
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Since Tracking Began</CardTitle>
-              <CardDescription>
-                Clients marked Became client, and the cost of the months that have been entered.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-6">
-              <div className="grid gap-6 sm:grid-cols-2">
-                <StatCard label="Clients Won" value={formatNumber(overview.toDate.clientsWon)} tone="positive" />
-                <StatCard
-                  label="Cost per Client Won"
-                  value={overview.toDate.costPerClient == null ? '—' : formatCurrency(overview.toDate.costPerClient)}
-                  helper={
-                    overview.toDate.clientsWon === 0
-                      ? 'No client marked yet'
-                      : overview.toDate.investment == null
-                        ? 'No month has a cost entered'
-                        : overview.toDate.monthsMissing > 0
-                          ? `${overview.toDate.monthsMissing} ${overview.toDate.monthsMissing === 1 ? 'month has' : 'months have'} no cost entered, and ${overview.toDate.monthsMissing === 1 ? 'is' : 'are'} left out`
-                          : `${formatCurrency(overview.toDate.investment)} entered across ${overview.toDate.monthsEntered} ${overview.toDate.monthsEntered === 1 ? 'month' : 'months'}`
-                  }
-                  suppressed={overview.toDate.costPerClient == null}
-                />
-              </div>
-              <div className="grid gap-6 border-t pt-4 md:grid-cols-2">
-                <div className="flex flex-col gap-2">
-                  <h3 className="font-medium">Investment by month</h3>
-                  <GrowthChart
-                    data={overview.trend}
-                    series={INVESTMENT_SERIES}
-                    ariaLabel="Investment by month. Months without an entered cost are left blank."
-                  />
+            <TabsContent value="month" keepMounted className="flex flex-col gap-8">
+              {/* An open month is the default, so only a closed or restated one is flagged. */}
+              {overview.period.status !== 'open' || overview.period.restated ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                  {overview.period.status !== 'open' ? <Badge variant="secondary">closed {formatDate(overview.period.closedAt)}</Badge> : null}
+                  {overview.period.restated ? <Badge variant="outline">restated</Badge> : null}
+                  {overview.period.restated && overview.period.restateReason ? (
+                    <span>
+                      Restated {formatDate(overview.period.restatedAt)} by {overview.period.restatedBy}: {overview.period.restateReason}
+                    </span>
+                  ) : null}
                 </div>
-                <div className="flex flex-col gap-2">
-                  <h3 className="font-medium">Clients won by month</h3>
-                  <GrowthChart
-                    data={overview.trend.map((point) => ({ month: point.month, clientsWon: point.clientsWon }))}
-                    series={CLIENT_SERIES}
-                    ariaLabel="Leads marked became client, by the month they were marked"
-                  />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+              ) : null}
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Cost of {overview.period.label}</CardTitle>
-              <CardDescription>
-                The all-in amount Ducere paid, plus any media figure that is not coming from a live source.
-              </CardDescription>
-            </CardHeader>
+              {idToken ? (
+                <AiOverviewSection
+                  idToken={idToken}
+                  projectId={currentProject.id}
+                  year={Number(overview.period.id.slice(0, 4))}
+                  granularity="month"
+                />
+              ) : null}
 
-            <CardContent className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              <Field>
-                <FieldLabel htmlFor="overview-investment">Total investment</FieldLabel>
-                <Input
-                  id="overview-investment"
-                  inputMode="decimal"
-                  disabled={overview.period.locked}
-                  value={investmentInput}
-                  placeholder="Not entered"
-                  onChange={(event) => setInvestmentInput(event.target.value)}
-                  onBlur={() => {
-                    if (!investmentInput.trim()) {
-                      setInvestmentInput(storedAmount(overview.inputs.investmentEntered, overview.inputs.investment))
-                      return
-                    }
-                    const amount = num(investmentInput)
-                    if (amount == null) return
-                    if (overview.inputs.investmentEntered && overview.inputs.investment === amount) return
-                    saveField(() => updatePeriod(idToken!, currentProject.id, overview.period.id, { investment: amount }))
-                  }}
-                />
-                <FieldDescription>Agency fee plus all media.</FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="overview-linkedin-spend">LinkedIn Ads spend</FieldLabel>
-                <Input
-                  id="overview-linkedin-spend"
-                  inputMode="decimal"
-                  disabled={overview.period.locked}
-                  value={linkedinInput}
-                  placeholder="Not entered"
-                  onChange={(event) => setLinkedinInput(event.target.value)}
-                  onBlur={() => {
-                    if (!linkedinInput.trim()) {
-                      setLinkedinInput(storedAmount(overview.inputs.linkedinEntered, overview.inputs.linkedin))
-                      return
-                    }
-                    const amount = num(linkedinInput)
-                    if (amount == null) return
-                    if (overview.inputs.linkedinEntered && overview.inputs.linkedin === amount) return
-                    saveField(() => updatePeriod(idToken!, currentProject.id, overview.period.id, { mediaSpend: { linkedin: amount } }))
-                  }}
-                />
-                <FieldDescription>No LinkedIn API yet. Enter 0 if there was no spend.</FieldDescription>
-              </Field>
-              {overview.inputs.googleAdsFromBigQuery == null ? (
-                <Field>
-                  <FieldLabel htmlFor="overview-google-ads">Google Ads spend</FieldLabel>
-                  <Input
-                    id="overview-google-ads"
-                    inputMode="decimal"
-                    disabled={overview.period.locked}
-                    value={googleAdsInput}
-                    placeholder="Not entered"
-                    onChange={(event) => setGoogleAdsInput(event.target.value)}
-                    onBlur={() => {
-                      if (!googleAdsInput.trim()) {
-                        setGoogleAdsInput(storedAmount(overview.inputs.googleAdsEntered, overview.inputs.googleAdsManual))
-                        return
+              <ExecutiveSnapshot overview={overview} channelSnapshot={channelSnapshot} previousChannel={previousChannel} />
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Since Tracking Began</CardTitle>
+                  <CardDescription>
+                    Clients marked Became client, and the cost of the months that have been entered.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-6">
+                  <div className="grid gap-6 sm:grid-cols-2">
+                    <StatCard label="Clients Won" value={formatNumber(overview.toDate.clientsWon)} tone="positive" />
+                    <StatCard
+                      label="Cost per Client Won"
+                      value={overview.toDate.costPerClient == null ? '—' : formatCurrency(overview.toDate.costPerClient)}
+                      helper={
+                        overview.toDate.clientsWon === 0
+                          ? 'No client marked yet'
+                          : overview.toDate.investment == null
+                            ? 'No month has a cost entered'
+                            : overview.toDate.monthsMissing > 0
+                              ? `${overview.toDate.monthsMissing} ${overview.toDate.monthsMissing === 1 ? 'month has' : 'months have'} no cost entered, and ${overview.toDate.monthsMissing === 1 ? 'is' : 'are'} left out`
+                              : `${formatCurrency(overview.toDate.investment)} entered across ${overview.toDate.monthsEntered} ${overview.toDate.monthsEntered === 1 ? 'month' : 'months'}`
                       }
-                      const amount = num(googleAdsInput)
-                      if (amount == null) return
-                      if (overview.inputs.googleAdsEntered && overview.inputs.googleAdsManual === amount) return
-                      saveField(() => updatePeriod(idToken!, currentProject.id, overview.period.id, { mediaSpend: { googleAds: amount } }))
-                    }}
-                  />
-                  <FieldDescription>BigQuery isn&apos;t providing this month, so enter it by hand.</FieldDescription>
-                </Field>
-              ) : (
-                <Field>
-                  <FieldLabel>Google Ads spend</FieldLabel>
-                  <div className="flex h-8 items-center gap-2">
-                    <span className="font-medium tabular-nums">{formatCurrency(overview.inputs.googleAdsFromBigQuery)}</span>
-                    <Badge variant="secondary">From BigQuery</Badge>
+                      suppressed={overview.toDate.costPerClient == null}
+                    />
                   </div>
-                  <FieldDescription>Read automatically for this month.</FieldDescription>
-                </Field>
-              )}
-              <Collapsible className="sm:col-span-2 lg:col-span-3">
-                <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="group w-fit" disabled={overview.period.locked} />}>
-                  Paste from a LinkedIn Ads export
-                  <ChevronDown data-icon="inline-end" className="transition-transform group-data-[panel-open]:rotate-180" />
-                </CollapsibleTrigger>
-                <CollapsibleContent className="mt-2 flex flex-col gap-2">
-                  <Textarea
-                    aria-label="LinkedIn Ads export"
-                    spellCheck={false}
-                    value={linkedinPaste}
-                    onChange={(event) => setLinkedinPaste(event.target.value)}
-                  />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-fit"
-                    disabled={overview.period.locked}
-                    onClick={() => {
-                      const spendLine = linkedinPaste
-                        .split(/\r?\n/)
-                        .map((line) => line.split(','))
-                        .find(([key]) => key?.trim().toLowerCase() === 'spend')
-                      if (!spendLine) {
-                        toast.error('No "spend" row found. Expected columns: metric, value.')
-                        return
-                      }
-                      const amount = num(spendLine[1] || '')
-                      if (amount == null) {
-                        toast.error('The spend value is not a number.')
-                        return
-                      }
-                      setLinkedinInput(String(amount))
-                      saveField(() => updatePeriod(idToken!, currentProject.id, overview.period.id, { mediaSpend: { linkedin: amount } }))
-                    }}
-                  >
-                    Use the spend from this export
-                  </Button>
-                </CollapsibleContent>
-              </Collapsible>
-            </CardContent>
+                  <div className="grid gap-6 border-t pt-4 md:grid-cols-2">
+                    <div className="flex flex-col gap-2">
+                      <h3 className="font-medium">Investment by month</h3>
+                      <GrowthChart
+                        data={overview.trend}
+                        series={INVESTMENT_SERIES}
+                        ariaLabel="Investment by month. Months without an entered cost are left blank."
+                      />
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <h3 className="font-medium">Clients won by month</h3>
+                      <GrowthChart
+                        data={overview.trend.map((point) => ({ month: point.month, clientsWon: point.clientsWon }))}
+                        series={CLIENT_SERIES}
+                        ariaLabel="Leads marked became client, by the month they were marked"
+                      />
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
 
-            <CardFooter className="flex-wrap gap-3 text-muted-foreground">
-              {overview.period.status === 'open' ? (
-                <>
-                  <span>
-                    {overview.inputs.investmentEntered
-                      ? 'Closing locks the cost entered for this month. Lead outcomes stay editable. Website, social, and ads figures stay live.'
-                      : 'Enter the all-in cost before closing this month.'}
-                  </span>
-                  <AlertDialog
-                    open={confirming === 'close'}
-                    onOpenChange={(open) => setConfirming(open ? 'close' : null)}
-                  >
-                    <AlertDialogTrigger render={<Button className="ml-auto" disabled={!overview.inputs.investmentEntered} />}>
-                      Close {overview.period.label}
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Close {overview.period.label}?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          Closing locks the investment and media figures entered for this month. It can be restated
-                          later, and every restatement is recorded. Lead outcomes stay editable.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction
-                          onClick={() => {
-                            setConfirming(null)
-                            saveField(() => closePeriod(idToken!, currentProject.id, overview.period.id))
-                          }}
-                        >
+              <Card>
+                <CardHeader>
+                  <CardTitle>Cost of {overview.period.label}</CardTitle>
+                  <CardDescription>
+                    The all-in amount Ducere paid, plus any media figure that is not coming from a live source.
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                  <Field>
+                    <FieldLabel htmlFor="overview-investment">Total investment</FieldLabel>
+                    <Input
+                      id="overview-investment"
+                      inputMode="decimal"
+                      disabled={overview.period.locked}
+                      value={investmentInput}
+                      placeholder="Not entered"
+                      onChange={(event) => setInvestmentInput(event.target.value)}
+                      onBlur={() => {
+                        if (!investmentInput.trim()) {
+                          setInvestmentInput(storedAmount(overview.inputs.investmentEntered, overview.inputs.investment))
+                          return
+                        }
+                        const amount = num(investmentInput)
+                        if (amount == null) return
+                        if (overview.inputs.investmentEntered && overview.inputs.investment === amount) return
+                        saveField(() => updatePeriod(idToken!, currentProject.id, overview.period.id, { investment: amount }))
+                      }}
+                    />
+                    <FieldDescription>Agency fee plus all media.</FieldDescription>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="overview-linkedin-spend">LinkedIn Ads spend</FieldLabel>
+                    <Input
+                      id="overview-linkedin-spend"
+                      inputMode="decimal"
+                      disabled={overview.period.locked}
+                      value={linkedinInput}
+                      placeholder="Not entered"
+                      onChange={(event) => setLinkedinInput(event.target.value)}
+                      onBlur={() => {
+                        if (!linkedinInput.trim()) {
+                          setLinkedinInput(storedAmount(overview.inputs.linkedinEntered, overview.inputs.linkedin))
+                          return
+                        }
+                        const amount = num(linkedinInput)
+                        if (amount == null) return
+                        if (overview.inputs.linkedinEntered && overview.inputs.linkedin === amount) return
+                        saveField(() => updatePeriod(idToken!, currentProject.id, overview.period.id, { mediaSpend: { linkedin: amount } }))
+                      }}
+                    />
+                    <FieldDescription>No LinkedIn API yet. Enter 0 if there was no spend.</FieldDescription>
+                  </Field>
+                  {overview.inputs.googleAdsFromBigQuery == null ? (
+                    <Field>
+                      <FieldLabel htmlFor="overview-google-ads">Google Ads spend</FieldLabel>
+                      <Input
+                        id="overview-google-ads"
+                        inputMode="decimal"
+                        disabled={overview.period.locked}
+                        value={googleAdsInput}
+                        placeholder="Not entered"
+                        onChange={(event) => setGoogleAdsInput(event.target.value)}
+                        onBlur={() => {
+                          if (!googleAdsInput.trim()) {
+                            setGoogleAdsInput(storedAmount(overview.inputs.googleAdsEntered, overview.inputs.googleAdsManual))
+                            return
+                          }
+                          const amount = num(googleAdsInput)
+                          if (amount == null) return
+                          if (overview.inputs.googleAdsEntered && overview.inputs.googleAdsManual === amount) return
+                          saveField(() => updatePeriod(idToken!, currentProject.id, overview.period.id, { mediaSpend: { googleAds: amount } }))
+                        }}
+                      />
+                      <FieldDescription>BigQuery isn&apos;t providing this month, so enter it by hand.</FieldDescription>
+                    </Field>
+                  ) : (
+                    <Field>
+                      <FieldLabel>Google Ads spend</FieldLabel>
+                      <div className="flex h-8 items-center gap-2">
+                        <span className="font-medium tabular-nums">{formatCurrency(overview.inputs.googleAdsFromBigQuery)}</span>
+                        <Badge variant="secondary">From BigQuery</Badge>
+                      </div>
+                      <FieldDescription>Read automatically for this month.</FieldDescription>
+                    </Field>
+                  )}
+                  <Collapsible className="sm:col-span-2 lg:col-span-3">
+                    <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="group w-fit" disabled={overview.period.locked} />}>
+                      Paste from a LinkedIn Ads export
+                      <ChevronDown data-icon="inline-end" className="transition-transform group-data-[panel-open]:rotate-180" />
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="mt-2 flex flex-col gap-2">
+                      <Textarea
+                        aria-label="LinkedIn Ads export"
+                        spellCheck={false}
+                        value={linkedinPaste}
+                        onChange={(event) => setLinkedinPaste(event.target.value)}
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-fit"
+                        disabled={overview.period.locked}
+                        onClick={() => {
+                          const spendLine = linkedinPaste
+                            .split(/\r?\n/)
+                            .map((line) => line.split(','))
+                            .find(([key]) => key?.trim().toLowerCase() === 'spend')
+                          if (!spendLine) {
+                            toast.error('No "spend" row found. Expected columns: metric, value.')
+                            return
+                          }
+                          const amount = num(spendLine[1] || '')
+                          if (amount == null) {
+                            toast.error('The spend value is not a number.')
+                            return
+                          }
+                          setLinkedinInput(String(amount))
+                          saveField(() => updatePeriod(idToken!, currentProject.id, overview.period.id, { mediaSpend: { linkedin: amount } }))
+                        }}
+                      >
+                        Use the spend from this export
+                      </Button>
+                    </CollapsibleContent>
+                  </Collapsible>
+                </CardContent>
+
+                <CardFooter className="flex-wrap gap-3 text-muted-foreground">
+                  {overview.period.status === 'open' ? (
+                    <>
+                      <span>
+                        {overview.inputs.investmentEntered
+                          ? 'Closing locks the cost entered for this month. Lead outcomes stay editable. Website, social, and ads figures stay live.'
+                          : 'Enter the all-in cost before closing this month.'}
+                      </span>
+                      <AlertDialog
+                        open={confirming === 'close'}
+                        onOpenChange={(open) => setConfirming(open ? 'close' : null)}
+                      >
+                        <AlertDialogTrigger render={<Button className="ml-auto" disabled={!overview.inputs.investmentEntered} />}>
                           Close {overview.period.label}
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </>
-              ) : overview.period.unlocked ? (
-                <>
-                  <span>Restating a closed month. Give a reason, then save.</span>
-                  <Input
-                    value={restateReason}
-                    onChange={(e) => setRestateReason(e.target.value)}
-                    placeholder="Google Ads backfilled conversions"
-                    aria-label="Restatement reason"
-                    className="min-w-48 flex-1"
-                  />
-                  <Button
-                    disabled={!restateReason.trim()}
-                    onClick={() =>
-                      saveField(async () => {
-                        await restatePeriod(idToken!, currentProject.id, overview.period.id, restateReason)
-                        setRestateReason('')
-                      })
-                    }
-                  >
-                    Save restatement
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <span>{overview.period.label} is closed, so the cost figures are read only. Lead outcomes can still be marked.</span>
-                  <AlertDialog
-                    open={confirming === 'unlock'}
-                    onOpenChange={(open) => setConfirming(open ? 'unlock' : null)}
-                  >
-                    <AlertDialogTrigger render={<Button className="ml-auto" />}>
-                      Restate this month
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Restate {overview.period.label}?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          This reopens a closed month for editing. You will need to record a reason for the
-                          restatement before saving it.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction
-                          onClick={() => {
-                            setConfirming(null)
-                            saveField(() => unlockPeriod(idToken!, currentProject.id, overview.period.id))
-                          }}
-                        >
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Close {overview.period.label}?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              Closing locks the investment and media figures entered for this month. It can be restated
+                              later, and every restatement is recorded. Lead outcomes stay editable.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction
+                              onClick={() => {
+                                setConfirming(null)
+                                saveField(() => closePeriod(idToken!, currentProject.id, overview.period.id))
+                              }}
+                            >
+                              Close {overview.period.label}
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </>
+                  ) : overview.period.unlocked ? (
+                    <>
+                      <span>Restating a closed month. Give a reason, then save.</span>
+                      <Input
+                        value={restateReason}
+                        onChange={(e) => setRestateReason(e.target.value)}
+                        placeholder="Google Ads backfilled conversions"
+                        aria-label="Restatement reason"
+                        className="min-w-48 flex-1"
+                      />
+                      <Button
+                        disabled={!restateReason.trim()}
+                        onClick={() =>
+                          saveField(async () => {
+                            await restatePeriod(idToken!, currentProject.id, overview.period.id, restateReason)
+                            setRestateReason('')
+                          })
+                        }
+                      >
+                        Save restatement
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <span>{overview.period.label} is closed, so the cost figures are read only. Lead outcomes can still be marked.</span>
+                      <AlertDialog
+                        open={confirming === 'unlock'}
+                        onOpenChange={(open) => setConfirming(open ? 'unlock' : null)}
+                      >
+                        <AlertDialogTrigger render={<Button className="ml-auto" />}>
                           Restate this month
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </>
-              )}
-            </CardFooter>
-          </Card>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Restate {overview.period.label}?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              This reopens a closed month for editing. You will need to record a reason for the
+                              restatement before saving it.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction
+                              onClick={() => {
+                                setConfirming(null)
+                                saveField(() => unlockPeriod(idToken!, currentProject.id, overview.period.id))
+                              }}
+                            >
+                              Restate this month
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </>
+                  )}
+                </CardFooter>
+              </Card>
 
-          {/* Leads delivered */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Leads Delivered in {overview.period.label}</CardTitle>
-              <CardDescription>
-                Counted as qualified when a lead is within Orange County or Clark County with complete phone and
-                email — placeholder bar pending Rick&apos;s written sign-off; asset band isn&apos;t filterable yet
-                (no HubSpot field captures it).
-                {overview.rejectedCount > 0 ? ` ${overview.rejectedCount} inquiries fell below the bar and aren't counted.` : ''}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {overview.leads.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Lead</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Source</TableHead>
-                      <TableHead>City</TableHead>
-                      <TableHead>Outcome</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {overview.leads.map((lead) => (
-                      <TableRow key={lead.id} className={lead.outcome === 'Became client' ? 'bg-accent/40' : ''}>
-                        <TableCell className="font-medium">{lead.name}</TableCell>
-                        <TableCell>{formatDate(lead.createdAt)}</TableCell>
-                        <TableCell>{lead.source || '—'}</TableCell>
-                        <TableCell>{lead.city || '—'}</TableCell>
-                        <TableCell>
-                          <Select
-                            items={OUTCOME_ITEMS}
-                            value={lead.outcome}
-                            onValueChange={(value) => {
-                              if (!value) return
-                              saveField(() =>
-                                setLeadOutcome(idToken!, currentProject.id, lead.id, value),
-                              )
-                            }}
-                          >
-                            <SelectTrigger aria-label={`Outcome for ${lead.name}`}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {OUTCOMES.map((o) => (
-                                <SelectItem key={o} value={o}>
-                                  {o}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <p className="text-muted-foreground">No qualified leads in this date range.</p>
-              )}
-            </CardContent>
-          </Card>
-
-
-        </>
-      ) : null}
+              {/* Leads delivered */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Leads Delivered in {overview.period.label}</CardTitle>
+                  <CardDescription>
+                    Counted as qualified when a lead is within Orange County or Clark County with complete phone and
+                    email — placeholder bar pending Rick&apos;s written sign-off; asset band isn&apos;t filterable yet
+                    (no HubSpot field captures it).
+                    {overview.rejectedCount > 0 ? ` ${overview.rejectedCount} inquiries fell below the bar and aren't counted.` : ''}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {overview.leads.length > 0 ? (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Lead</TableHead>
+                          <TableHead>Date</TableHead>
+                          <TableHead>Source</TableHead>
+                          <TableHead>City</TableHead>
+                          <TableHead>Outcome</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {overview.leads.map((lead) => (
+                          <TableRow key={lead.id} className={lead.outcome === 'Became client' ? 'bg-accent/40' : ''}>
+                            <TableCell className="font-medium">{lead.name}</TableCell>
+                            <TableCell>{formatDate(lead.createdAt)}</TableCell>
+                            <TableCell>{lead.source || '—'}</TableCell>
+                            <TableCell>{lead.city || '—'}</TableCell>
+                            <TableCell>
+                              <Select
+                                items={OUTCOME_ITEMS}
+                                value={lead.outcome}
+                                onValueChange={(value) => {
+                                  if (!value) return
+                                  saveField(() =>
+                                    setLeadOutcome(idToken!, currentProject.id, lead.id, value),
+                                  )
+                                }}
+                              >
+                                <SelectTrigger aria-label={`Outcome for ${lead.name}`}>
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {OUTCOMES.map((o) => (
+                                    <SelectItem key={o} value={o} disabled={!!OUTCOME_REASONS[o as LeadOutcome]}>
+                                      {OUTCOME_REASONS[o as LeadOutcome] ? `${o} (set on Leads page)` : o}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <p className="text-muted-foreground">No qualified leads in this date range.</p>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+          </>
+        ) : null}
+      </Tabs>
     </main>
   )
 }

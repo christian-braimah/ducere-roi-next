@@ -114,7 +114,7 @@ export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
     <Card>
       <Tabs defaultValue="table">
         <CardHeader>
-          <CardTitle>Quarter Comparison, {facts.year}</CardTitle>
+          <CardTitle>All Metrics, {facts.year}</CardTitle>
           <CardDescription>
             Changes compare {facts.focus.label}
             {facts.focus.toDate ? ' so far' : ''} with {facts.focus.comparedToDetail}.
@@ -142,7 +142,9 @@ export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
                         {quarterHeading(i)}
                       </TableHead>
                     ))}
-                    <TableHead className="text-right">vs {facts.focus.comparedTo.split(' ')[0]}</TableHead>
+                    <TableHead className="text-right">
+                      {facts.focus.label.split(' ')[0]} vs {facts.focus.comparedTo.split(' ')[0]}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

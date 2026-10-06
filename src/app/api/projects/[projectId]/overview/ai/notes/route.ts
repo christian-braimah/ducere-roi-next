@@ -11,12 +11,13 @@ type Context = { params: Promise<{ projectId: string }> }
 const MAX_NOTES_LENGTH = 1500
 
 const putSchema = z.object({
-  quarter: z.string().regex(/^\d{4}-Q[1-4]$/, 'quarter must look like 2026-Q3'),
+  // A quarter, or a month for the month tab's overview.
+  quarter: z.string().regex(/^\d{4}-(Q[1-4]|(0[1-9]|1[0-2]))$/, 'quarter must look like 2026-Q3 (or a month, 2026-09)'),
   notes: z.string().max(MAX_NOTES_LENGTH, `Notes can be up to ${MAX_NOTES_LENGTH} characters`),
 })
 
 // PUT /api/projects/:projectId/overview/ai/notes — saves the team's context
-// notes for one quarter. The next GET of the overview regenerates its
+// notes for one quarter (or month). The next GET of the overview regenerates its
 // narrative with them (notes are part of its inputs key).
 export const PUT = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid } = await requireAuth(request)

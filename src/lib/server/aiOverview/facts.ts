@@ -1,5 +1,5 @@
 // Builds the AI overview's `QuarterFacts` — every number the Overview page's
-// quarter comparison shows and the model narrates. Deliberately plain code:
+// quarter comparison (or monthly overview) shows and the model narrates. Deliberately plain code:
 // the model is never asked to add, subtract or compare anything itself.
 import { createHash } from 'node:crypto'
 import type {
@@ -8,6 +8,7 @@ import type {
   MetricKind,
   MetricPolarity,
   MetricUnit,
+  OverviewGranularity,
   QuarterFacts,
   QuarterInfo,
   QuarterValue,
@@ -21,6 +22,7 @@ import { coverageOf, partialCoverageNote, type Coverage } from '../google-ads/co
 import type { LinkedInImport } from '../linkedin/parseImport'
 import { postStatsInRange, sumDailyInRange, type DailyRow, type PostRow } from '@/lib/linkedinDaily'
 import {
+  monthFocus,
   monthIdsInRange,
   pendingQuarter,
   previousQuarter,
@@ -33,6 +35,7 @@ import {
 } from '../quarters'
 import { amountEntered } from '../metrics'
 import { compareMetric } from '@/lib/compare'
+import { monthRangeFromId } from '@/lib/monthRange'
 
 // Every source failure below is logged before it becomes a "—" in the
 // table, so a missing figure can always be traced to its cause.
@@ -104,7 +107,7 @@ const METRIC_DEFS: MetricDef[] = [
     kind: 'imported',
     polarity: 'upIsGood',
     source: 'linkedinContent',
-    definition: 'Likes, comments and reposts per impression, on posts published in the quarter.',
+    definition: 'Likes, comments and reposts per impression, on posts published in the period.',
   },
   { key: 'adsSpend', label: 'Google Ads spend', unit: 'usd', kind: 'live', polarity: 'neutral', source: 'ads' },
   { key: 'adsClicks', label: 'Google Ads clicks', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ads' },
@@ -512,40 +515,38 @@ function dayCount(days: number): string {
 
 // Bump when the way raw figures are computed changes, so quarters frozen
 // under the old rules are recomputed.
-const RAW_VERSION = 12
+const RAW_VERSION = 13
 
 function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], inputsVersion: string): string {
   const relevant = months.map((m) => periodsById.get(m) ?? null)
   return createHash('sha1').update(JSON.stringify({ relevant, inputsVersion, RAW_VERSION })).digest('hex')
 }
 
-export async function buildQuarterFacts({
-  uid,
-  year,
-  periods,
-  linkedinImports,
-  inputsVersion,
-  cache,
-}: {
+type BuildArgs = {
   uid: string
-  year: number
   periods: PeriodRecord[]
   linkedinImports: Record<string, LinkedInImport>
   /** Changes whenever a lead outcome changes or a LinkedIn export is re-uploaded (see service.ts). */
   inputsVersion: string
-  /** Raw figures from the last generation, reused for unchanged complete quarters. */
+  /** Raw figures from the last generation, reused for unchanged complete periods. */
   cache: RawQuarterCache
-}): Promise<{ facts: QuarterFacts; rawCache: RawQuarterCache }> {
-  const today = todayIso()
-  const periodsById = new Map(periods.map((p) => [p.id, p]))
-  const sources = await resolveSources(uid, linkedinImports)
-  const defs = METRIC_DEFS.filter(
-    (d) => (d.source !== 'hubspot' || sources.hubspot) && (d.source !== 'ga' || sources.gaPropertyId) && (d.source !== 'ads' || sources.ads) &&
-      (d.source !== 'linkedinFollowers' || sources.linkedin.followers) &&
-      (d.source !== 'linkedinVisitors' || sources.linkedin.visitors) &&
-      (d.source !== 'linkedinContent' || sources.linkedin.content),
-  )
+}
 
+// What's being compared: the columns (quarters of the year, or the previous
+// and focus months), which one is the focus, and its baseline.
+type FactsWindow = {
+  granularity: OverviewGranularity
+  year: number
+  columns: QuarterInfo[]
+  focus: QuarterInfo
+  baselineRange: DateRange & { days: number }
+  comparedTo: string
+  comparedToDetail: string
+  pending: { label: string; startsOn: string } | null
+}
+
+export async function buildQuarterFacts({ year, ...args }: BuildArgs & { year: number }) {
+  const today = todayIso()
   const quarters: QuarterInfo[] = [1, 2, 3, 4].map((q) => quarterInfo(year, q, today))
   const started = quarters.filter((q) => q.status !== 'notStarted')
   const complete = quarters.filter((q) => q.status === 'complete')
@@ -564,11 +565,65 @@ export async function buildQuarterFacts({
   const prevRange = quarterRange(prev.year, prev.quarter)
   const baselineRange = focus.status === 'inProgress' ? sameElapsedWindow(focus, prevRange) : { ...prevRange, days: 0 }
   const prevLabel = `Q${prev.quarter} ${prev.year}`
-  const comparedTo = prevLabel
-  const comparedToDetail =
-    focus.status === 'inProgress'
-      ? `the first ${dayCount(baselineRange.days)} of ${prevLabel}, to match the ${dayCount(baselineRange.days)} of ${focus.label} so far (monthly entries compare month for month)`
-      : `all of ${prevLabel}`
+
+  return buildFacts(
+    {
+      granularity: 'quarter',
+      year,
+      columns: quarters,
+      focus,
+      baselineRange,
+      comparedTo: prevLabel,
+      comparedToDetail:
+        focus.status === 'inProgress'
+          ? `the first ${dayCount(baselineRange.days)} of ${prevLabel}, to match the ${dayCount(baselineRange.days)} of ${focus.label} so far (monthly entries compare month for month)`
+          : `all of ${prevLabel}`,
+      pending: pending ? { label: pending.label, startsOn: pending.startsOn } : null,
+    },
+    args,
+  )
+}
+
+// The monthly overview: the latest month with enough data against the one
+// before it (see monthFocus).
+export async function buildMonthFacts(args: BuildArgs) {
+  const today = todayIso()
+  const { focus, previous, pending } = monthFocus(today)
+  const prevRange = { from: previous.from, to: monthRangeFromId(previous.key).to }
+  const baselineRange = focus.status === 'inProgress' ? sameElapsedWindow(focus, prevRange) : { ...prevRange, days: 0 }
+
+  return buildFacts(
+    {
+      granularity: 'month',
+      year: Number(focus.key.slice(0, 4)),
+      columns: [previous, focus],
+      focus,
+      baselineRange,
+      comparedTo: previous.label,
+      comparedToDetail:
+        focus.status === 'inProgress'
+          ? `the first ${dayCount(baselineRange.days)} of ${previous.label}, to match the ${dayCount(baselineRange.days)} of ${focus.label} so far (costs entered by hand compare whole months)`
+          : `all of ${previous.label}`,
+      pending,
+    },
+    args,
+  )
+}
+
+async function buildFacts(
+  window: FactsWindow,
+  { uid, periods, linkedinImports, inputsVersion, cache }: BuildArgs,
+): Promise<{ facts: QuarterFacts; rawCache: RawQuarterCache }> {
+  const today = todayIso()
+  const periodsById = new Map(periods.map((p) => [p.id, p]))
+  const sources = await resolveSources(uid, linkedinImports)
+  const defs = METRIC_DEFS.filter(
+    (d) => (d.source !== 'hubspot' || sources.hubspot) && (d.source !== 'ga' || sources.gaPropertyId) && (d.source !== 'ads' || sources.ads) &&
+      (d.source !== 'linkedinFollowers' || sources.linkedin.followers) &&
+      (d.source !== 'linkedinVisitors' || sources.linkedin.visitors) &&
+      (d.source !== 'linkedinContent' || sources.linkedin.content),
+  )
+  const { columns, focus, baselineRange } = window
 
   const rawCache: RawQuarterCache = {}
   async function rawFor(key: string, range: DateRange, frozen: boolean): Promise<Raw> {
@@ -577,26 +632,26 @@ export async function buildQuarterFacts({
     const cached = cache[key]
     const reusable = frozen && cached?.hash === hash && !hasFailures(cached.raw)
     const raw = reusable ? cached.raw : await collectRaw(range, periodsById, sources)
-    // Never freeze a quarter with a failed source in it, or the failure
-    // would be served until that quarter's inputs next change.
+    // Never freeze a period with a failed source in it, or the failure
+    // would be served until that period's inputs next change.
     if (frozen && !hasFailures(raw)) rawCache[key] = { hash, raw }
     return raw
   }
 
-  const rawByQuarter = await Promise.all(
-    quarters.map((q) => (q.status === 'notStarted' ? Promise.resolve(null) : rawFor(q.key, q, q.status === 'complete'))),
+  const rawByColumn = await Promise.all(
+    columns.map((c) => (c.status === 'notStarted' ? Promise.resolve(null) : rawFor(c.key, c, c.status === 'complete'))),
   )
   const baselineKey = `baseline:${baselineRange.from}:${baselineRange.to}`
-  const sameYearPrev = quarters.find((q) => q.from === baselineRange.from && q.to === baselineRange.to && q.status === 'complete')
-  const baselineRaw = sameYearPrev
-    ? rawByQuarter[quarters.indexOf(sameYearPrev)]
+  const sameAsColumn = columns.find((c) => c.from === baselineRange.from && c.to === baselineRange.to && c.status === 'complete')
+  const baselineRaw = sameAsColumn
+    ? rawByColumn[columns.indexOf(sameAsColumn)]
     : await rawFor(baselineKey, baselineRange, today > baselineRange.to)
 
   const metrics: MetricFacts[] = defs.map((def) => {
-    const values = quarters.map((q, i) =>
-      q.status === 'notStarted' ? { value: null, display: 'Not started' } : toQuarterValue(rawByQuarter[i]?.[def.key], def.unit),
+    const values = columns.map((c, i) =>
+      c.status === 'notStarted' ? { value: null, display: 'Not started' } : toQuarterValue(rawByColumn[i]?.[def.key], def.unit),
     )
-    const current = values[quarters.indexOf(focus)]
+    const current = values[columns.indexOf(focus)]
     const baseline = toQuarterValue(baselineRaw?.[def.key], def.unit)
     const lowVolume =
       def.unit === 'count' && current.value != null && baseline.value != null &&
@@ -619,20 +674,21 @@ export async function buildQuarterFacts({
       ...(def.definition ? { definition: def.definition } : {}),
     }
   })
-  metrics.push(...deriveMetrics(metrics, quarters.indexOf(focus)))
+  metrics.push(...deriveMetrics(metrics, columns.indexOf(focus)))
 
   return {
     facts: {
-      year,
+      granularity: window.granularity,
+      year: window.year,
       asOf: today,
-      quarters,
+      quarters: columns,
       focus: {
         key: focus.key,
         label: focus.label,
         toDate: focus.status === 'inProgress',
-        comparedTo,
-        comparedToDetail,
-        pending: pending ? { label: pending.label, startsOn: pending.startsOn } : null,
+        comparedTo: window.comparedTo,
+        comparedToDetail: window.comparedToDetail,
+        pending: window.pending,
       },
       metrics,
       unavailable: sources.unavailable,

@@ -4,8 +4,10 @@
 // (HUBSPOT_SERVICE_KEY, set at deploy time), not a credential each user
 // pastes in.
 import { createHubspotClient } from './client'
+import { AppError } from '../AppError'
 import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
-import { isQualifiedLead } from '@/lib/server/qualifiedLead'
+import { isLead, isQualifiedLead } from '@/lib/server/qualifiedLead'
+import { leadSourceFromHubspot, NOT_A_LEAD, STILL_IN_PROGRESS, type LeadSource } from '@/lib/leadSources'
 import { reportingToday } from '@/lib/monthRange'
 
 // Whether the account-wide HubSpot connection is usable — checked by the
@@ -323,8 +325,9 @@ export type QualifiedLead = {
   outcomeUpdatedAt: string | null
 }
 
-// Qualified-lead query for the Overview page: contacts created in the
-// range, filtered to the (placeholder) geography bar plus complete
+// Qualified-lead query for the Overview page: leads (see isLead — not
+// synced records, not existing clients) created in the range, filtered to
+// the (placeholder) geography bar plus complete
 // phone/email — deliberately NOT filtered on asset band, since no HubSpot
 // property captures "self-reported investable assets" yet (verified
 // against this portal's live HubSpot data; see HANDOFF.md's own note that
@@ -345,7 +348,11 @@ export async function getQualifiedLeads({ from, to }: { from?: string; to?: stri
   const response = await client.post('/crm/v3/objects/contacts/search', {
     filterGroups: [
       {
-        filters: [{ propertyName: 'createdate', operator: 'BETWEEN', value: fromMs, highValue: toMs }],
+        filters: [
+          { propertyName: 'createdate', operator: 'BETWEEN', value: fromMs, highValue: toMs },
+          // Records synced in from Ducere's other systems aren't leads (see isLead).
+          { propertyName: 'ducere_record_source', operator: 'NOT_HAS_PROPERTY' },
+        ],
       },
     ],
     properties: [
@@ -356,6 +363,8 @@ export async function getQualifiedLeads({ from, to }: { from?: string; to?: stri
       'mobilephone',
       'city',
       'createdate',
+      'lifecyclestage',
+      'ducere_record_source',
       'hs_analytics_source_data_1',
       'hs_analytics_source_data_2',
     ],
@@ -369,7 +378,18 @@ export async function getQualifiedLeads({ from, to }: { from?: string; to?: stri
 
   const allContacts = (
     results as Array<{ id: string; properties?: Record<string, string | null> }>
-  ).map((result) => {
+  ).filter((result) => {
+    const p = result.properties || {}
+    // An advisor marking it "Not a lead" takes it out of every count.
+    if (outcomes[result.id]?.outcome === NOT_A_LEAD) return false
+    return isLead({
+      recordSource: p.ducere_record_source,
+      lifecycleStage: p.lifecyclestage,
+      name: [p.firstname, p.lastname].filter(Boolean).join(' '),
+      email: p.email,
+      phone: p.phone || p.mobilephone,
+    })
+  }).map((result) => {
     const p = result.properties || {}
     const fullName = [p.firstname, p.lastname].filter(Boolean).join(' ').trim()
     const outcome = outcomes[result.id]
@@ -392,7 +412,7 @@ export async function getQualifiedLeads({ from, to }: { from?: string; to?: stri
   return {
     range: { from: resolvedFrom, to: resolvedTo },
     qualified,
-    // Contacts fetched but below the bar — a count only, per HANDOFF.md
+    // Leads fetched but below the bar — a count only, per HANDOFF.md
     // ("rejected inquiry... shown as a count only").
     rejectedCount: allContacts.length - qualified.length,
     // Same truncation caveat as getSocialContacts: only the first
@@ -438,14 +458,18 @@ export async function getQualifiedLeadsByCampaign({
         filters: [
           { propertyName: 'hs_analytics_source', operator: 'EQ', value: 'PAID_SEARCH' },
           { propertyName: 'createdate', operator: 'BETWEEN', value: fromMs, highValue: toMs },
+          { propertyName: 'ducere_record_source', operator: 'NOT_HAS_PROPERTY' },
         ],
       },
     ],
     properties: [
       'email',
+      'firstname',
+      'lastname',
       'phone',
       'mobilephone',
       'city',
+      'lifecyclestage',
       'hs_analytics_source_data_1',
       'hs_analytics_source_data_2',
       'hs_google_click_id',
@@ -457,10 +481,20 @@ export async function getQualifiedLeadsByCampaign({
 
   const total = response.data.total || 0
   const results = response.data.results || []
+  const outcomes = await leadOutcomesRepo.getAll()
 
   const byCampaignMap = new Map<string, CampaignLeadStat>()
-  for (const result of results as Array<{ properties?: Record<string, string | null> }>) {
+  for (const result of results as Array<{ id: string; properties?: Record<string, string | null> }>) {
     const properties = result.properties || {}
+    if (outcomes[result.id]?.outcome === NOT_A_LEAD) continue
+    const lead = isLead({
+      recordSource: null,
+      lifecycleStage: properties.lifecyclestage,
+      name: [properties.firstname, properties.lastname].filter(Boolean).join(' '),
+      email: properties.email,
+      phone: properties.phone || properties.mobilephone,
+    })
+    if (!lead) continue
     const campaignKey = properties.hs_analytics_source_data_2 || properties.hs_analytics_source_data_1 || UNKNOWN_CAMPAIGN_LABEL
 
     const entry = byCampaignMap.get(campaignKey) || { campaignKey, newContacts: 0, qualifiedLeads: 0 }
@@ -478,5 +512,194 @@ export async function getQualifiedLeadsByCampaign({
     // SEARCH_PAGE_LIMIT contacts are fetched, so counts are only complete
     // when `total <= results.length`.
     truncated: total > results.length,
+  }
+}
+
+// The Leads page's view of a lead. Counts and contact details stay live in
+// HubSpot; the outcome is merged in from leadOutcomes.repo.ts.
+export type Lead = {
+  id: string
+  name: string
+  email: string | null
+  phone: string | null
+  createdAt: string | null
+  source: LeadSource
+  /** From the ducere_advisor property, e.g. "rick_keller" → "Rick Keller". */
+  advisor: string | null
+  /** Investable assets, for leads added by hand (the website form doesn't ask yet). */
+  investableAssets: string | null
+  referredBy: string | null
+  /** Added on the Leads page rather than arriving through HubSpot. */
+  addedByHand: boolean
+  outcome: string
+  outcomeReason: string | null
+  outcomeUpdatedBy: string | null
+  outcomeUpdatedAt: string | null
+}
+
+const LEAD_PROPERTIES = [
+  'email',
+  'firstname',
+  'lastname',
+  'phone',
+  'mobilephone',
+  'createdate',
+  'lifecyclestage',
+  'ducere_record_source',
+  'ducere_advisor',
+  'hs_analytics_source',
+  'hs_analytics_source_data_1',
+  'hs_analytics_source_data_2',
+  'zoom_webinar_registration_count',
+]
+
+function advisorName(value: string | null | undefined): string | null {
+  if (!value?.trim()) return null
+  return value
+    .trim()
+    .split(/[_\s]+/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+}
+
+type ContactResult = { id: string; properties?: Record<string, string | null> }
+
+// Contacts that are leads (isLead), shaped for the Leads page.
+function toLeads(results: ContactResult[], outcomes: Record<string, leadOutcomesRepo.OutcomeRecord>): Lead[] {
+  return results.flatMap((result): Lead[] => {
+    const p = result.properties || {}
+    const name = [p.firstname, p.lastname].filter(Boolean).join(' ').trim()
+    const phone = p.phone || p.mobilephone || null
+    const lead = isLead({ recordSource: p.ducere_record_source, lifecycleStage: p.lifecyclestage, name, email: p.email, phone })
+    if (!lead) return []
+    const outcome = outcomes[result.id]
+    const details = outcome?.details
+    return [
+      {
+        id: result.id,
+        name,
+        email: p.email || null,
+        phone,
+        // A hand-added lead counts from when they first got in touch.
+        createdAt: details?.firstContactDate ? `${details.firstContactDate}T12:00:00.000Z` : p.createdate || null,
+        source: (details?.source as LeadSource | undefined) ?? leadSourceFromHubspot(p),
+        advisor: advisorName(p.ducere_advisor),
+        investableAssets: details?.investableAssets ?? null,
+        referredBy: details?.referredBy ?? null,
+        addedByHand: Boolean(details),
+        outcome: outcome?.outcome || leadOutcomesRepo.DEFAULT_OUTCOME,
+        outcomeReason: outcome?.outcomeReason ?? null,
+        outcomeUpdatedBy: outcome?.outcomeUpdatedBy || null,
+        outcomeUpdatedAt: outcome?.outcomeUpdatedAt || null,
+      },
+    ]
+  })
+}
+
+// Every lead created in the range (all pages, not just the first 100),
+// newest first. Synced records are excluded in the search itself, which is
+// what keeps the result small.
+export async function getLeads({ from, to }: { from: string; to: string }): Promise<Lead[]> {
+  const client = createHubspotClient()
+  const outcomes = await leadOutcomesRepo.getAll()
+  const results: ContactResult[] = []
+  let after: string | undefined
+  do {
+    const { data } = await client.post('/crm/v3/objects/contacts/search', {
+      filterGroups: [
+        {
+          filters: [
+            {
+              propertyName: 'createdate',
+              operator: 'BETWEEN',
+              value: String(Date.parse(`${from}T00:00:00.000Z`)),
+              highValue: String(Date.parse(`${to}T23:59:59.999Z`)),
+            },
+            { propertyName: 'ducere_record_source', operator: 'NOT_HAS_PROPERTY' },
+          ],
+        },
+      ],
+      properties: LEAD_PROPERTIES,
+      sorts: [{ propertyName: 'createdate', direction: 'DESCENDING' }],
+      limit: SEARCH_PAGE_LIMIT,
+      ...(after ? { after } : {}),
+    })
+    results.push(...(data.results ?? []))
+    after = data.paging?.next?.after
+  } while (after)
+
+  // Hand-added leads count in the month of their first contact, which can
+  // be earlier than the month they were entered: pull those in, and drop
+  // ones entered this month that belong to another.
+  const inMonth = (date: string) => date >= from && date <= to
+  const fetched = new Set(results.map((r) => r.id))
+  const handAdded = Object.values(outcomes).filter((o) => o.details && inMonth(o.details.firstContactDate))
+  const missing = handAdded.map((o) => o.id).filter((id) => !fetched.has(id))
+  if (missing.length > 0) results.push(...(await readContacts(missing)))
+
+  return toLeads(results, outcomes)
+    .filter((lead) => !lead.addedByHand || inMonth((lead.createdAt ?? '').slice(0, 10)))
+    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+}
+
+async function readContacts(ids: string[]): Promise<ContactResult[]> {
+  const client = createHubspotClient()
+  const results: ContactResult[] = []
+  // The batch read takes up to 100 ids per call.
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data } = await client.post('/crm/v3/objects/contacts/batch/read', {
+      inputs: ids.slice(i, i + 100).map((id) => ({ id })),
+      properties: LEAD_PROPERTIES,
+    })
+    results.push(...(data.results ?? []))
+  }
+  return results
+}
+
+// Leads still in the pipeline (Qualified, Still talking, or the older In
+// conversation) that arrived before `before` (YYYY-MM-DD):
+// the Leads page's earlier leads still in progress. Read by id, since an
+// outcome can belong to a lead from any month.
+export async function getLeadsInProgress({ before }: { before: string }): Promise<Lead[]> {
+  const outcomes = await leadOutcomesRepo.getAll()
+  const ids = Object.values(outcomes)
+    .filter((o) => STILL_IN_PROGRESS.includes(o.outcome))
+    .map((o) => o.id)
+  if (ids.length === 0) return []
+  const results = await readContacts(ids)
+  const startMs = Date.parse(`${before}T00:00:00.000Z`)
+  return toLeads(results, outcomes)
+    .filter((lead) => lead.createdAt && Date.parse(lead.createdAt) < startMs)
+    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+}
+
+// Creates a hand-added lead as a HubSpot contact, so every lead lives in
+// HubSpot. Only fields HubSpot already has are set here; the rest is
+// stored alongside the lead's outcome (see leadOutcomes.repo.ts).
+export async function createLeadContact(input: {
+  firstName: string
+  lastName: string
+  email: string | null
+  phone: string | null
+  /** A ducere_advisor value, e.g. "rick_keller". */
+  advisor: string | null
+}): Promise<{ id: string }> {
+  const client = createHubspotClient()
+  const properties: Record<string, string> = { firstname: input.firstName }
+  if (input.lastName) properties.lastname = input.lastName
+  if (input.email) properties.email = input.email
+  if (input.phone) properties.phone = input.phone
+  if (input.advisor) properties.ducere_advisor = input.advisor
+  try {
+    const { data } = await client.post('/crm/v3/objects/contacts', { properties })
+    return { id: String(data.id) }
+  } catch (err) {
+    const status = (err as { response?: { status?: number; data?: { message?: string } } }).response?.status
+    if (status === 409) throw new AppError(409, 'A contact with this email already exists in HubSpot.')
+    if (status === 401 || status === 403) {
+      throw new AppError(502, 'HubSpot refused to create the contact: the HubSpot key needs permission to write contacts.')
+    }
+    const message = (err as { response?: { data?: { message?: string } } }).response?.data?.message
+    throw new AppError(502, `HubSpot could not create the contact${message ? `: ${message}` : ''}`)
   }
 }

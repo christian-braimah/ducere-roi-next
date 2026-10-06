@@ -3,7 +3,7 @@
 // `from`/`to` params. "Today" is the firm's local date (Pacific time) —
 // in UTC the new quarter would start at 4–5pm on the last day of the old one.
 import type { QuarterInfo, QuarterKey, QuarterStatus } from '@/lib/aiOverview/types'
-import { comparisonStartsOn, daysBetweenInclusive, reportingToday } from '@/lib/monthRange'
+import { comparisonStartsOn, daysBetweenInclusive, monthRangeFromId, previousPeriodId, reportingToday } from '@/lib/monthRange'
 
 export type DateRange = { from: string; to: string }
 
@@ -62,6 +62,41 @@ export function pendingQuarter(today = todayIso()): { year: number; quarter: num
   const quarter = Math.floor((Number(today.slice(5, 7)) - 1) / 3) + 1
   const startsOn = comparisonStartsOn(quarterRange(year, quarter).from)
   return today < startsOn ? { year, quarter, label: `Q${quarter} ${year}`, startsOn } : null
+}
+
+const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+// A calendar month ('2026-09') in the same shape as a quarter, for the
+// monthly overview.
+export function monthInfo(monthId: string, today = todayIso()): QuarterInfo {
+  const range = monthRangeFromId(monthId)
+  const status: QuarterStatus = today > range.to ? 'complete' : today < range.from ? 'notStarted' : 'inProgress'
+  return {
+    key: monthId,
+    label: monthName.format(new Date(`${monthId}-01T00:00:00Z`)),
+    from: range.from,
+    to: status === 'inProgress' ? today : range.to,
+    status,
+  }
+}
+
+// The month the monthly overview describes: the current month once it has
+// enough days to compare (see COMPARISON_GRACE_DAYS), otherwise the last
+// complete one, with the current month as `pending`.
+export function monthFocus(today = todayIso()): {
+  focus: QuarterInfo
+  previous: QuarterInfo
+  pending: { label: string; startsOn: string } | null
+} {
+  const current = monthInfo(today.slice(0, 7), today)
+  const startsOn = comparisonStartsOn(current.from)
+  const tooEarly = today < startsOn
+  const focus = tooEarly ? monthInfo(previousPeriodId(current.key), today) : current
+  return {
+    focus,
+    previous: monthInfo(previousPeriodId(focus.key), today),
+    pending: tooEarly ? { label: current.label, startsOn } : null,
+  }
 }
 
 // `YYYY-MM` ids of every calendar month a range touches.

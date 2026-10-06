@@ -4,7 +4,7 @@ import { Suspense, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { ChevronsUpDown, Globe, LayoutDashboard, LogOut, Mail, Megaphone, Share2, Video } from 'lucide-react'
+import { ChevronsUpDown, Globe, LayoutDashboard, LogOut, Mail, Megaphone, Share2, Users, Video } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { DucereLogo } from '@/components/brand/DucereLogo'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -24,10 +24,12 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarSeparator,
 } from '@/components/ui/sidebar'
 
 type NavEntry = {
@@ -39,8 +41,13 @@ type NavEntry = {
   sharesPeriod?: boolean
 }
 
-const navItems: NavEntry[] = [
+// The firm-wide pages, then each marketing channel under a "Channels" heading.
+const mainItems: NavEntry[] = [
   { label: 'Overview', to: '/', end: true, icon: <LayoutDashboard /> },
+  { label: 'Leads', to: '/leads', icon: <Users /> },
+]
+
+const channelItems: NavEntry[] = [
   { label: 'Website', to: '/website', sharesPeriod: true, icon: <Globe /> },
   { label: 'Social', to: '/social', sharesPeriod: true, icon: <Share2 /> },
   { label: 'Email', to: '/email', sharesPeriod: true, icon: <Mail /> },
@@ -51,8 +58,8 @@ const navItems: NavEntry[] = [
 // The nav links. Website, Social and Advertising links keep the current
 // date range (`query`, e.g. "from=2026-07-01&to=2026-09-30") so moving
 // between them keeps the period; Overview has its own month picker.
-function NavItems({ pathname, query }: { pathname: string; query: string }) {
-  return navItems.map((item) => {
+function NavItems({ items, pathname, query }: { items: NavEntry[]; pathname: string; query: string }) {
+  return items.map((item) => {
     const isActive = item.end ? pathname === item.to : pathname.startsWith(item.to)
     return (
       <SidebarMenuItem key={item.to}>
@@ -73,12 +80,22 @@ function NavItems({ pathname, query }: { pathname: string; query: string }) {
 
 // Reads the range from the URL. useSearchParams needs a Suspense boundary
 // when pages are prerendered; until it resolves, plain links are shown.
-function NavItemsWithPeriod({ pathname }: { pathname: string }) {
+function NavItemsWithPeriod({ items, pathname }: { items: NavEntry[]; pathname: string }) {
   const searchParams = useSearchParams()
   const from = searchParams.get('from')
   const to = searchParams.get('to')
   const query = from && to ? new URLSearchParams({ from, to }).toString() : ''
-  return <NavItems pathname={pathname} query={query} />
+  return <NavItems items={items} pathname={pathname} query={query} />
+}
+
+function NavGroup({ items, pathname }: { items: NavEntry[]; pathname: string }) {
+  return (
+    <SidebarMenu className="gap-1">
+      <Suspense fallback={<NavItems items={items} pathname={pathname} query="" />}>
+        <NavItemsWithPeriod items={items} pathname={pathname} />
+      </Suspense>
+    </SidebarMenu>
+  )
 }
 
 export default function Sidebar() {
@@ -106,12 +123,13 @@ export default function Sidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup className="px-3 py-5">
-          <SidebarMenu className="gap-1">
-            <Suspense fallback={<NavItems pathname={pathname} query="" />}>
-              <NavItemsWithPeriod pathname={pathname} />
-            </Suspense>
-          </SidebarMenu>
+        <SidebarGroup className="px-3 pt-5 pb-3">
+          <NavGroup items={mainItems} pathname={pathname} />
+        </SidebarGroup>
+        <SidebarSeparator className="mx-3" />
+        <SidebarGroup className="px-3 pt-3 pb-5">
+          <SidebarGroupLabel className="px-2.5 text-xs font-medium tracking-widest uppercase">Channels</SidebarGroupLabel>
+          <NavGroup items={channelItems} pathname={pathname} />
         </SidebarGroup>
       </SidebarContent>
 
