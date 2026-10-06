@@ -21,15 +21,13 @@ export type MetricKey =
   | 'websiteNewUsers'
   | 'websiteLikelyBotUsers'
   | 'contactFormSubmissions'
-  | 'socialContacts'
   | 'linkedinNewFollowers'
   | 'linkedinPageViews'
   | 'linkedinImpressions'
   | 'adsSpend'
-  | 'adsClicks'
-  | 'adsConversions'
 
-export type MetricUnit = 'count' | 'usd'
+// 'percent' values are percentages (6.6 means 6.6%); their changes are in points.
+export type MetricUnit = 'count' | 'usd' | 'percent'
 
 // live = pulled from an integration (GA4/HubSpot/Google Ads);
 // manual = typed in on the Overview page; imported = from an uploaded

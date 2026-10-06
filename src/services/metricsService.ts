@@ -230,14 +230,20 @@ export type AdvertisingInsights = {
     clickThroughRate: number | null
   }
   staleNotice: string | null
-  /** Spend and clicks per day, oldest first. */
-  dailySpend: { date: string; cost: number; clicks: number }[]
+  /** Spend, clicks and impressions per day, oldest first. */
+  dailySpend: { date: string; cost: number; clicks: number; impressions: number }[]
   /** First and last day the BigQuery export holds. */
   coverage: { from: string; to: string } | null
   /** Spend for the chart: by day/week/month inside the export, by month (with entered totals) before it. */
   spendSeries: {
     granularity: ChartGranularity
-    points: Array<{ period: string; cost: number | null; source: 'export' | 'entered' | 'partial' | 'missing' }>
+    points: Array<{
+      period: string
+      cost: number | null
+      clicks: number | null
+      impressions: number | null
+      source: 'export' | 'entered' | 'partial' | 'missing'
+    }>
     monthlyFallbackBefore: string | null
   }
   /** Every campaign that ran (had impressions or spend) in the range, by spend. */

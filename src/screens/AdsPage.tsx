@@ -10,9 +10,10 @@ import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
-import { SpendChart, type SpendChartView } from '@/components/advertising/SpendChart'
+import { SpendChart, type SpendChartMetric, type SpendChartView } from '@/components/advertising/SpendChart'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
+import { ChangeBadge } from '@/components/overview/ChangeBadge'
 import {
   getAdvertisingInsights,
   getSyncStatus,
@@ -123,13 +124,48 @@ function formatCurrency(value: number) {
   return currencyFormatter.format(value)
 }
 
-// Sum of the spend chart's points, and whether every month had a figure.
-function seriesTotal(series: AdvertisingInsights['spendSeries']): { amount: number | null; complete: boolean } {
-  const known = series.points.filter((point) => point.cost != null)
-  return {
-    amount: known.length > 0 ? known.reduce((sum, point) => sum + (point.cost ?? 0), 0) : null,
-    complete: series.points.every((point) => point.source === 'export' || point.source === 'entered'),
+type SeriesTotals = {
+  spend: number | null
+  clicks: number | null
+  impressions: number | null
+  costPerClick: number | null
+  clickThroughRate: number | null
+  /** Every point has a figure (from the export, or entered for the month). */
+  spendComplete: boolean
+  clicksComplete: boolean
+  impressionsComplete: boolean
+}
+
+// Totals across the spend series' points, which take the export where it
+// covers a month and the Google Ads report's monthly totals before it.
+// Cost per click and click-through rate only use points that have both
+// figures, so a month without clicks doesn't skew them.
+function seriesTotals(series: AdvertisingInsights['spendSeries']): SeriesTotals {
+  const points = series.points
+  const total = (values: Array<number | null>) => {
+    const known = values.filter((v): v is number => v != null)
+    return known.length > 0 ? known.reduce((sum, v) => sum + v, 0) : null
   }
+  const solid = (point: (typeof points)[number]) => point.source === 'export' || point.source === 'entered'
+  const withClicks = points.filter((p) => p.cost != null && p.clicks != null)
+  const withImpressions = points.filter((p) => p.clicks != null && p.impressions != null)
+  const clicksForCpc = total(withClicks.map((p) => p.clicks))
+  const impressionsForCtr = total(withImpressions.map((p) => p.impressions))
+  return {
+    spend: total(points.map((p) => p.cost)),
+    clicks: total(points.map((p) => p.clicks)),
+    impressions: total(points.map((p) => p.impressions)),
+    costPerClick: clicksForCpc ? (total(withClicks.map((p) => p.cost)) ?? 0) / clicksForCpc : null,
+    clickThroughRate: impressionsForCtr ? (total(withImpressions.map((p) => p.clicks)) ?? 0) / impressionsForCtr : null,
+    spendComplete: points.every((p) => solid(p) && p.cost != null),
+    clicksComplete: points.every((p) => solid(p) && p.clicks != null),
+    impressionsComplete: points.every((p) => solid(p) && p.impressions != null),
+  }
+}
+
+// A fraction (0.066) as a percentage (6.6), for rate comparisons in points.
+function asPercent(value: number | null): number | null {
+  return value == null ? null : value * 100
 }
 
 function formatRate(value: number) {
@@ -159,6 +195,32 @@ function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
       {isFresh ? 'Fresh' : 'Stale'} &middot; synced {formatDate(syncedAt)}
     </Badge>
   )
+}
+
+const TREND_METRIC_LABEL: Record<SpendChartMetric, string> = {
+  spend: 'Spend',
+  clicks: 'Clicks',
+  costPerClick: 'Cost per click',
+}
+
+// A campaign's change in spend or clicks against the same campaign in the
+// previous period. Only when the BigQuery export covers both periods
+// (campaign figures exist nowhere else); a campaign new this period has
+// nothing to compare.
+function CampaignChange({
+  campaign,
+  previous,
+  field,
+}: {
+  campaign: AdvertisingInsights['campaigns'][number]
+  previous: AdvertisingInsights | null
+  field: 'cost' | 'clicks'
+}) {
+  if (!previous) return null
+  const before = previous.campaignInventory.rows.find((row) => row.campaignId === campaign.campaignId)
+  if (!before) return null
+  const change = compareMetric(campaign[field], before[field], field === 'cost' ? 'usd' : 'count', field === 'cost' ? 'neutral' : 'upIsGood')
+  return change ? <ChangeBadge change={change} /> : null
 }
 
 // The search terms table, 8 rows at a time with "Show more".
@@ -204,6 +266,7 @@ export default function AdsPage() {
 
   const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
   const [spendView, setSpendView] = useState<SpendChartView>('line')
+  const [trendMetric, setTrendMetric] = useState<SpendChartMetric>('spend')
   // The picker's dates. Apply, or a quick period, puts them in the URL.
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
   const [previousInsights, setPreviousInsights] = useState<AdvertisingInsights | null>(null)
@@ -310,12 +373,22 @@ export default function AdsPage() {
   const rangeBeforeData = !!(insights && coverageStart && insights.range.from < coverageStart)
   const spendComparable = !coverageStart || (!rangeBeforeData && !(comparedRange && comparedRange.from < coverageStart))
   const previousSpendInsights = spendComparable ? previousInsights : null
-  // Total spend uses the chart's series, which fills months before the
-  // export with the monthly Google Ads report totals.
-  const totalSpend = insights ? seriesTotal(insights.spendSeries) : { amount: null, complete: false }
-  const previousTotalSpend = previousInsights ? seriesTotal(previousInsights.spendSeries) : null
-  // Clicks and cost per click only exist in the export.
-  const exportOnlyHelper = rangeBeforeData && coverageStart ? `From ${formatDate(coverageStart)} only` : undefined
+  // Card totals come from the spend series, which fills months before the
+  // export with the Google Ads report's monthly totals. A change shows only
+  // when both periods have a figure for every month.
+  const totals = insights ? seriesTotals(insights.spendSeries) : null
+  const previousTotals = previousInsights ? seriesTotals(previousInsights.spendSeries) : null
+  const change = (
+    key: 'spend' | 'clicks' | 'costPerClick' | 'clickThroughRate',
+    complete: (t: SeriesTotals) => boolean,
+    unit: 'usd' | 'count' | 'percent',
+    polarity: 'upIsGood' | 'downIsGood' | 'neutral',
+  ) =>
+    totals && previousTotals && complete(totals) && complete(previousTotals)
+      ? unit === 'percent'
+        ? compareMetric(asPercent(totals[key]), asPercent(previousTotals[key]), unit, polarity)
+        : compareMetric(totals[key], previousTotals[key], unit, polarity)
+      : null
 
   const showDateRangeControls = Boolean(currentProject) && status !== 'not-connected'
   usePageHeader(
@@ -414,11 +487,6 @@ export default function AdsPage() {
             <span className="font-medium text-foreground">Data note:</span>
             <span>
               {rangeSoFar(insights.range)}. {comparisonNote(insights.range, previousInsights != null)}
-              {coverageStart && rangeBeforeData
-                ? ` Clicks from ${formatDate(coverageStart)}.`
-                : coverageStart && !spendComparable
-                  ? ` No click changes before ${formatDate(coverageStart)}.`
-                  : ''}
             </span>
             <SyncStatusIndicator status={syncStatus} />
           </div>
@@ -433,54 +501,34 @@ export default function AdsPage() {
               <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Advertising summary">
                 <StatCard
                   label="Total Spend"
-                  value={formatOrDash(totalSpend.amount, formatCurrency)}
-                  helper={totalSpend.complete ? undefined : 'Some months have no figure'}
+                  value={formatOrDash(totals?.spend ?? null, formatCurrency)}
+                  helper={totals?.spendComplete === false ? 'Some months have no figure' : undefined}
                   tone="neutral"
                   comparedWith={compareLabel}
-                  change={
-                    totalSpend.complete && previousTotalSpend?.complete
-                      ? compareMetric(totalSpend.amount, previousTotalSpend.amount, 'usd', 'neutral')
-                      : null
-                  }
+                  change={change('spend', (t) => t.spendComplete, 'usd', 'neutral')}
                 />
                 <StatCard
                   label="Clicks"
-                  value={formatNumber(insights.topStats.clicks)}
-                  helper={exportOnlyHelper}
+                  value={formatOrDash(totals?.clicks ?? null, formatNumber)}
+                  helper={totals?.clicksComplete === false ? 'Some months have no figure' : undefined}
                   tone="neutral"
                   comparedWith={compareLabel}
-                  change={compareMetric(
-                    insights.topStats.clicks,
-                    previousSpendInsights?.topStats.clicks ?? null,
-                    'count',
-                    'upIsGood',
-                  )}
+                  change={change('clicks', (t) => t.clicksComplete, 'count', 'upIsGood')}
                 />
                 <StatCard
                   label="Cost per Click"
-                  value={formatOrDash(insights.topStats.costPerClick, formatPreciseCurrency)}
-                  helper={exportOnlyHelper}
+                  value={formatOrDash(totals?.costPerClick ?? null, formatPreciseCurrency)}
                   tone="neutral"
                   comparedWith={compareLabel}
-                  change={compareMetric(
-                    insights.topStats.costPerClick,
-                    previousSpendInsights?.topStats.costPerClick ?? null,
-                    'usd',
-                    'downIsGood',
-                  )}
+                  change={change('costPerClick', (t) => t.spendComplete && t.clicksComplete, 'usd', 'downIsGood')}
                 />
                 <StatCard
                   label="Click-through Rate"
-                  value={formatOrDash(insights.topStats.clickThroughRate, formatRate)}
-                  helper={exportOnlyHelper ?? `${formatNumber(insights.topStats.impressions)} impressions`}
+                  value={formatOrDash(totals?.clickThroughRate ?? null, formatRate)}
+                  helper={totals?.impressions != null ? `${formatNumber(totals.impressions)} impressions` : undefined}
                   tone="neutral"
                   comparedWith={compareLabel}
-                  change={compareMetric(
-                    insights.topStats.clickThroughRate,
-                    previousSpendInsights?.topStats.clickThroughRate ?? null,
-                    'count',
-                    'upIsGood',
-                  )}
+                  change={change('clickThroughRate', (t) => t.clicksComplete && t.impressionsComplete, 'percent', 'upIsGood')}
                 />
               </section>
 
@@ -494,12 +542,23 @@ export default function AdsPage() {
             </CardContent>
           </Card>
 
-          {/* Ad spend over the selected range */}
+          {/* Spend, clicks or cost per click over the selected range */}
           <Card>
             <CardHeader>
-              <CardTitle>Ad Spend</CardTitle>
-              <CardDescription>Google Ads spend, by {insights.spendSeries.granularity}.</CardDescription>
-              <CardAction>
+              <CardTitle>Ad Trends</CardTitle>
+              <CardDescription>
+                Google Ads {TREND_METRIC_LABEL[trendMetric].toLowerCase()}, by {insights.spendSeries.granularity}.
+              </CardDescription>
+              <CardAction className="flex flex-wrap items-center justify-end gap-2">
+                <Tabs value={trendMetric} onValueChange={(value) => setTrendMetric(value as SpendChartMetric)}>
+                  <TabsList aria-label="Metric">
+                    {(Object.keys(TREND_METRIC_LABEL) as SpendChartMetric[]).map((metric) => (
+                      <TabsTrigger key={metric} value={metric}>
+                        {TREND_METRIC_LABEL[metric]}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
                 <Tabs value={spendView} onValueChange={(value) => setSpendView(value as SpendChartView)}>
                   <TabsList aria-label="Chart type">
                     <TabsTrigger value="line" aria-label="Line chart" title="Line chart">
@@ -513,7 +572,7 @@ export default function AdsPage() {
               </CardAction>
             </CardHeader>
             <CardContent>
-              <SpendChart series={insights.spendSeries} view={spendView} />
+              <SpendChart series={insights.spendSeries} view={spendView} metric={trendMetric} />
             </CardContent>
           </Card>
 
@@ -523,7 +582,8 @@ export default function AdsPage() {
               <CardTitle>Campaigns</CardTitle>
               <CardDescription>
                 Campaigns that ran in this period, by spend
-                {rangeBeforeData && coverageStart ? `, from ${formatDate(coverageStart)}` : ''}.
+                {rangeBeforeData && coverageStart ? `, from ${formatDate(coverageStart)}` : ''}
+                {compareLabel && previousSpendInsights ? `. Changes ${compareLabel}` : ''}.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -538,13 +598,19 @@ export default function AdsPage() {
                         </CardAction>
                       </CardHeader>
                       <CardContent className="flex flex-col gap-1 text-muted-foreground">
-                        <div className="flex justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <span>Spend</span>
-                          <span className="font-medium text-foreground">{formatCurrency(campaign.cost)}</span>
+                          <span className="flex items-center gap-2">
+                            <CampaignChange campaign={campaign} previous={previousSpendInsights} field="cost" />
+                            <span className="font-medium text-foreground">{formatCurrency(campaign.cost)}</span>
+                          </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <span>Clicks</span>
-                          <span className="font-medium text-foreground">{formatNumber(campaign.clicks)}</span>
+                          <span className="flex items-center gap-2">
+                            <CampaignChange campaign={campaign} previous={previousSpendInsights} field="clicks" />
+                            <span className="font-medium text-foreground">{formatNumber(campaign.clicks)}</span>
+                          </span>
                         </div>
                         <div className="flex justify-between">
                           <span>Cost per click</span>

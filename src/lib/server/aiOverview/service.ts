@@ -69,7 +69,9 @@ export async function getAiOverview({
     // that quarter's comparison starts, so it refreshes daily too.
     const changesDaily = yearStillLive || !!stored.overview.facts.focus.pending
     const freshToday = !changesDaily || stored.dayKey === today
-    if (inputsUnchanged && freshToday) return stored.overview
+    // A narrative briefly stored as highs/lows (since reverted) has no points list; regenerate it.
+    const currentShape = Array.isArray(stored.overview.narrative.points)
+    if (inputsUnchanged && freshToday && currentShape) return stored.overview
   }
 
   if (force && stored && Date.now() - Date.parse(stored.overview.generatedAt) < REGENERATE_COOLDOWN_MS) {

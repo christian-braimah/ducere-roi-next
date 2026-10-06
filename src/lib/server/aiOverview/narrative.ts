@@ -9,9 +9,8 @@ import { getEnv } from '../env'
 
 const METRIC_KEYS = [
   'investment', 'mediaSpend', 'qualifiedLeads', 'becameClient', 'costPerLead', 'mediaCostPerLead', 'websiteActiveUsers',
-  'websiteNewUsers', 'websiteLikelyBotUsers', 'contactFormSubmissions', 'socialContacts', 'linkedinNewFollowers', 'linkedinPageViews',
-  'linkedinImpressions', 'adsSpend', 'adsClicks',
-  'adsConversions',
+  'websiteNewUsers', 'websiteLikelyBotUsers', 'contactFormSubmissions', 'linkedinNewFollowers', 'linkedinPageViews',
+  'linkedinImpressions', 'adsSpend',
 ] as const satisfies readonly MetricKey[]
 
 const narrativeSchema = z.object({

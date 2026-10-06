@@ -9,9 +9,22 @@ import type { AdvertisingInsights } from '@/services/metricsService'
 type SpendSeries = AdvertisingInsights['spendSeries']
 
 export type SpendChartView = 'line' | 'bar'
+export type SpendChartMetric = 'spend' | 'clicks' | 'costPerClick'
+
+const METRIC_LABEL: Record<SpendChartMetric, string> = {
+  spend: 'Spend',
+  clicks: 'Clicks',
+  costPerClick: 'Cost per click',
+}
+
+const count = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+
+function formatValue(metric: SpendChartMetric, value: number): string {
+  return metric === 'clicks' ? count.format(value) : currency.format(value)
+}
 
 const chartConfig = {
-  cost: { label: 'Spend', color: 'var(--chart-1)' },
+  value: { label: 'Value', color: 'var(--chart-1)' },
 } satisfies ChartConfig
 
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
@@ -27,8 +40,28 @@ const SOURCE_NOTE: Record<SpendSeries['points'][number]['source'], string> = {
 // or month inside the BigQuery export, or by month (using monthly report
 // totals) when the range reaches back before the export began. See
 // buildSpendSeries.
-export function SpendChart({ series, view = 'line' }: { series: SpendSeries; view?: SpendChartView }) {
-  const { granularity, points, monthlyFallbackBefore } = series
+export function SpendChart({
+  series,
+  view = 'line',
+  metric = 'spend',
+}: {
+  series: SpendSeries
+  view?: SpendChartView
+  metric?: SpendChartMetric
+}) {
+  const { granularity, monthlyFallbackBefore } = series
+  // The plotted value per point; cost per click is blank where there were no clicks.
+  const points = series.points.map((point) => ({
+    ...point,
+    value:
+      metric === 'spend'
+        ? point.cost
+        : metric === 'clicks'
+          ? point.clicks
+          : point.cost != null && point.clicks
+            ? point.cost / point.clicks
+            : null,
+  }))
 
   if (points.length === 0) return <p className="text-xs text-muted-foreground">No spend for this range yet.</p>
 
@@ -49,7 +82,7 @@ export function SpendChart({ series, view = 'line' }: { series: SpendSeries; vie
         axisLine={false}
         tickMargin={8}
         width={56}
-        tickFormatter={(v) => currency.format(Number(v)).replace(/\.00$/, '')}
+        tickFormatter={(v) => formatValue(metric, Number(v)).replace(/\.00$/, '')}
       />
       <ChartTooltip
         content={
@@ -60,7 +93,9 @@ export function SpendChart({ series, view = 'line' }: { series: SpendSeries; vie
               const note = SOURCE_NOTE[item.payload.source as SpendSeries['points'][number]['source']]
               return (
                 <span className="flex flex-col">
-                  <span className="tabular-nums">{value == null ? '—' : currency.format(Number(value))}</span>
+                  <span className="tabular-nums">
+                    {METRIC_LABEL[metric]}: {value == null ? '—' : formatValue(metric, Number(value))}
+                  </span>
                   {note ? <span className="text-muted-foreground">{note}</span> : null}
                 </span>
               )
@@ -73,11 +108,11 @@ export function SpendChart({ series, view = 'line' }: { series: SpendSeries; vie
 
   return (
     <div className="flex flex-col gap-2">
-      <ChartContainer config={chartConfig} className="aspect-auto h-56 w-full" aria-label={`Google Ads spend by ${granularity}`}>
+      <ChartContainer config={chartConfig} className="aspect-auto h-56 w-full" aria-label={`Google Ads ${METRIC_LABEL[metric].toLowerCase()} by ${granularity}`}>
         {view === 'bar' ? (
           <BarChart data={points} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
             {axes}
-            <Bar dataKey="cost" fill="var(--color-cost)" radius={[3, 3, 0, 0]} />
+            <Bar dataKey="value" fill="var(--color-value)" radius={[3, 3, 0, 0]} />
           </BarChart>
         ) : (
           <LineChart data={points} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
@@ -85,11 +120,11 @@ export function SpendChart({ series, view = 'line' }: { series: SpendSeries; vie
             {/* Dots mark each point when there are few of them (e.g. three
                 months); a month with no figure leaves a gap, not a zero. */}
             <Line
-              dataKey="cost"
+              dataKey="value"
               type="monotone"
-              stroke="var(--color-cost)"
+              stroke="var(--color-value)"
               strokeWidth={2}
-              dot={points.length <= 12 ? { r: 3, fill: 'var(--color-cost)' } : false}
+              dot={points.length <= 12 ? { r: 3, fill: 'var(--color-value)' } : false}
               activeDot={{ r: 4 }}
               connectNulls={false}
             />

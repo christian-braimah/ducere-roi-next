@@ -17,7 +17,7 @@ import * as integrationsRepo from '../firestore/integrations.repo'
 import * as hubspotService from '../hubspot/hubspot.service'
 import * as googleAnalyticsService from '../google-analytics/googleAnalytics.service'
 import * as googleAdsService from '../google-ads/googleAds.service'
-import { coverageOf, noCoverageNote, partialCoverageNote, type Coverage } from '../google-ads/coverage'
+import { coverageOf, partialCoverageNote, type Coverage } from '../google-ads/coverage'
 import type { LinkedInImport } from '../linkedin/parseImport'
 import { sumDailyInRange, type DailyRow } from '@/lib/linkedinDaily'
 import {
@@ -82,15 +82,12 @@ const METRIC_DEFS: MetricDef[] = [
   // Included in the active users above; see botTraffic.ts for how it's judged.
   { key: 'websiteLikelyBotUsers', label: 'Website users that look like bots', unit: 'count', kind: 'live', polarity: 'downIsGood', source: 'ga' },
   { key: 'contactFormSubmissions', label: 'Contact form submissions', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
-  { key: 'socialContacts', label: 'Social contacts', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
   // LinkedIn's export has new followers per day, not the running follower
   // total, so the quarter figure is followers gained.
   { key: 'linkedinNewFollowers', label: 'LinkedIn new followers', unit: 'count', kind: 'imported', polarity: 'upIsGood', source: 'linkedinFollowers' },
   { key: 'linkedinPageViews', label: 'LinkedIn page views', unit: 'count', kind: 'imported', polarity: 'upIsGood', source: 'linkedinVisitors' },
   { key: 'linkedinImpressions', label: 'LinkedIn post impressions', unit: 'count', kind: 'imported', polarity: 'upIsGood', source: 'linkedinContent' },
   { key: 'adsSpend', label: 'Google Ads spend', unit: 'usd', kind: 'live', polarity: 'neutral', source: 'ads' },
-  { key: 'adsClicks', label: 'Google Ads clicks', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ads' },
-  { key: 'adsConversions', label: 'Google Ads conversions', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ads' },
 ]
 
 async function resolveSources(uid: string, linkedinImports: Record<string, LinkedInImport>): Promise<Sources> {
@@ -216,16 +213,6 @@ async function collectRaw(
           logFailure('HubSpot contact forms', range)(err)
           raw.contactFormSubmissions = { value: null, note: 'Unavailable' }
         }),
-      hubspotService
-        .getSocialContacts(range)
-        .then((r) => {
-          // `totalSocialContacts` is HubSpot's true total, not the page size.
-          raw.socialContacts = { value: r.summary.totalSocialContacts }
-        })
-        .catch((err) => {
-          logFailure('HubSpot social contacts', range)(err)
-          raw.socialContacts = { value: null, note: 'Unavailable' }
-        }),
     )
   }
 
@@ -262,30 +249,8 @@ async function collectRaw(
   // Google Ads months with no figure at all (no export data, nothing entered).
   let googleMissingMonths: string[] = []
   if (sources.ads) {
-    const { datasetId, campaignStatsTable, campaignTable } = sources.ads
+    const { datasetId, campaignStatsTable } = sources.ads
     const coverage = sources.adsCoverage
-    const partial = covered === 'part' && coverage ? { note: partialCoverageNote(coverage) } : {}
-
-    // Clicks and conversions only exist in the export (nothing is entered by
-    // hand), so outside it they're unknown.
-    if (covered === 'none' && coverage) {
-      raw.adsClicks = { value: null, note: noCoverageNote(coverage) }
-      raw.adsConversions = { value: null, note: noCoverageNote(coverage) }
-    } else {
-      tasks.push(
-        googleAdsService
-          .getCampaignStats(datasetId, campaignStatsTable, campaignTable, range)
-          .then(({ campaigns }) => {
-            raw.adsClicks = { value: campaigns.reduce((s, c) => s + c.clicks, 0), ...partial }
-            raw.adsConversions = { value: campaigns.reduce((s, c) => s + c.conversions, 0), ...partial }
-          })
-          .catch((err) => {
-            logFailure('Google Ads campaign stats', range)(err)
-            raw.adsClicks = { value: null, note: 'Unavailable' }
-            raw.adsConversions = { value: null, note: 'Unavailable' }
-          }),
-      )
-    }
 
     // Spend is built month by month: the export where it covers the whole
     // month, otherwise a monthly figure entered by hand (e.g. from a Google
@@ -384,6 +349,7 @@ const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD',
 const count = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 
 function formatValue(value: number, unit: MetricUnit): string {
+  if (unit === 'percent') return `${value.toFixed(1)}%`
   return unit === 'usd' ? usd.format(value) : count.format(value)
 }
 
@@ -398,7 +364,7 @@ function dayCount(days: number): string {
 
 // Bump when the way raw figures are computed changes, so quarters frozen
 // under the old rules are recomputed.
-const RAW_VERSION = 6
+const RAW_VERSION = 10
 
 function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], inputsVersion: string): string {
   const relevant = months.map((m) => periodsById.get(m) ?? null)

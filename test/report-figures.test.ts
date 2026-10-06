@@ -178,3 +178,20 @@ describe('calendar months', () => {
     assert.deepEqual(recentMonthIds(3, september), ['2026-07', '2026-08', '2026-09'])
   })
 })
+
+describe('compareMetric for rates', () => {
+  it('reports a rate change in percentage points', () => {
+    const change = compareMetric(7.1, 6.6, 'percent', 'upIsGood')
+    assert.equal(change?.display, '+0.5 pts')
+    assert.equal(change?.direction, 'up')
+    assert.equal(change?.good, true)
+  })
+
+  it('does not round small rate changes away', () => {
+    assert.equal(compareMetric(6.55, 6.62, 'percent', 'upIsGood')?.display, '−0.1 pts')
+  })
+
+  it('treats an unchanged rate as flat', () => {
+    assert.equal(compareMetric(6.6, 6.6, 'percent', 'upIsGood')?.direction, 'flat')
+  })
+})

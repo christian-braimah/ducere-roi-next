@@ -90,7 +90,16 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
   const prior = exportFor(previousPeriod, previousBigQuerySpendResult)
   const bigQueryGoogleAdsSpend = current.amount
   const media = mediaFor(period, bigQueryGoogleAdsSpend)
-  const mediaNote = [media.note, current.partialNote].filter(Boolean).join('. ') || null
+  // LinkedIn Ads aren't run every month, so a month without a LinkedIn
+  // figure isn't flagged; the label just says which channels the total covers.
+  const mediaNote =
+    [media.note, current.partialNote]
+      .flatMap((note) => (note ? note.split('. ') : []))
+      .filter((note) => note !== 'LinkedIn Ads spend not entered')
+      .join('. ') || null
+  const mediaChannels = [media.googleAds != null ? 'Google Ads' : null, media.linkedin != null ? 'LinkedIn Ads' : null]
+    .filter(Boolean)
+    .join(' and ')
   // If either month's Google Ads figure is still partial, a change in media
   // spend would mostly reflect the missing days, so it isn't compared.
   const previousMedia = mediaFor(previousPeriod, prior.amount)
@@ -151,6 +160,7 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
       investment,
       mediaSpend: media.amount,
       mediaNote,
+      mediaChannels: mediaChannels || null,
       qualifiedLeads: qualifiedCount,
       becameClient,
       costPerLead: costPer(investment, qualifiedCount),

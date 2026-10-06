@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ChangeBadge } from './ChangeBadge'
 import { QuarterComparison } from './QuarterComparison'
+import { shownInOverview } from '@/lib/aiOverview/groups'
 
 function AiOverviewSkeleton() {
   return (
@@ -104,7 +105,7 @@ function AiOverviewCard({
 }) {
   const { facts, narrative } = overview
   const byKey = new Map(facts.metrics.map((m) => [m.key, m]))
-  const points = narrative.points.filter((point) => (point.metric as string) !== 'linkedinReach')
+  const points = narrative.points.filter((point) => shownInOverview(point.metric))
 
   return (
     <Card>
