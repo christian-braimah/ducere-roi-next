@@ -1,4 +1,5 @@
 import { apiFetch } from './apiClient'
+import type { MonthFunnel } from '@/lib/leadFunnel'
 
 export type Lead = {
   id: string
@@ -201,4 +202,9 @@ export async function addLead(idToken: string, projectId: string, lead: NewLead)
     method: 'POST',
     body: JSON.stringify(lead),
   })
+}
+
+// GET /api/projects/:projectId/overview/funnel
+export async function getMonthFunnel(idToken: string, projectId: string): Promise<MonthFunnel> {
+  return apiFetch<MonthFunnel>(`/api/projects/${projectId}/overview/funnel`, idToken)
 }
