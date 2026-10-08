@@ -6,8 +6,8 @@
 import { createHubspotClient } from './client'
 import { AppError } from '../AppError'
 import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
-import { isLead, isQualifiedLead } from '@/lib/server/qualifiedLead'
-import { leadSourceFromHubspot, NOT_A_LEAD, STILL_IN_PROGRESS, type LeadSource } from '@/lib/leadSources'
+import { isLead } from '@/lib/server/qualifiedLead'
+import { leadSourceFromHubspot, STILL_IN_PROGRESS, type LeadSource } from '@/lib/leadSources'
 import { reportingToday } from '@/lib/monthRange'
 import { leadOrigin, type LeadOrigin } from '@/lib/leadOrigin'
 
@@ -313,216 +313,6 @@ export async function getSocialContacts({ from, to }: { from?: string; to?: stri
   }
 }
 
-export type QualifiedLead = {
-  id: string
-  name: string
-  email: string | null
-  phone: string | null
-  city: string | null
-  createdAt: string | null
-  source: string | null
-  outcome: string
-  /** Set from the lead's Warehouse Sync record (see getWarehouseLookup). */
-  statusFromWarehouse: boolean
-  /** The matched Ducere Portal record, if any. */
-  portal: PortalRecord | null
-  outcomeUpdatedBy: string | null
-  outcomeUpdatedAt: string | null
-}
-
-// Qualified-lead query for the Overview page: leads (see isLead — not
-// synced records, not existing clients) created in the range, filtered to
-// the (placeholder) geography bar plus complete
-// phone/email — deliberately NOT filtered on asset band, since no HubSpot
-// property captures "self-reported investable assets" yet (verified
-// against this portal's live HubSpot data; see HANDOFF.md's own note that
-// this bar is Rick's to set). Outcome is merged in from leadOutcomes.repo.ts
-// (portal-owned, never written back to HubSpot).
-export async function getQualifiedLeads({ from, to }: { from?: string; to?: string } = {}) {
-  const today = new Date()
-  const twentyEightDaysAgo = new Date(today)
-  twentyEightDaysAgo.setUTCDate(twentyEightDaysAgo.getUTCDate() - 28)
-
-  const resolvedFrom = from || toIsoDate(twentyEightDaysAgo)
-  const resolvedTo = to || toIsoDate(today)
-
-  const fromMs = String(Date.parse(`${resolvedFrom}T00:00:00.000Z`))
-  const toMs = String(Date.parse(`${resolvedTo}T23:59:59.999Z`))
-
-  const client = createHubspotClient()
-  const response = await client.post('/crm/v3/objects/contacts/search', {
-    filterGroups: [
-      {
-        filters: [
-          { propertyName: 'createdate', operator: 'BETWEEN', value: fromMs, highValue: toMs },
-          // Records synced in from Ducere's other systems aren't leads (see isLead).
-          { propertyName: 'ducere_record_source', operator: 'NOT_HAS_PROPERTY' },
-        ],
-      },
-    ],
-    properties: [
-      'email',
-      'firstname',
-      'lastname',
-      'phone',
-      'mobilephone',
-      'city',
-      'createdate',
-      'lifecyclestage',
-      'ducere_record_source',
-      'hs_analytics_source_data_1',
-      'hs_analytics_source_data_2',
-    ],
-    sorts: [{ propertyName: 'createdate', direction: 'DESCENDING' }],
-    limit: SEARCH_PAGE_LIMIT,
-  })
-
-  const total = response.data.total || 0
-  const results = response.data.results || []
-  const [outcomes, warehouse] = await Promise.all([leadOutcomesRepo.getAll(), getWarehouseLookup()])
-
-  const allContacts = (
-    results as Array<{ id: string; properties?: Record<string, string | null> }>
-  ).filter((result) => {
-    const p = result.properties || {}
-    // An advisor marking it "Not a lead" takes it out of every count.
-    if (outcomes[result.id]?.outcome === NOT_A_LEAD) return false
-    return isLead({
-      recordSource: p.ducere_record_source,
-      lifecycleStage: p.lifecyclestage,
-      name: [p.firstname, p.lastname].filter(Boolean).join(' '),
-      email: p.email,
-      phone: p.phone || p.mobilephone,
-    })
-  }).map((result) => {
-    const p = result.properties || {}
-    const fullName = [p.firstname, p.lastname].filter(Boolean).join(' ').trim()
-    const outcome = outcomes[result.id]
-    const synced = warehouse({ email: p.email, phone: p.phone || p.mobilephone, name: fullName })
-    return {
-      id: result.id,
-      name: fullName || p.email || 'Unknown',
-      email: p.email || null,
-      phone: p.phone || p.mobilephone || null,
-      city: p.city || null,
-      createdAt: p.createdate || null,
-      source: p.hs_analytics_source_data_2 || p.hs_analytics_source_data_1 || null,
-      outcome: synced?.status ?? (outcome?.outcome || leadOutcomesRepo.DEFAULT_OUTCOME),
-      statusFromWarehouse: synced !== null,
-      portal: synced?.portal ?? null,
-      outcomeUpdatedBy: outcome?.outcomeUpdatedBy || null,
-      outcomeUpdatedAt: outcome?.outcomeUpdatedAt || null,
-    }
-  })
-
-  const qualified: QualifiedLead[] = allContacts.filter((c) => isQualifiedLead(c))
-
-  return {
-    range: { from: resolvedFrom, to: resolvedTo },
-    qualified,
-    // Leads fetched but below the bar — a count only, per HANDOFF.md
-    // ("rejected inquiry... shown as a count only").
-    rejectedCount: allContacts.length - qualified.length,
-    // Same truncation caveat as getSocialContacts: only the first
-    // SEARCH_PAGE_LIMIT contacts are fetched.
-    truncated: total > results.length,
-  }
-}
-
-const UNKNOWN_CAMPAIGN_LABEL = 'Unknown'
-
-export type CampaignLeadStat = {
-  campaignKey: string
-  newContacts: number
-  qualifiedLeads: number
-}
-
-// Per-campaign new-contact/qualified-lead counts for contacts HubSpot
-// attributes to Google Ads (hs_analytics_source = PAID_SEARCH), for the
-// Advertising page's cross-system reconciliation (Ads spend/conversions
-// vs. real CRM-verified leads). A lead counts as qualified under the same
-// phone, email, and city rule as Overview. Grouped by hs_analytics_source_data_2,
-// falling back to _data_1 — HubSpot's own docs are ambiguous about which of
-// the two carries the campaign name vs. network for paid-search sources,
-// so this should be double-checked against real PAID_SEARCH contacts once
-// they exist and swapped if it's the wrong field.
-export async function getQualifiedLeadsByCampaign({
-  from,
-  to,
-}: { from?: string; to?: string } = {}): Promise<{
-  range: { from: string; to: string }
-  byCampaign: CampaignLeadStat[]
-  truncated: boolean
-}> {
-  const { from: resolvedFrom, to: resolvedTo } = resolveRange({ from, to })
-
-  const fromMs = String(Date.parse(`${resolvedFrom}T00:00:00.000Z`))
-  const toMs = String(Date.parse(`${resolvedTo}T23:59:59.999Z`))
-
-  const client = createHubspotClient()
-  const response = await client.post('/crm/v3/objects/contacts/search', {
-    filterGroups: [
-      {
-        filters: [
-          { propertyName: 'hs_analytics_source', operator: 'EQ', value: 'PAID_SEARCH' },
-          { propertyName: 'createdate', operator: 'BETWEEN', value: fromMs, highValue: toMs },
-          { propertyName: 'ducere_record_source', operator: 'NOT_HAS_PROPERTY' },
-        ],
-      },
-    ],
-    properties: [
-      'email',
-      'firstname',
-      'lastname',
-      'phone',
-      'mobilephone',
-      'city',
-      'lifecyclestage',
-      'hs_analytics_source_data_1',
-      'hs_analytics_source_data_2',
-      'hs_google_click_id',
-      'createdate',
-    ],
-    sorts: [{ propertyName: 'createdate', direction: 'DESCENDING' }],
-    limit: SEARCH_PAGE_LIMIT,
-  })
-
-  const total = response.data.total || 0
-  const results = response.data.results || []
-  const outcomes = await leadOutcomesRepo.getAll()
-
-  const byCampaignMap = new Map<string, CampaignLeadStat>()
-  for (const result of results as Array<{ id: string; properties?: Record<string, string | null> }>) {
-    const properties = result.properties || {}
-    if (outcomes[result.id]?.outcome === NOT_A_LEAD) continue
-    const lead = isLead({
-      recordSource: null,
-      lifecycleStage: properties.lifecyclestage,
-      name: [properties.firstname, properties.lastname].filter(Boolean).join(' '),
-      email: properties.email,
-      phone: properties.phone || properties.mobilephone,
-    })
-    if (!lead) continue
-    const campaignKey = properties.hs_analytics_source_data_2 || properties.hs_analytics_source_data_1 || UNKNOWN_CAMPAIGN_LABEL
-
-    const entry = byCampaignMap.get(campaignKey) || { campaignKey, newContacts: 0, qualifiedLeads: 0 }
-    entry.newContacts += 1
-    if (isQualifiedLead({ city: properties.city, phone: properties.phone || properties.mobilephone, email: properties.email })) {
-      entry.qualifiedLeads += 1
-    }
-    byCampaignMap.set(campaignKey, entry)
-  }
-
-  return {
-    range: { from: resolvedFrom, to: resolvedTo },
-    byCampaign: Array.from(byCampaignMap.values()),
-    // Same truncation caveat as getSocialContacts: only the first
-    // SEARCH_PAGE_LIMIT contacts are fetched, so counts are only complete
-    // when `total <= results.length`.
-    truncated: total > results.length,
-  }
-}
-
 // The Leads page's view of a lead. Counts and contact details stay live in
 // HubSpot; the outcome is merged in from leadOutcomes.repo.ts.
 export type Lead = {
@@ -669,7 +459,7 @@ export async function getWarehouseLookup(): Promise<WarehouseLookup> {
     if (key && byKey.get(key)?.status !== 'Became client') byKey.set(key, match)
   }
   // Every synced record: a "prospect" tag counts whatever the Lifecycle Stage.
-  for (const { properties: p = {} } of await searchPortalRecords({ propertyName: 'createdate', operator: 'HAS_PROPERTY' })) {
+  for (const { properties: p = {} } of await allPortalRecords()) {
     const stage = portalStage(p)
     if (!stage) continue
     const status = WAREHOUSE_STATUSES[stage]
@@ -754,12 +544,7 @@ export async function getLeads(
   const [outcomes, lookup, results] = await Promise.all([
     leadOutcomesRepo.getAll(),
     warehouse ?? getWarehouseLookup(),
-    searchLeadContacts({
-      propertyName: 'createdate',
-      operator: 'BETWEEN',
-      value: String(Date.parse(`${from}T00:00:00.000Z`)),
-      highValue: String(Date.parse(`${to}T23:59:59.999Z`)),
-    }),
+    allLeadContacts().then((contacts) => contacts.filter(createdBetween(from, to))),
   ])
 
   // Hand-added leads count in the month of their first contact, which can
@@ -802,8 +587,28 @@ export function clearContactCache() {
   searchCache.clear()
 }
 
-function searchLeadContacts(filter: Record<string, string>): Promise<ContactResult[]> {
-  return cachedSearch('leads', filter, () => fetchLeadContacts(filter))
+// The two lists every lead figure is worked out from, each one paginated
+// search shared by everything on a page. Asking HubSpot once per list (not
+// once per section) keeps a page load under its per-second search limit,
+// which otherwise makes requests wait a second or more to retry.
+const ALL = { propertyName: 'createdate', operator: 'HAS_PROPERTY' }
+
+/** Every contact not synced from the Ducere Portal (leads and other contacts). */
+function allLeadContacts(): Promise<ContactResult[]> {
+  return cachedSearch('leads', ALL, () => fetchLeadContacts(ALL))
+}
+
+/** Every Ducere Portal record. */
+function allPortalRecords(): Promise<ContactResult[]> {
+  return cachedSearch('portal', ALL, () => fetchPortalRecords(ALL))
+}
+
+// Created on a day from `from` to `to` (YYYY-MM-DD, UTC like HubSpot's createdate).
+function createdBetween(from: string, to: string) {
+  return ({ properties }: ContactResult) => {
+    const day = (properties?.createdate ?? '').slice(0, 10)
+    return day >= from && day <= to
+  }
 }
 
 async function fetchLeadContacts(filter: Record<string, string>): Promise<ContactResult[]> {
@@ -850,14 +655,14 @@ export async function getLeadsInProgress(
   warehouse?: WarehouseLookup,
 ): Promise<Lead[]> {
   const startMs = Date.parse(`${before}T00:00:00.000Z`)
-  const [outcomes, lookup, allLeadContacts, portalRecords] = await Promise.all([
+  const isEarlier = (createdAt: string | null | undefined) => Boolean(createdAt) && Date.parse(createdAt!) < startMs
+  const [outcomes, lookup, leadContacts, portalRecords] = await Promise.all([
     leadOutcomesRepo.getAll(),
     warehouse ?? getWarehouseLookup(),
-    searchLeadContacts({ propertyName: 'createdate', operator: 'HAS_PROPERTY' }),
-    searchPortalRecords({ propertyName: 'createdate', operator: 'LT', value: String(startMs) }),
+    allLeadContacts(),
+    allPortalRecords().then((records) => records.filter((r) => isEarlier(r.properties?.createdate))),
   ])
-  const isEarlier = (createdAt: string | null | undefined) => Boolean(createdAt) && Date.parse(createdAt!) < startMs
-  const earlierContacts = allLeadContacts.filter((r) => isEarlier(r.properties?.createdate))
+  const earlierContacts = leadContacts.filter((r) => isEarlier(r.properties?.createdate))
   const fetched = new Set(earlierContacts.map((r) => r.id))
   const markedIds = Object.values(outcomes)
     .filter((o) => STILL_IN_PROGRESS.includes(o.outcome) && !fetched.has(o.id))
@@ -869,7 +674,7 @@ export async function getLeadsInProgress(
 
   // A person can have two synced records (e.g. "member" and "crm_person"):
   // keep the one the portal's tags confirm.
-  const seen = leadKeySet(allLeadContacts)
+  const seen = leadKeySet(leadContacts)
   const prospects = portalRecords
     .filter(({ properties: p = {} }) => isPortalPerson(p) && portalStage(p) === 'lead')
     .sort((a, b) => Number(hasProspectTag(b.properties ?? {})) - Number(hasProspectTag(a.properties ?? {})))
@@ -892,13 +697,8 @@ const PORTAL_BULK_LOAD = 10
 // created on a bulk-load day is left out (its date is the load, not when the
 // person arrived), as is one matching a lead, which already shows its status.
 export async function getPortalLeads({ from, to }: { from: string; to: string }): Promise<Lead[]> {
-  const toMs = String(Date.parse(`${to}T23:59:59.999Z`))
-  const records = await searchPortalRecords({
-    propertyName: 'createdate',
-    operator: 'BETWEEN',
-    value: String(Date.parse(`${from}T00:00:00.000Z`)),
-    highValue: toMs,
-  })
+  const [portal, leadContacts] = await Promise.all([allPortalRecords(), allLeadContacts()])
+  const records = portal.filter(createdBetween(from, to))
 
   const perDay = new Map<string, number>()
   for (const { properties: p = {} } of records) {
@@ -911,15 +711,11 @@ export async function getPortalLeads({ from, to }: { from: string; to: string })
   if (candidates.length === 0) return []
 
   // Every lead up to the month's end, to drop portal records that are a lead's other half.
-  const leadKeys = leadKeySet(await searchLeadContacts({ propertyName: 'createdate', operator: 'LTE', value: toMs }))
+  const leadKeys = leadKeySet(leadContacts.filter((r) => (r.properties?.createdate ?? '').slice(0, 10) <= to))
   return candidates.filter((r) => !matchesAny(r, leadKeys)).map(toPortalLead)
 }
 
 // Synced records matching `filter`, all pages, newest first.
-function searchPortalRecords(filter: Record<string, string>): Promise<ContactResult[]> {
-  return cachedSearch('portal', filter, () => fetchPortalRecords(filter))
-}
-
 async function fetchPortalRecords(filter: Record<string, string>): Promise<ContactResult[]> {
   const client = createHubspotClient()
   const records: ContactResult[] = []

@@ -4,7 +4,7 @@ import { requireAuth } from '@/lib/server/auth'
 import { requireProjectOwnership } from '@/lib/server/projectOwnership'
 import * as periodsService from '@/lib/server/periods.service'
 import * as periodsRepo from '@/lib/server/firestore/periods.repo'
-import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
+import { countLeads } from '@/lib/server/leadFunnel.service'
 import * as googleAdsService from '@/lib/server/google-ads/googleAds.service'
 import * as leadOutcomesRepo from '@/lib/server/firestore/leadOutcomes.repo'
 import {
@@ -58,8 +58,9 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
   const [allPeriods, leads, previousLeads, outcomes, trend, bigQuerySpend, previousBigQuerySpendResult] =
     await Promise.all([
       periodsService.listPeriods(projectId),
-      hubspotService.getQualifiedLeads(range),
-      hubspotService.getQualifiedLeads(previousRange).catch((err: unknown) => {
+      // Counted like the Overview's lead funnel, from the shared HubSpot lists (see leadFunnel.service.ts).
+      countLeads(range),
+      countLeads(previousRange).catch((err: unknown) => {
         console.error('Overview: previous month leads failed', err)
         return null
       }),
@@ -115,17 +116,15 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
 
   const investmentEntered = amountEntered(period.investment, period.investmentSet)
   const investment = investmentEntered ? Number(period.investment) || 0 : null
-  const qualifiedCount = leads.qualified.length
-  const becameClient = leads.qualified.filter((lead) => lead.outcome === 'Became client').length
+  const qualifiedCount = leads.qualified
+  const becameClient = leads.becameClient
 
   const previousInvestmentEntered = previousPeriod
     ? amountEntered(previousPeriod.investment, previousPeriod.investmentSet)
     : false
   const previousInvestment = previousInvestmentEntered ? Number(previousPeriod?.investment) || 0 : null
-  const previousQualified = previousLeads ? previousLeads.qualified.length : null
-  const previousBecame = previousLeads
-    ? previousLeads.qualified.filter((lead) => lead.outcome === 'Became client').length
-    : null
+  const previousQualified = previousLeads ? previousLeads.qualified : null
+  const previousBecame = previousLeads ? previousLeads.becameClient : null
 
   const clientsWon = Object.values(outcomes).filter((outcome) => outcome.outcome === 'Became client').length
   const manual = storedMedia(period)
@@ -144,8 +143,9 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
       locked: period.locked,
     },
     periods: allPeriods.map((item) => ({ id: item.id, label: item.label as string })),
-    leads: leads.qualified,
-    rejectedCount: leads.rejectedCount,
+    // The leads table moved to the Leads page; kept empty for older clients.
+    leads: [],
+    rejectedCount: leads.notQualified,
     inputs: {
       investment,
       investmentEntered,
