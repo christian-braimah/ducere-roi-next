@@ -1,18 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { ArrowRight, CircleAlert } from 'lucide-react'
-import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
+import { useMonthLeads, useOverview, useSetLeadOutcome } from '@/hooks/useApiQueries'
 import {
-  getMonthLeads,
-  getOverview,
-  setLeadOutcome,
   type MonthLead,
-  type MonthLeads,
   type Overview,
 } from '@/services/overviewService'
 import {
@@ -366,7 +362,6 @@ function TableSkeleton() {
 // still in conversation, and the month's costs. Display only for now:
 // outcomes and costs are still entered on the Overview.
 export default function LeadsPage() {
-  const { idToken } = useAuth()
   const { currentProject, loading: projectLoading } = useProject()
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -376,61 +371,39 @@ export default function LeadsPage() {
   const requested = searchParams.get('month')
   const month = requested && months.includes(requested) ? requested : reportingToday().slice(0, 7)
 
-  const [data, setData] = useState<MonthLeads | null>(null)
-  const [overview, setOverview] = useState<Overview | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [costsError, setCostsError] = useState<string | null>(null)
+  // Cached per month (see hooks/useApiQueries.ts): a month seen before shows
+  // at once and refreshes in the background. Costs come from the Overview's
+  // month; a failure there doesn't hide the leads.
+  const leadsQuery = useMonthLeads(month)
+  const overviewQuery = useOverview(month)
+  const data = leadsQuery.data ?? null
+  const overview = overviewQuery.data ?? null
+  const loading = leadsQuery.isPending
+  const errorMessage = leadsQuery.error ? leadsQuery.error.message || 'Unable to load leads' : null
+  const costsError = overviewQuery.error ? overviewQuery.error.message || 'Unable to load costs' : null
 
-  const fetchMonth = useCallback(async () => {
-    if (!idToken || !currentProject) return
-    setLoading(true)
-    setErrorMessage(null)
-    setCostsError(null)
-    setData(null)
-    setOverview(null)
-    // Costs come from the Overview's month; a failure there shouldn't hide the leads.
-    const [leadsResult, overviewResult] = await Promise.allSettled([
-      getMonthLeads(idToken, currentProject.id, month),
-      getOverview(idToken, currentProject.id, month),
-    ])
-    if (leadsResult.status === 'fulfilled') setData(leadsResult.value)
-    else setErrorMessage(leadsResult.reason instanceof Error ? leadsResult.reason.message : 'Unable to load leads')
-    if (overviewResult.status === 'fulfilled') setOverview(overviewResult.value)
-    else setCostsError(overviewResult.reason instanceof Error ? overviewResult.reason.message : 'Unable to load costs')
-    setLoading(false)
-  }, [idToken, currentProject, month])
-
-  useEffect(() => {
-    fetchMonth()
-  }, [fetchMonth])
-
-  // Saves a status and updates the row in place; errors show as a toast.
+  // Saves a status: the row changes at once, and is put back with a toast if saving fails.
+  const setOutcome = useSetLeadOutcome()
   const saveOutcome: SaveOutcome = useCallback(
     async (lead, outcome, reason) => {
-      if (!idToken || !currentProject) return
       try {
-        await setLeadOutcome(idToken, currentProject.id, lead.id, outcome, reason)
-        const update = (list: MonthLead[]) =>
-          list.map((l) => (l.id === lead.id ? { ...l, outcome, outcomeReason: reason } : l))
-        setData((current) => (current ? { ...current, leads: update(current.leads), earlier: update(current.earlier) } : current))
+        await setOutcome.mutateAsync({ lead, outcome, reason })
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Unable to save the status')
         throw err
       }
     },
-    [idToken, currentProject],
+    [setOutcome],
   )
 
   // After adding a lead: show the month it counts in.
   function handleLeadAdded(firstContactDate: string) {
     const addedMonth = firstContactDate.slice(0, 7)
+    // The lists refresh on their own (useAddLead); only another month needs a jump.
     if (addedMonth !== month && months.includes(addedMonth)) {
       const params = new URLSearchParams(searchParams.toString())
       params.set('month', addedMonth)
       router.push(`${pathname}?${params.toString()}`, { scroll: false })
-    } else {
-      fetchMonth()
     }
   }
 
@@ -506,11 +479,9 @@ export default function LeadsPage() {
       <Card>
         <CardHeader>
           <CardTitle>1. {shortLabel} Leads</CardTitle>
-          {idToken ? (
-            <CardAction>
-              <AddLeadDialog idToken={idToken} projectId={currentProject.id} onAdded={handleLeadAdded} />
-            </CardAction>
-          ) : null}
+          <CardAction>
+            <AddLeadDialog onAdded={handleLeadAdded} />
+          </CardAction>
         </CardHeader>
         <CardContent>
           {loading ? (
@@ -555,7 +526,7 @@ export default function LeadsPage() {
           <CardDescription>Google Ads arrives automatically. Everything else is entered on the Overview.</CardDescription>
         </CardHeader>
         <CardContent>
-          {loading ? (
+          {overviewQuery.isPending ? (
             <Skeleton className="h-24 w-full" />
           ) : overview ? (
             <MonthCosts overview={overview} />

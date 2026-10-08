@@ -1,9 +1,11 @@
 'use client'
 
 import { formatDate, formatDateTime } from '@/lib/formatDate'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { ArrowDownRight, ArrowRight, ArrowUpRight, CircleAlert, Pencil, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
+import { useQueryClient } from '@tanstack/react-query'
+import { queryKeys, useAiOverviewQuery } from '@/hooks/useApiQueries'
 import {
   getAiOverview,
   regenerateAiOverview,
@@ -75,33 +77,26 @@ export function AiOverviewSection({
   /** Shown between the AI card and the quarter table. */
   children?: React.ReactNode
 }) {
-  const [overview, setOverview] = useState<AiOverview | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // Cached per period (see hooks/useApiQueries.ts), so switching back to a
+  // period shows its overview at once.
+  const queryClient = useQueryClient()
+  const key = queryKeys.aiOverview(projectId, granularity, year, focus)
+  const query = useAiOverviewQuery(year, granularity, focus)
+  const overview = query.data ?? null
+  const error = query.error ? query.error.message || 'Unable to load the AI overview' : null
   const [regenerating, setRegenerating] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    setOverview(null)
-    setError(null)
-    getAiOverview(idToken, projectId, year, granularity, focus)
-      .then((data) => !cancelled && setOverview(data))
-      .catch((err) => !cancelled && setError(err instanceof Error ? err.message : 'Unable to load the AI overview'))
-    return () => {
-      cancelled = true
-    }
-  }, [idToken, projectId, year, granularity, focus])
 
   const handleRegenerate = useCallback(async () => {
     setRegenerating(true)
     try {
-      setOverview(await regenerateAiOverview(idToken, projectId, year, granularity, focus))
+      queryClient.setQueryData(key, await regenerateAiOverview(idToken, projectId, year, granularity, focus))
       toast.success('AI overview regenerated')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to regenerate the AI overview')
     } finally {
       setRegenerating(false)
     }
-  }, [idToken, projectId, year, granularity, focus])
+  }, [queryClient, key, idToken, projectId, year, granularity, focus])
 
   // Saving notes changes the overview's inputs, so fetching it again
   // regenerates the narrative with them (no Regenerate cooldown involved).
@@ -110,13 +105,13 @@ export function AiOverviewSection({
       await saveOverviewNotes(idToken, projectId, quarter, notes)
       setRegenerating(true)
       try {
-        setOverview(await getAiOverview(idToken, projectId, year, granularity, focus))
+        queryClient.setQueryData(key, await getAiOverview(idToken, projectId, year, granularity, focus))
         toast.success('Notes saved; overview updated')
       } finally {
         setRegenerating(false)
       }
     },
-    [idToken, projectId, year, granularity, focus],
+    [queryClient, key, idToken, projectId, year, granularity, focus],
   )
 
   const card = error ? (

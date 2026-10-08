@@ -1,12 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { BarChart3, CircleAlert, CircleCheck, CircleDot } from 'lucide-react'
 import { Bar, BarChart, LabelList, XAxis, YAxis } from 'recharts'
-import { getPeriodFunnel } from '@/services/overviewService'
 import type { FunnelMonth, PeriodFunnel } from '@/lib/leadFunnel'
-import type { OverviewPeriod } from '@/lib/overviewPeriods'
 import { compareMetric } from '@/lib/compare'
 import { formatDate } from '@/lib/formatDate'
 import StatCard from '@/components/StatCard'
@@ -31,37 +28,6 @@ function comparedWith(funnel: PeriodFunnel): string | null {
   if (!comparison) return null
   if (period.inProgress) return `vs ${formatDate(comparison.from).slice(0, 6)} – ${formatDate(comparison.to).slice(0, 6)}`
   return `vs ${period.kind === 'month' ? firstWord(comparison.label) : comparison.label}`
-}
-
-// The period's funnel, refetched when the period changes.
-export function usePeriodFunnel(idToken: string | null, projectId: string | null, period: OverviewPeriod) {
-  const [funnel, setFunnel] = useState<PeriodFunnel | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  // Only the latest request may update the page: switching periods quickly
-  // mustn't let an older, slower response overwrite the newer one.
-  const latestRequest = useRef(0)
-  const { kind, key } = period
-
-  const load = useCallback(async () => {
-    if (!idToken || !projectId) return
-    const request = ++latestRequest.current
-    setError(null)
-    try {
-      const data = await getPeriodFunnel(idToken, projectId, { kind, key })
-      if (request === latestRequest.current) setFunnel(data)
-    } catch (err) {
-      if (request === latestRequest.current) setError(err instanceof Error ? err.message : 'Unable to load leads')
-    }
-  }, [idToken, projectId, kind, key])
-
-  useEffect(() => {
-    setFunnel(null)
-    load()
-  }, [load])
-
-  // Until the new period's figures arrive, show nothing rather than the last period's.
-  const current = funnel && funnel.period.kind === kind && funnel.period.key === key ? funnel : null
-  return { funnel: current, error, reload: load }
 }
 
 export function FunnelSkeleton() {

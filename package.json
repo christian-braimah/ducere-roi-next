@@ -15,6 +15,7 @@
     "@google-analytics/data": "^7.0.0",
     "@google-cloud/bigquery": "^9.1.0",
     "@tailwindcss/postcss": "^4.3.3",
+    "@tanstack/react-query": "^5.104.1",
     "axios": "^1.19.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

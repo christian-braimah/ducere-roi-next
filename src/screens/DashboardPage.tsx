@@ -3,6 +3,8 @@
 import { formatDate } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { useQueryClient } from '@tanstack/react-query'
+import { invalidateMonthData, useOverview, usePeriodFunnelQuery } from '@/hooks/useApiQueries'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
@@ -15,7 +17,6 @@ import {
   FunnelSkeleton,
   LeadsByMonth,
   PeriodTotals,
-  usePeriodFunnel,
   WhatItCost,
 } from '@/components/overview/LeadFunnel'
 import {
@@ -28,12 +29,10 @@ import {
 } from '@/lib/overviewPeriods'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
-  getOverview,
   updatePeriod,
   closePeriod,
   unlockPeriod,
   restatePeriod,
-  type Overview,
 } from '../services/overviewService'
 import {
   getSocialMetrics,
@@ -74,7 +73,6 @@ import { monthRangeFromId, reportingToday } from '@/lib/monthRange'
 import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 
-type PageStatus = 'loading' | 'loaded' | 'error'
 type SourceSnapshot<T> = { status: 'loading' | 'loaded' | 'unavailable'; data: T | null; message?: string }
 type ChannelSnapshot = {
   website: SourceSnapshot<WebsiteMetrics>
@@ -144,9 +142,6 @@ export default function DashboardPage() {
   const { idToken } = useAuth()
   const { currentProject, loading: projectLoading, createProject } = useProject()
 
-  const [status, setStatus] = useState<PageStatus>('loading')
-  const [overview, setOverview] = useState<Overview | null>(null)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [channelSnapshot, setChannelSnapshot] = useState<ChannelSnapshot>(emptyChannelSnapshot)
 
   const [newProjectName, setNewProjectName] = useState('')
@@ -186,31 +181,21 @@ export default function DashboardPage() {
 
   // Cost entry and month close are for the chosen month (or the default one).
   const monthId = period.kind === 'month' ? period.key : defaultPeriod('month', today).key
-  const { funnel, error: funnelError, reload: reloadFunnel } = usePeriodFunnel(idToken, currentProject?.id ?? null, period)
-
-  // `quiet` refreshes in place after a save, without the loading skeleton:
-  // that would unmount the page, closing the cost panel and reloading the
-  // AI overview and lead figures.
-  const fetchOverview = useCallback(
-    async (periodId?: string, { quiet = false }: { quiet?: boolean } = {}) => {
-      if (!idToken || !currentProject) return
-      if (!quiet) setStatus('loading')
-      setErrorMessage(null)
-      try {
-        const data = await getOverview(idToken, currentProject.id, periodId)
-        setOverview(data)
-        setStatus('loaded')
-      } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'Unable to load overview')
-        setStatus('error')
-      }
-    },
-    [idToken, currentProject],
+  // Cached (see hooks/useApiQueries.ts): a period seen before shows at once.
+  const funnelQuery = usePeriodFunnelQuery(period)
+  const funnel = funnelQuery.data ?? null
+  const funnelError = funnelQuery.error ? funnelQuery.error.message || 'Unable to load leads' : null
+  const overviewQuery = useOverview(monthId)
+  const overview = overviewQuery.data ?? null
+  const status: 'loading' | 'loaded' | 'error' = overviewQuery.isPending ? 'loading' : overviewQuery.isError ? 'error' : 'loaded'
+  const errorMessage = overviewQuery.error ? overviewQuery.error.message || 'Unable to load overview' : null
+  const queryClient = useQueryClient()
+  // A save changes the month's overview and the funnel's cost.
+  const refreshMonth = useCallback(
+    (periodId: string) => (currentProject ? invalidateMonthData(queryClient, currentProject.id, periodId) : Promise.resolve()),
+    [queryClient, currentProject],
   )
 
-  useEffect(() => {
-    fetchOverview(monthId)
-  }, [fetchOverview, monthId])
 
   // Re-seed local edit buffers whenever a fresh `overview` lands (period
   // switch, or after any save that refetches).
@@ -287,8 +272,7 @@ export default function DashboardPage() {
     if (!idToken || !currentProject || !overview) return
     try {
       await action()
-      // A Google Ads figure entered by hand changes the funnel's cost too.
-      await Promise.all([fetchOverview(overview.period.id, { quiet: true }), reloadFunnel()])
+      await refreshMonth(overview.period.id)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to save')
     }
@@ -301,7 +285,7 @@ export default function DashboardPage() {
     try {
       await closePeriod(idToken, currentProject.id, overview.period.id)
       toast.success(`${overview.period.label} closed`)
-      await Promise.all([fetchOverview(overview.period.id, { quiet: true }), reloadFunnel()])
+      await refreshMonth(overview.period.id)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to close the month')
     } finally {
