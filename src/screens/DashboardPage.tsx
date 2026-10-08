@@ -73,6 +73,7 @@ import {
 } from '@/components/ui/table'
 import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
+import { WarehouseStatus } from '@/components/leads/WarehouseStatus'
 
 type PageStatus = 'loading' | 'loaded' | 'error'
 type SourceSnapshot<T> = { status: 'loading' | 'loaded' | 'unavailable'; data: T | null; message?: string }
@@ -831,6 +832,9 @@ export default function DashboardPage() {
                             <TableCell>{lead.source || '—'}</TableCell>
                             <TableCell>{lead.city || '—'}</TableCell>
                             <TableCell>
+                              {lead.portal ? (
+                                <WarehouseStatus portal={lead.portal} />
+                              ) : (
                               <Select
                                 items={OUTCOME_ITEMS}
                                 value={lead.outcome}
@@ -852,6 +856,7 @@ export default function DashboardPage() {
                                   ))}
                                 </SelectContent>
                               </Select>
+                              )}
                             </TableCell>
                           </TableRow>
                         ))}

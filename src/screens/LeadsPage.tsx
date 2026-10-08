@@ -36,6 +36,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { WarehouseStatus } from '@/components/leads/WarehouseStatus'
 
 const AWAITING = AWAITING_REVIEW
 
@@ -171,6 +172,27 @@ function LeadName({ lead }: { lead: MonthLead }) {
   )
 }
 
+// Where a lead came from: HubSpot's Record source detail 1 and Original
+// Traffic Source Drill-Down 1, relabelled (see leadOrigin.ts).
+function OriginHeads() {
+  return (
+    <>
+      <TableHead>Record Source</TableHead>
+      <TableHead>Traffic Source</TableHead>
+    </>
+  )
+}
+
+function OriginCells({ lead }: { lead: MonthLead }) {
+  const { cameInThrough, trafficSource } = lead.origin
+  return (
+    <>
+      <TableCell className={cn(!cameInThrough && 'text-muted-foreground')}>{cameInThrough ?? '—'}</TableCell>
+      <TableCell className={cn(!trafficSource && 'text-muted-foreground')}>{trafficSource ?? '—'}</TableCell>
+    </>
+  )
+}
+
 function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutcome }) {
   return (
     <Table>
@@ -178,9 +200,7 @@ function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutc
         <TableRow>
           <TableHead>Lead</TableHead>
           <TableHead>Arrived</TableHead>
-          <TableHead>Source</TableHead>
-          <TableHead>Assets Stated on Form</TableHead>
-          <TableHead>Advisor</TableHead>
+          <OriginHeads />
           <TableHead>Status</TableHead>
         </TableRow>
       </TableHeader>
@@ -191,14 +211,13 @@ function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutc
               <LeadName lead={lead} />
             </TableCell>
             <TableCell>{formatDate(lead.createdAt)}</TableCell>
-            <TableCell>{lead.source}</TableCell>
-            {/* The website form doesn't ask for investable assets yet; hand-added leads may have them. */}
-            <TableCell className={cn(!lead.investableAssets && 'text-muted-foreground')}>
-              {lead.investableAssets ?? 'Not stated'}
-            </TableCell>
-            <TableCell className={cn(!lead.advisor && 'text-muted-foreground')}>{lead.advisor ?? '—'}</TableCell>
+            <OriginCells lead={lead} />
             <TableCell>
-              <LeadStatus lead={lead} options={NEW_LEAD_STATUSES} onSave={onSave} />
+              {lead.portal ? (
+                <WarehouseStatus portal={lead.portal} />
+              ) : (
+                <LeadStatus lead={lead} options={NEW_LEAD_STATUSES} onSave={onSave} />
+              )}
             </TableCell>
           </TableRow>
         ))}
@@ -217,8 +236,7 @@ function EarlierLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: Save
         <TableRow>
           <TableHead>Lead</TableHead>
           <TableHead>Arrived</TableHead>
-          <TableHead>Source</TableHead>
-          <TableHead>Advisor</TableHead>
+          <OriginHeads />
           <TableHead>Where It Stands</TableHead>
         </TableRow>
       </TableHeader>
@@ -229,10 +247,13 @@ function EarlierLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: Save
               <LeadName lead={lead} />
             </TableCell>
             <TableCell>{formatDate(lead.createdAt)}</TableCell>
-            <TableCell>{lead.source}</TableCell>
-            <TableCell className={cn(!lead.advisor && 'text-muted-foreground')}>{lead.advisor ?? '—'}</TableCell>
+            <OriginCells lead={lead} />
             <TableCell>
-              <LeadStatus lead={lead} options={IN_PROGRESS_STATUSES} shownAs={asInProgress} onSave={onSave} />
+              {lead.portal ? (
+                <WarehouseStatus portal={lead.portal} />
+              ) : (
+                <LeadStatus lead={lead} options={IN_PROGRESS_STATUSES} shownAs={asInProgress} onSave={onSave} />
+              )}
             </TableCell>
           </TableRow>
         ))}
@@ -419,9 +440,9 @@ export default function LeadsPage() {
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Every new enquiry from HubSpot for the month, earlier leads still in conversation, and the month&apos;s
-          costs. Contacts synced in from Ducere&apos;s other systems and existing clients aren&apos;t leads, so
-          they&apos;re left out.
+          Every new enquiry from HubSpot for the month and every prospect or client added in the Ducere Portal,
+          earlier leads still in conversation, and the month&apos;s costs. Bulk loads from the Ducere Portal
+          aren&apos;t new people, so they&apos;re left out.
         </p>
         {awaiting > 0 ? (
           <Badge variant="outline" className="border-caution/40 text-caution">

@@ -208,7 +208,7 @@ export function parseRangeParams(from: string | null, to: string | null): MonthR
 // repeated here so this file stays free of local imports (the tests load
 // it directly with Node).
 function displayDate(iso: string): string {
-  return format(parseISO(iso), 'MMM-dd-yyyy')
+  return format(parseISO(iso), 'MMM dd yyyy')
 }
 
 // A short note for when change badges are missing, so their absence isn't
@@ -231,7 +231,7 @@ export function comparisonLabel(range: { from: string; to: string }, today = rep
   const previous = comparablePreviousRange(range.from, range.to, today)
   if (!previous) return null
   if (today >= range.from && today <= range.to) {
-    return `vs ${format(parseISO(previous.from), 'MMM-dd')} – ${format(parseISO(previous.to), 'MMM-dd')}`
+    return `vs ${format(parseISO(previous.from), 'MMM dd')} – ${format(parseISO(previous.to), 'MMM dd')}`
   }
   if (isCalendarMonth(range.from, range.to)) return `vs ${format(parseISO(previous.from), 'MMM yyyy')}`
   const quarter = calendarQuarterOf(previous.from, previous.to)
@@ -289,8 +289,8 @@ export function bucketLabel(key: string, granularity: Granularity, full = false)
     return format(date, full ? 'MMM yyyy' : 'MMM')
   }
   const date = parseISO(key)
-  if (!full) return format(date, 'MMM-dd')
-  return granularity === 'week' ? `Week of ${format(date, 'MMM-dd-yyyy')}` : format(date, 'MMM-dd-yyyy')
+  if (!full) return format(date, 'MMM dd')
+  return granularity === 'week' ? `Week of ${format(date, 'MMM dd yyyy')}` : format(date, 'MMM dd yyyy')
 }
 
 // "Oct-01-2026 to Oct-05-2026 (so far)": a range as far as there's data,

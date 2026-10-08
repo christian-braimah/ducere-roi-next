@@ -12,8 +12,9 @@ import { ADD_LEAD_STATUSES, ADVISORS, INVESTABLE_ASSETS, LEAD_SOURCES, REFERRAL_
 type Context = { params: Promise<{ projectId: string }> }
 
 // GET /api/projects/:projectId/leads?month=YYYY-MM — the Leads page: every
-// lead that arrived in the month (see isLead), and earlier leads still in
-// conversation. Display only for now; outcomes are still set on the Overview.
+// lead that arrived in the month (see isLead), prospects and clients added in
+// the Ducere Portal that month (see getPortalLeads), and earlier leads still
+// in conversation. Display only for now; outcomes are still set on the Overview.
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
@@ -24,10 +25,13 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
   if (!hubspotService.isConfigured()) throw new AppError(503, 'HubSpot is not connected')
 
   const range = monthRangeFromId(month)
-  const [leads, earlier] = await Promise.all([
-    hubspotService.getLeads(range),
-    hubspotService.getLeadsInProgress({ before: range.from }),
+  const warehouse = await hubspotService.getWarehouseLookup()
+  const [enquiries, portalLeads, earlier] = await Promise.all([
+    hubspotService.getLeads(range, warehouse),
+    hubspotService.getPortalLeads(range),
+    hubspotService.getLeadsInProgress({ before: range.from }, warehouse),
   ])
+  const leads = [...enquiries, ...portalLeads].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
   return NextResponse.json({ month, leads, earlier })
 })
 
