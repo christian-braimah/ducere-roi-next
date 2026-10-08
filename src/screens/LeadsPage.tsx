@@ -110,6 +110,8 @@ function LeadStatus({
     try {
       await onSave(lead, outcome, reason)
       setPending(null)
+    } catch {
+      // onSave has shown the error and put the row back; a pending reason stays open to retry.
     } finally {
       setSaving(false)
     }

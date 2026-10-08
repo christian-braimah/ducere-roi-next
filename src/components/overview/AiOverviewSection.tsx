@@ -80,7 +80,6 @@ export function AiOverviewSection({
   // Cached per period (see hooks/useApiQueries.ts), so switching back to a
   // period shows its overview at once.
   const queryClient = useQueryClient()
-  const key = queryKeys.aiOverview(projectId, granularity, year, focus)
   const query = useAiOverviewQuery(year, granularity, focus)
   const overview = query.data ?? null
   const error = query.error ? query.error.message || 'Unable to load the AI overview' : null
@@ -89,14 +88,17 @@ export function AiOverviewSection({
   const handleRegenerate = useCallback(async () => {
     setRegenerating(true)
     try {
-      queryClient.setQueryData(key, await regenerateAiOverview(idToken, projectId, year, granularity, focus))
+      queryClient.setQueryData(
+        queryKeys.aiOverview(projectId, granularity, year, focus),
+        await regenerateAiOverview(idToken, projectId, year, granularity, focus),
+      )
       toast.success('AI overview regenerated')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to regenerate the AI overview')
     } finally {
       setRegenerating(false)
     }
-  }, [queryClient, key, idToken, projectId, year, granularity, focus])
+  }, [queryClient, idToken, projectId, year, granularity, focus])
 
   // Saving notes changes the overview's inputs, so fetching it again
   // regenerates the narrative with them (no Regenerate cooldown involved).
@@ -105,13 +107,16 @@ export function AiOverviewSection({
       await saveOverviewNotes(idToken, projectId, quarter, notes)
       setRegenerating(true)
       try {
-        queryClient.setQueryData(key, await getAiOverview(idToken, projectId, year, granularity, focus))
+        queryClient.setQueryData(
+          queryKeys.aiOverview(projectId, granularity, year, focus),
+          await getAiOverview(idToken, projectId, year, granularity, focus),
+        )
         toast.success('Notes saved; overview updated')
       } finally {
         setRegenerating(false)
       }
     },
-    [queryClient, key, idToken, projectId, year, granularity, focus],
+    [queryClient, idToken, projectId, year, granularity, focus],
   )
 
   const card = error ? (
