@@ -1,11 +1,16 @@
 'use client'
 
 import { Suspense, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { ChevronsUpDown, Globe, LayoutDashboard, LogOut, Mail, Megaphone, Share2, Users, Video } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import { useProject } from '@/context/ProjectContext'
+import { queryKeys, useAwaitingCount } from '@/hooks/useApiQueries'
+import { getMonthLeads } from '@/services/overviewService'
+import { reportingToday } from '@/lib/monthRange'
 import { DucereLogo } from '@/components/brand/DucereLogo'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -27,6 +32,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarSeparator,
@@ -39,6 +45,10 @@ type NavEntry = {
   end?: boolean
   /** Carries the current ?from=&to= date range along (see useUrlDateRange). */
   sharesPeriod?: boolean
+  /** A count shown beside the label, e.g. leads awaiting review. */
+  badge?: number
+  /** Starts loading the page's data on hover or focus, so it's often ready on click. */
+  prefetch?: () => void
 }
 
 // The firm-wide pages, then each marketing channel under a "Channels" heading.
@@ -67,16 +77,29 @@ function NavItems({ items, pathname, query }: { items: NavEntry[]; pathname: str
           isActive={isActive}
           className="h-9 rounded-lg px-2.5 text-sidebar-foreground/80 hover:text-sidebar-foreground data-active:bg-[#edf7ff] data-active:font-semibold data-active:text-primary data-active:hover:bg-[#edf7ff] data-active:hover:text-primary [&_svg]:text-muted-foreground data-active:[&_svg]:text-primary"
           render={
-            <Link href={item.sharesPeriod && query ? `${item.to}?${query}` : item.to}>
+            <Link
+              href={item.sharesPeriod && query ? `${item.to}?${query}` : item.to}
+              onMouseEnter={item.prefetch}
+              onFocus={item.prefetch}
+            >
               {item.icon}
               <span>{item.label}</span>
             </Link>
           }
         />
+        {item.badge ? (
+          <SidebarMenuBadge
+            aria-label={`${item.badge} awaiting review`}
+            className="top-2 right-2 rounded-full bg-caution px-1.5 text-white peer-data-active/menu-button:text-white"
+          >
+            {item.badge}
+          </SidebarMenuBadge>
+        ) : null}
       </SidebarMenuItem>
     )
   })
 }
+
 
 // Reads the range from the URL. useSearchParams needs a Suspense boundary
 // when pages are prerendered; until it resolves, plain links are shown.
@@ -104,6 +127,22 @@ export default function Sidebar() {
   const pathname = usePathname() ?? '/'
   const router = useRouter()
   const email = user?.email ?? ''
+  // This month's leads awaiting review. Shared with the Leads page's data,
+  // so it changes as soon as a lead is marked.
+  const awaiting = useAwaitingCount().data?.count ?? 0
+  const queryClient = useQueryClient()
+  const { idToken } = useAuth()
+  const { currentProject } = useProject()
+  function prefetchLeads() {
+    if (!idToken || !currentProject) return
+    const month = reportingToday().slice(0, 7)
+    // Skipped while the cached month is still fresh (staleTime).
+    queryClient.prefetchQuery({
+      queryKey: queryKeys.monthLeads(currentProject.id, month),
+      queryFn: () => getMonthLeads(idToken, currentProject.id, month),
+    })
+  }
+  const navItems = mainItems.map((item) => (item.to === '/leads' ? { ...item, badge: awaiting, prefetch: prefetchLeads } : item))
 
   async function handleLogout() {
     await signOut()
@@ -124,7 +163,7 @@ export default function Sidebar() {
 
       <SidebarContent>
         <SidebarGroup className="px-3 pt-5 pb-3">
-          <NavGroup items={mainItems} pathname={pathname} />
+          <NavGroup items={navItems} pathname={pathname} />
         </SidebarGroup>
         <SidebarSeparator className="mx-3" />
         <SidebarGroup className="px-3 pt-3 pb-5">

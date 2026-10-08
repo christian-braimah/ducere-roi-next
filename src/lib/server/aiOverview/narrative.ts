@@ -10,7 +10,7 @@ import { getEnv } from '../env'
 // Metrics that may be listed as a high or low: the quarter comparison's
 // rows. Derived ratios and the bot estimate are only for reasons and caveats.
 const METRIC_KEYS = [
-  'investment', 'mediaSpend', 'qualifiedLeads', 'becameClient', 'costPerLead', 'mediaCostPerLead', 'websiteActiveUsers',
+  'investment', 'mediaSpend', 'leads', 'qualifiedLeads', 'becameClient', 'costPerLead', 'mediaCostPerLead', 'websiteActiveUsers',
   'websiteNewUsers', 'contactFormSubmissions', 'linkedinNewFollowers', 'linkedinPageViews',
   'linkedinImpressions', 'linkedinPosts', 'linkedinImpressionsPerPost', 'linkedinEngagementRate', 'adsSpend', 'adsClicks',
   'adsClickThroughRate',

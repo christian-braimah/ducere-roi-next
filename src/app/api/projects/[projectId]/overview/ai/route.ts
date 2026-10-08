@@ -4,6 +4,7 @@ import { requireAuth } from '@/lib/server/auth'
 import { requireProjectOwnership } from '@/lib/server/projectOwnership'
 import { AppError } from '@/lib/server/AppError'
 import * as aiOverviewService from '@/lib/server/aiOverview/service'
+import { todayIso } from '@/lib/server/quarters'
 
 type Context = { params: Promise<{ projectId: string }> }
 
@@ -16,6 +17,18 @@ function parseYear(request: NextRequest): number {
 
 function parseGranularity(request: NextRequest): 'quarter' | 'month' {
   return new URL(request.url).searchParams.get('granularity') === 'month' ? 'month' : 'quarter'
+}
+
+// ?focus=2026-09 (a month) or 2026-Q3 (a quarter): describe that period
+// instead of the latest one.
+function parseFocus(request: NextRequest, granularity: 'quarter' | 'month'): string | undefined {
+  const focus = new URL(request.url).searchParams.get('focus')
+  if (!focus) return undefined
+  const valid = granularity === 'month' ? /^\d{4}-(0[1-9]|1[0-2])$/.test(focus) : /^\d{4}-Q[1-4]$/.test(focus)
+  if (!valid) throw new AppError(400, `focus must look like ${granularity === 'month' ? '2026-09' : '2026-Q3'}`)
+  const starts = granularity === 'month' ? focus : `${focus.slice(0, 4)}-${String((Number(focus.slice(-1)) - 1) * 3 + 1).padStart(2, '0')}`
+  if (starts > todayIso().slice(0, 7)) throw new AppError(400, `${focus} hasn't started yet`)
+  return focus
 }
 
 // GET /api/projects/:projectId/overview/ai?year=YYYY — the Overview page's
@@ -33,6 +46,7 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
     projectId,
     year: parseYear(request),
     granularity: parseGranularity(request),
+    focus: parseFocus(request, parseGranularity(request)),
   })
   return NextResponse.json(overview)
 })
@@ -49,6 +63,7 @@ export const POST = withApi<Context>(async (request: NextRequest, { params }) =>
     projectId,
     year: parseYear(request),
     granularity: parseGranularity(request),
+    focus: parseFocus(request, parseGranularity(request)),
     force: true,
   })
   return NextResponse.json(overview)

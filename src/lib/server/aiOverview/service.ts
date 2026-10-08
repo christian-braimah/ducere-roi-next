@@ -31,16 +31,30 @@ export async function getAiOverview({
   projectId,
   year: requestedYear,
   granularity = 'quarter',
+  focus: chosen,
   force = false,
 }: {
   uid: string
   projectId: string
   year: number
   granularity?: OverviewGranularity
+  /** A chosen month ('2026-09') or quarter ('2026-Q3') instead of the latest one. */
+  focus?: string
   force?: boolean
 }): Promise<AiOverview> {
-  if (granularity === 'month') return getMonthOverview({ uid, projectId, force })
   const today = todayIso()
+  if (granularity === 'month') {
+    // The latest month keeps its usual document; another gets its own.
+    const latest = monthFocus(today).focus.key
+    return getMonthOverview({ uid, projectId, force, focusKey: chosen && chosen !== latest ? chosen : undefined })
+  }
+  if (chosen) {
+    const chosenYear = Number(chosen.slice(0, 4))
+    const quarter = Number(chosen.slice(-1))
+    const latest = await latestQuarterKey(chosenYear, today)
+    if (chosen !== latest) return getChosenQuarterOverview({ uid, projectId, year: chosenYear, quarter, force })
+    requestedYear = chosenYear
+  }
   if (quarterRange(requestedYear, 1).from > today) throw new AppError(400, `${requestedYear} hasn't started yet`)
   // In early January, Q1 is too new to compare, and Q4 lives in last year's
   // quarters — so last year's overview is shown until Q1's comparison starts.
@@ -112,11 +126,23 @@ export async function getAiOverview({
 // The month tab's overview: the latest month with enough data against the
 // one before (see monthFocus). Same caching rules as the quarterly one, kept
 // in its own document; it always has live data, so it refreshes daily.
-async function getMonthOverview({ uid, projectId, force }: { uid: string; projectId: string; force: boolean }): Promise<AiOverview> {
+async function getMonthOverview({
+  uid,
+  projectId,
+  force,
+  focusKey,
+}: {
+  uid: string
+  projectId: string
+  force: boolean
+  focusKey?: string
+}): Promise<AiOverview> {
   const today = todayIso()
-  const { focus, previous } = monthFocus(today)
+  const { focus, previous } = focusKey
+    ? { focus: { key: focusKey }, previous: { key: previousPeriodId(focusKey) } }
+    : monthFocus(today)
   const focusYear = Number(focus.key.slice(0, 4))
-  const docId = 'month'
+  const docId = focusKey ? `month-${focusKey}` : 'month'
 
   const [periods, outcomes, stored, linkedinImports, teamNotes] = await Promise.all([
     periodsService.listPeriods(projectId),
@@ -127,7 +153,7 @@ async function getMonthOverview({ uid, projectId, force }: { uid: string; projec
   ])
   // The focus month, the month before it, and the current month (shown as pending).
   const earliest = previousPeriodId(previous.key)
-  const relevantPeriods = periods.filter((p) => p.id > earliest && p.id <= today.slice(0, 7))
+  const relevantPeriods = periods.filter((p) => p.id > earliest && p.id <= (focusKey ?? today.slice(0, 7)))
   const inputsVersion = sha1({
     outcomes: Object.values(outcomes)
       .map((o) => [o.id, o.outcome, o.outcomeUpdatedAt])
@@ -144,13 +170,16 @@ async function getMonthOverview({ uid, projectId, force }: { uid: string; projec
     throw new AppError(429, 'The overview was regenerated a few minutes ago. Try again shortly.')
   }
 
-  const { facts, rawCache } = await buildMonthFacts({
-    uid,
-    periods: relevantPeriods,
-    linkedinImports,
-    inputsVersion,
-    cache: stored?.rawCache ?? {},
-  })
+  const { facts, rawCache } = await buildMonthFacts(
+    {
+      uid,
+      periods: relevantPeriods,
+      linkedinImports,
+      inputsVersion,
+      cache: stored?.rawCache ?? {},
+    },
+    focusKey,
+  )
   const { narrative, source, model } = await generateNarrative(facts, notesForFocus)
   const overview: AiOverview = {
     facts,
@@ -161,6 +190,74 @@ async function getMonthOverview({ uid, projectId, force }: { uid: string; projec
     generatedAt: new Date().toISOString(),
   }
 
+  await aiOverviewsRepo.set(projectId, docId, { overview, rawCache, inputsKey, dayKey: today })
+  return overview
+}
+
+// The quarter the year's overview describes by default ('2026-Q3').
+async function latestQuarterKey(year: number, today: string): Promise<string> {
+  const pending = pendingQuarter(today)
+  const quarters = [1, 2, 3, 4].filter((q) => quarterRange(year, q).from <= today)
+  const current = quarters[quarters.length - 1] ?? 1
+  // Too early to compare the current quarter: the latest is the one before
+  // (last year's Q4 in early January).
+  if (pending?.year === year && pending.quarter === current) return current > 1 ? `${year}-Q${current - 1}` : `${year - 1}-Q4`
+  return `${year}-Q${current}`
+}
+
+// A quarter other than the latest, in its own document ('2026-Q2'). Same
+// caching as the year's overview.
+async function getChosenQuarterOverview({
+  uid,
+  projectId,
+  year,
+  quarter,
+  force,
+}: {
+  uid: string
+  projectId: string
+  year: number
+  quarter: number
+  force: boolean
+}): Promise<AiOverview> {
+  const today = todayIso()
+  const docId = `${year}-Q${quarter}`
+  const [periods, outcomes, stored, linkedinImports, teamNotes] = await Promise.all([
+    periodsService.listPeriods(projectId),
+    leadOutcomesRepo.getAll(),
+    aiOverviewsRepo.get(projectId, docId),
+    linkedinImportsRepo.listImports(projectId),
+    overviewNotesRepo.get(projectId, year),
+  ])
+  const relevantPeriods = periods.filter((p) => p.id >= `${year - 1}-10` && p.id <= `${year}-12`)
+  const inputsVersion = sha1({
+    outcomes: Object.values(outcomes)
+      .map((o) => [o.id, o.outcome, o.outcomeUpdatedAt])
+      .sort(),
+    linkedin: Object.entries(linkedinImports)
+      .map(([kind, imported]) => [kind, imported.uploadedAt])
+      .sort(),
+  })
+  const notesForFocus = teamNotes[docId]?.trim() || null
+  const inputsKey = sha1({ relevantPeriods, inputsVersion, notesForFocus, focus: docId })
+  const stillLive = quarterRange(year, quarter).to >= today
+
+  if (stored && !force && stored.inputsKey === inputsKey && (!stillLive || stored.dayKey === today)) return stored.overview
+  if (force && stored && Date.now() - Date.parse(stored.overview.generatedAt) < REGENERATE_COOLDOWN_MS) {
+    throw new AppError(429, 'The overview was regenerated a few minutes ago. Try again shortly.')
+  }
+
+  const { facts, rawCache } = await buildQuarterFacts({
+    uid,
+    year,
+    focusQuarter: quarter,
+    periods: relevantPeriods,
+    linkedinImports,
+    inputsVersion,
+    cache: stored?.rawCache ?? {},
+  })
+  const { narrative, source, model } = await generateNarrative(facts, notesForFocus)
+  const overview: AiOverview = { facts, narrative, teamNotes: notesForFocus, source, model, generatedAt: new Date().toISOString() }
   await aiOverviewsRepo.set(projectId, docId, { overview, rawCache, inputsKey, dayKey: today })
   return overview
 }

@@ -4,9 +4,11 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -29,6 +31,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [idToken, setIdToken] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const queryClient = useQueryClient()
+  // Who the cached API data belongs to (see hooks/useApiQueries.ts).
+  const cachedFor = useRef<string | null>(null)
 
   useEffect(() => {
     // We fetch/refresh the ID token once per auth-state change (login,
@@ -38,6 +43,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // token in the rare window right before Firebase rotates it, which is
     // an acceptable tradeoff for this app's scale.
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      // A different person (or nobody) mustn't see the last person's cached data.
+      const uid = nextUser?.uid ?? null
+      if (uid !== cachedFor.current) {
+        queryClient.clear()
+        cachedFor.current = uid
+      }
       setUser(nextUser)
       if (nextUser) {
         const token = await nextUser.getIdToken()
@@ -49,7 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
 
     return unsubscribe
-  }, [])
+  }, [queryClient])
 
   async function signIn(email: string, password: string) {
     await signInWithEmailAndPassword(auth, email, password)

@@ -24,6 +24,7 @@ import { postStatsInRange, sumDailyInRange, type DailyRow, type PostRow } from '
 import {
   monthFocus,
   monthIdsInRange,
+  monthInfo,
   pendingQuarter,
   previousQuarter,
   quarterInfo,
@@ -35,7 +36,9 @@ import {
 } from '../quarters'
 import { amountEntered } from '../metrics'
 import { compareMetric } from '@/lib/compare'
-import { monthRangeFromId } from '@/lib/monthRange'
+import { monthRangeFromId, previousPeriodId } from '@/lib/monthRange'
+import { TRACKING_START } from '@/lib/overviewPeriods'
+import { countLeads } from '../leadFunnel.service'
 
 // Every source failure below is logged before it becomes a "—" in the
 // table, so a missing figure can always be traced to its cause.
@@ -73,20 +76,23 @@ type MetricDef = {
   definition?: string
 }
 
-// How a qualified lead is counted (see lib/server/qualifiedLead.ts), and why
-// it's the number that matters.
+// How leads are counted (see leadFunnel.service.ts), and why qualified
+// leads are the number that matters.
+const LEAD_DEFINITION =
+  'An inbound enquiry with a name and an email or phone number (website form, Zoom webinar sign-up, ads), not a Ducere Portal record or one marked "Not a lead". Counted from September 2026, when advisor review began.'
 const QUALIFIED_LEAD_DEFINITION =
-  'A contact with a phone number, an email address and a city in our Orange County or Clark County service area: a reachable prospect we can actually serve, unlike raw form fills.'
+  'A lead an advisor marked Qualified or Became client, or that is a Prospect or Client in the Ducere Portal: someone worth a conversation, unlike raw form fills.'
 
 // Order here is the order the comparison table shows. Both spend figures
 // are shown, matching GET /overview's single shared view.
 const METRIC_DEFS: MetricDef[] = [
   { key: 'investment', label: 'Total investment', unit: 'usd', kind: 'manual', polarity: 'neutral', source: 'periods' },
   { key: 'mediaSpend', label: 'Media spend', unit: 'usd', kind: 'computed', polarity: 'neutral', source: 'computed' },
+  { key: 'leads', label: 'Leads', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot', definition: LEAD_DEFINITION },
   { key: 'qualifiedLeads', label: 'Qualified leads', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot', definition: QUALIFIED_LEAD_DEFINITION },
-  { key: 'costPerLead', label: 'Cost per lead, all in', unit: 'usd', kind: 'computed', polarity: 'downIsGood', source: 'computed' },
-  { key: 'mediaCostPerLead', label: 'Cost per lead, media only', unit: 'usd', kind: 'computed', polarity: 'downIsGood', source: 'computed' },
-  { key: 'becameClient', label: 'Leads marked became client', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
+  { key: 'costPerLead', label: 'Cost per qualified lead, all in', unit: 'usd', kind: 'computed', polarity: 'downIsGood', source: 'computed' },
+  { key: 'mediaCostPerLead', label: 'Cost per qualified lead, media only', unit: 'usd', kind: 'computed', polarity: 'downIsGood', source: 'computed' },
+  { key: 'becameClient', label: 'Became client', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'hubspot' },
   { key: 'websiteActiveUsers', label: 'Website active users', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ga' },
   { key: 'websiteNewUsers', label: 'Website new users', unit: 'count', kind: 'live', polarity: 'upIsGood', source: 'ga' },
   // Included in the active users above; see botTraffic.ts for how it's judged.
@@ -228,15 +234,23 @@ async function collectRaw(
   if (sources.hubspot) {
     tasks.push(
       (async () => {
-        // One search per month keeps each under HubSpot's 100-result page.
-        const chunks = await Promise.all(splitRangeByMonth(range).map((chunk) => hubspotService.getQualifiedLeads(chunk)))
-        const truncated = chunks.some((c) => c.truncated)
-        const leads = chunks.flatMap((c) => c.qualified)
-        const note = truncated ? 'May be understated (HubSpot search limit)' : undefined
-        raw.qualifiedLeads = { value: leads.length, note }
-        raw.becameClient = { value: leads.filter((l) => l.outcome === 'Became client').length, note }
+        // Counted as the Overview's lead funnel counts them, from when advisor review began.
+        if (range.to < TRACKING_START) {
+          const note = 'Review began September 2026'
+          raw.leads = { value: null, note }
+          raw.qualifiedLeads = { value: null, note }
+          raw.becameClient = { value: null, note }
+          return
+        }
+        const clipped = range.from < TRACKING_START ? { from: TRACKING_START, to: range.to } : range
+        const note = clipped !== range ? 'From September 2026, when review began' : undefined
+        const counted = await countLeads(clipped)
+        raw.leads = { value: counted.leads, note }
+        raw.qualifiedLeads = { value: counted.qualified, note }
+        raw.becameClient = { value: counted.becameClient, note }
       })().catch((err) => {
-        logFailure('HubSpot qualified leads', range)(err)
+        logFailure('HubSpot leads', range)(err)
+        raw.leads = { value: null, note: 'Unavailable' }
         raw.qualifiedLeads = { value: null, note: 'Unavailable' }
         raw.becameClient = { value: null, note: 'Unavailable' }
       }),
@@ -515,7 +529,7 @@ function dayCount(days: number): string {
 
 // Bump when the way raw figures are computed changes, so quarters frozen
 // under the old rules are recomputed.
-const RAW_VERSION = 13
+const RAW_VERSION = 14
 
 function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], inputsVersion: string): string {
   const relevant = months.map((m) => periodsById.get(m) ?? null)
@@ -545,7 +559,9 @@ type FactsWindow = {
   pending: { label: string; startsOn: string } | null
 }
 
-export async function buildQuarterFacts({ year, ...args }: BuildArgs & { year: number }) {
+// `focusQuarter` picks the quarter described; by default the latest one with
+// enough data.
+export async function buildQuarterFacts({ year, focusQuarter: chosen, ...args }: BuildArgs & { year: number; focusQuarter?: number }) {
   const today = todayIso()
   const quarters: QuarterInfo[] = [1, 2, 3, 4].map((q) => quarterInfo(year, q, today))
   const started = quarters.filter((q) => q.status !== 'notStarted')
@@ -555,8 +571,9 @@ export async function buildQuarterFacts({ year, ...args }: BuildArgs & { year: n
   // one. (Early January is handled in service.ts by showing last year.)
   const pending = pendingQuarter(today)
   const tooEarly = !!inProgress && !!pending && inProgress.label === pending.label
-  const focus =
+  const latest =
     (tooEarly ? complete[complete.length - 1] : inProgress) ?? inProgress ?? started[started.length - 1] ?? quarters[0]
+  const focus = chosen ? quarters[chosen - 1] : latest
   const focusQuarter = Number(focus.key.slice(-1))
 
   // Baseline: the previous quarter — in full if the focus quarter is
@@ -578,7 +595,7 @@ export async function buildQuarterFacts({ year, ...args }: BuildArgs & { year: n
         focus.status === 'inProgress'
           ? `the first ${dayCount(baselineRange.days)} of ${prevLabel}, to match the ${dayCount(baselineRange.days)} of ${focus.label} so far (monthly entries compare month for month)`
           : `all of ${prevLabel}`,
-      pending: pending ? { label: pending.label, startsOn: pending.startsOn } : null,
+      pending: pending && !chosen ? { label: pending.label, startsOn: pending.startsOn } : null,
     },
     args,
   )
@@ -586,9 +603,12 @@ export async function buildQuarterFacts({ year, ...args }: BuildArgs & { year: n
 
 // The monthly overview: the latest month with enough data against the one
 // before it (see monthFocus).
-export async function buildMonthFacts(args: BuildArgs) {
+export async function buildMonthFacts(args: BuildArgs, focusKey?: string) {
   const today = todayIso()
-  const { focus, previous, pending } = monthFocus(today)
+  // A chosen month ('2026-09') replaces the latest one; nothing is pending then.
+  const { focus, previous, pending } = focusKey
+    ? { focus: monthInfo(focusKey, today), previous: monthInfo(previousPeriodId(focusKey), today), pending: null }
+    : monthFocus(today)
   const prevRange = { from: previous.from, to: monthRangeFromId(previous.key).to }
   const baselineRange = focus.status === 'inProgress' ? sameElapsedWindow(focus, prevRange) : { ...prevRange, days: 0 }
 

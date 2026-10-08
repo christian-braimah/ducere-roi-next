@@ -16,25 +16,6 @@ import {
   resolveMediaSpend,
   toDateFigures,
 } from '../src/lib/server/metrics.ts'
-import { isQualifiedLead, isQualifyingCity } from '../src/lib/server/qualifiedLead.ts'
-
-describe('qualified leads', () => {
-  const complete = { city: 'Irvine', phone: '714-555-0100', email: 'a@example.com' }
-
-  it('accepts a listed city with a phone and an email', () => {
-    assert.equal(isQualifiedLead(complete), true)
-    assert.equal(isQualifiedLead({ ...complete, city: '  las vegas ' }), true)
-  })
-
-  it('rejects a missing city, phone, email, or a city outside the list', () => {
-    assert.equal(isQualifiedLead({ ...complete, city: '' }), false)
-    assert.equal(isQualifiedLead({ ...complete, city: null }), false)
-    assert.equal(isQualifiedLead({ ...complete, phone: '' }), false)
-    assert.equal(isQualifiedLead({ ...complete, email: null }), false)
-    assert.equal(isQualifiedLead({ ...complete, city: 'Portland' }), false)
-    assert.equal(isQualifyingCity(undefined), false)
-  })
-})
 
 describe('entered amounts and cost', () => {
   it('treats a saved zero as entered and an unsaved zero as missing', () => {

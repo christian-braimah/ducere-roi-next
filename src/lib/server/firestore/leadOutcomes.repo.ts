@@ -1,7 +1,7 @@
 // Firestore CRUD for portal-owned lead outcomes — doc id is the HubSpot
 // contact id. Deliberately holds only the outcome + who/when marked it,
 // never the lead's name/email/etc (that stays live in HubSpot and is
-// merged in at read time by hubspot.service.ts's getQualifiedLeads). Not
+// merged in at read time by hubspot.service.ts's getLeads). Not
 // nested under a period: outcomes stay editable indefinitely, decoupled
 // from a period's frozen snapshot (a May lead can become a client in
 // November without restating May).
@@ -41,7 +41,18 @@ function collection() {
 
 // Returns every stored outcome, keyed by HubSpot contact id, for the
 // caller to merge onto a page of live HubSpot contacts.
-export async function getAll(): Promise<Record<string, OutcomeRecord>> {
+// Every part of a page load (leads, earlier leads, the funnel) reads all
+// outcomes at once; reads already in flight are shared, so they make one
+// Firestore read. A finished read isn't kept: a status just saved always
+// shows on the next read.
+let inFlight: Promise<Record<string, OutcomeRecord>> | null = null
+
+export function getAll(): Promise<Record<string, OutcomeRecord>> {
+  if (!inFlight) inFlight = readAll().finally(() => (inFlight = null))
+  return inFlight
+}
+
+async function readAll(): Promise<Record<string, OutcomeRecord>> {
   const snap = await collection().get()
   const result: Record<string, OutcomeRecord> = {}
   snap.docs.forEach((doc) => {

@@ -3,7 +3,8 @@
 import { useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 import { toast } from 'sonner'
-import { addLead, type NewLead } from '@/services/overviewService'
+import { type NewLead } from '@/services/overviewService'
+import { useAddLead } from '@/hooks/useApiQueries'
 import { ADD_LEAD_STATUSES, ADVISORS, INVESTABLE_ASSETS, LEAD_SOURCES, REFERRAL_SOURCES, type LeadSource } from '@/lib/leadSources'
 import { formatDate } from '@/lib/formatDate'
 import { reportingToday } from '@/lib/monthRange'
@@ -79,19 +80,12 @@ function OptionSelect({
 // "Add a lead" for prospects who never used the website form: referrals,
 // calls, emails, events. Saving creates the contact in HubSpot, so every
 // lead lives in one place. `onAdded` gets the lead's first contact date.
-export function AddLeadDialog({
-  idToken,
-  projectId,
-  onAdded,
-}: {
-  idToken: string
-  projectId: string
-  onAdded: (firstContactDate: string) => void
-}) {
+export function AddLeadDialog({ onAdded }: { onAdded: (firstContactDate: string) => void }) {
   const [open, setOpen] = useState(false)
   const [lead, setLead] = useState<NewLead>(emptyLead)
   const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  const add = useAddLead()
+  const saving = add.isPending
 
   const set = <K extends keyof NewLead>(key: K, value: NewLead[K]) => setLead((current) => ({ ...current, [key]: value }))
   const isReferral = REFERRAL_SOURCES.includes(lead.source as LeadSource)
@@ -101,17 +95,15 @@ export function AddLeadDialog({
     if (!lead.name.trim()) return setError('Enter the lead’s full name.')
     if (!lead.email.trim() && !lead.phone.trim()) return setError('An email or a phone number is required.')
     setError(null)
-    setSaving(true)
     try {
-      await addLead(idToken, projectId, lead)
+      // Refreshes the leads lists, the awaiting count and the Overview's funnel.
+      await add.mutateAsync(lead)
       toast.success(`${lead.name.trim()} added to HubSpot, counted in ${formatDate(lead.firstContactDate)}’s month.`)
       onAdded(lead.firstContactDate)
       setOpen(false)
       setLead(emptyLead())
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save the lead.')
-    } finally {
-      setSaving(false)
     }
   }
 

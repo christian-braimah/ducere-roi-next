@@ -1,8 +1,8 @@
-// Placeholder qualified-lead bar. A contact qualifies with a phone, an
-// email, and a city in this list. Asset level is not part of the rule:
-// HubSpot has no field for it yet. The city list is provisional until the
-// geography is confirmed in writing. Advertising and Overview both use this,
-// so "qualified lead" means one thing.
+// Ducere's service area (Orange County and Clark County), for the Website
+// page's visitors in the area, and the rule for what counts as a lead at
+// all. Whether a lead is qualified is an advisor's call, made on the Leads
+// page (or set by the Ducere Portal), not a rule here. The city list is
+// provisional until the geography is confirmed in writing.
 
 const ORANGE_COUNTY_CITIES = new Set([
   'newport beach',
@@ -24,12 +24,6 @@ const ORANGE_COUNTY_CITIES = new Set([
 
 const CLARK_COUNTY_CITIES = new Set(['las vegas', 'henderson', 'north las vegas', 'boulder city', 'summerlin'])
 
-export function isQualifyingCity(city: string | null | undefined): boolean {
-  if (!city) return false
-  const normalized = city.trim().toLowerCase()
-  return ORANGE_COUNTY_CITIES.has(normalized) || CLARK_COUNTY_CITIES.has(normalized)
-}
-
 // The same cities, checked against GA4's city and region. GA4 always has
 // the state, so a namesake elsewhere (Orange, Texas; Henderson, Kentucky)
 // doesn't count.
@@ -40,14 +34,6 @@ export function isServiceAreaCity(city: string, region: string): boolean {
     (state === 'california' && ORANGE_COUNTY_CITIES.has(normalized)) ||
     (state === 'nevada' && CLARK_COUNTY_CITIES.has(normalized))
   )
-}
-
-export function isQualifiedLead(lead: {
-  city: string | null | undefined
-  phone: string | null | undefined
-  email: string | null | undefined
-}): boolean {
-  return isQualifyingCity(lead.city) && Boolean(lead.phone) && Boolean(lead.email)
 }
 
 // Whether a HubSpot contact is a lead at all: a person who got in touch, not
