@@ -23,7 +23,7 @@ describe('comparisonLabel', () => {
   })
 
   it('gives the matching days while the period runs', () => {
-    assert.equal(comparisonLabel({ from: '2026-10-01', to: '2026-10-31' }, '2026-10-05'), 'vs Sep-01 – Sep-05')
+    assert.equal(comparisonLabel({ from: '2026-10-01', to: '2026-10-31' }, '2026-10-05'), 'vs Sep 01 – Sep 05')
   })
 
   it('is null without a single previous period', () => {
@@ -33,10 +33,10 @@ describe('comparisonLabel', () => {
 
 describe('rangeSoFar', () => {
   it('stops a running range at today', () => {
-    assert.equal(rangeSoFar({ from: '2026-10-01', to: '2026-10-31' }, '2026-10-05'), 'Oct-01-2026 to Oct-05-2026 (so far)')
+    assert.equal(rangeSoFar({ from: '2026-10-01', to: '2026-10-31' }, '2026-10-05'), 'Oct 01 2026 to Oct 05 2026 (so far)')
   })
 
   it('shows a finished range in full', () => {
-    assert.equal(rangeSoFar({ from: '2026-07-01', to: '2026-09-30' }, '2026-10-05'), 'Jul-01-2026 to Sep-30-2026')
+    assert.equal(rangeSoFar({ from: '2026-07-01', to: '2026-09-30' }, '2026-10-05'), 'Jul 01 2026 to Sep 30 2026')
   })
 })

@@ -24,7 +24,7 @@ describe('coverageOf', () => {
 
 describe('coverage notes', () => {
   it('name the first exported day', () => {
-    assert.equal(partialCoverageNote(coverage), 'Google Ads data from Sep-14-2026 only')
-    assert.equal(noCoverageNote(coverage), 'No Google Ads data before Sep-14-2026')
+    assert.equal(partialCoverageNote(coverage), 'Google Ads data from Sep 14 2026 only')
+    assert.equal(noCoverageNote(coverage), 'No Google Ads data before Sep 14 2026')
   })
 })

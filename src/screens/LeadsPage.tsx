@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { ArrowRight, CircleAlert } from 'lucide-react'
@@ -37,6 +37,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { WarehouseStatus } from '@/components/leads/WarehouseStatus'
+import { LeadFilterBar, type LeadFilter } from '@/components/leads/LeadFilters'
 
 const AWAITING = AWAITING_REVIEW
 
@@ -172,6 +173,20 @@ function LeadName({ lead }: { lead: MonthLead }) {
   )
 }
 
+// The lead's advisor: the Ducere Portal's when it has one.
+const advisorOf = (lead: MonthLead) => lead.portal?.advisor ?? lead.advisor
+
+// The status, with the advisor in small text underneath.
+function StatusCell({ lead, children }: { lead: MonthLead; children: ReactNode }) {
+  const advisor = advisorOf(lead)
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {children}
+      {advisor ? <span className="text-xs text-muted-foreground">Advisor: {advisor}</span> : null}
+    </div>
+  )
+}
+
 // Where a lead came from: HubSpot's Record source detail 1 and Original
 // Traffic Source Drill-Down 1, relabelled (see leadOrigin.ts).
 function OriginHeads() {
@@ -213,11 +228,13 @@ function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutc
             <TableCell>{formatDate(lead.createdAt)}</TableCell>
             <OriginCells lead={lead} />
             <TableCell>
-              {lead.portal ? (
-                <WarehouseStatus portal={lead.portal} />
-              ) : (
-                <LeadStatus lead={lead} options={NEW_LEAD_STATUSES} onSave={onSave} />
-              )}
+              <StatusCell lead={lead}>
+                {lead.portal ? (
+                  <WarehouseStatus portal={lead.portal} />
+                ) : (
+                  <LeadStatus lead={lead} options={NEW_LEAD_STATUSES} onSave={onSave} />
+                )}
+              </StatusCell>
             </TableCell>
           </TableRow>
         ))}
@@ -226,8 +243,35 @@ function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutc
   )
 }
 
+// The first month the Leads page lists, newest first from there.
+const FIRST_MONTH = '2026-09'
+
 // Qualified (or older In conversation) earlier leads show as Still talking.
 const asInProgress = (outcome: string) => (STILL_IN_PROGRESS.includes(outcome) ? 'Still talking' : outcome)
+
+const recordSourceFilter: LeadFilter = {
+  key: 'source',
+  label: 'Record Source',
+  valueOf: (lead) => [lead.origin.cameInThrough ?? 'Unknown'],
+}
+
+const NEW_LEAD_FILTERS: LeadFilter[] = [
+  recordSourceFilter,
+  { key: 'status', label: 'Status', valueOf: (lead) => [lead.portal?.status ?? lead.outcome] },
+]
+
+const EARLIER_LEAD_FILTERS: LeadFilter[] = [
+  { key: 'advisor', label: 'Advisor', valueOf: (lead) => [advisorOf(lead) ?? 'Not assigned'] },
+  {
+    key: 'from',
+    label: 'Status From',
+    valueOf: (lead) => [
+      !lead.portal ? 'Set on Leads page' : lead.portal.statusFrom === 'portal' ? 'Ducere Portal' : 'HubSpot Lifecycle',
+    ],
+  },
+  recordSourceFilter,
+  { key: 'tags', label: 'Tags', valueOf: (lead) => lead.portal?.tags ?? [] },
+]
 
 function EarlierLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutcome }) {
   return (
@@ -249,11 +293,13 @@ function EarlierLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: Save
             <TableCell>{formatDate(lead.createdAt)}</TableCell>
             <OriginCells lead={lead} />
             <TableCell>
-              {lead.portal ? (
-                <WarehouseStatus portal={lead.portal} />
-              ) : (
-                <LeadStatus lead={lead} options={IN_PROGRESS_STATUSES} shownAs={asInProgress} onSave={onSave} />
-              )}
+              <StatusCell lead={lead}>
+                {lead.portal ? (
+                  <WarehouseStatus portal={lead.portal} />
+                ) : (
+                  <LeadStatus lead={lead} options={IN_PROGRESS_STATUSES} shownAs={asInProgress} onSave={onSave} />
+                )}
+              </StatusCell>
             </TableCell>
           </TableRow>
         ))}
@@ -328,7 +374,7 @@ export default function LeadsPage() {
   const router = useRouter()
   const pathname = usePathname()
 
-  const months = useMemo(() => recentMonthIds(12).reverse(), [])
+  const months = useMemo(() => recentMonthIds(12).reverse().filter((id) => id >= FIRST_MONTH), [])
   const requested = searchParams.get('month')
   const month = requested && months.includes(requested) ? requested : reportingToday().slice(0, 7)
 
@@ -441,8 +487,8 @@ export default function LeadsPage() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-sm text-muted-foreground">
           Every new enquiry from HubSpot for the month and every prospect or client added in the Ducere Portal,
-          earlier leads still in conversation, and the month&apos;s costs. Bulk loads from the Ducere Portal
-          aren&apos;t new people, so they&apos;re left out.
+          earlier leads and Ducere Portal prospects still in progress, and the month&apos;s costs. Records from a
+          Ducere Portal bulk load aren&apos;t new that month, so they appear only among those still in progress.
         </p>
         {awaiting > 0 ? (
           <Badge variant="outline" className="border-caution/40 text-caution">
@@ -472,7 +518,9 @@ export default function LeadsPage() {
           {loading ? (
             <TableSkeleton />
           ) : data && data.leads.length > 0 ? (
-            <NewLeadsTable leads={data.leads} onSave={saveOutcome} />
+            <LeadFilterBar prefix="new" filters={NEW_LEAD_FILTERS} leads={data.leads}>
+              {(leads) => <NewLeadsTable leads={leads} onSave={saveOutcome} />}
+            </LeadFilterBar>
           ) : data ? (
             <p className="text-muted-foreground">No new leads in {label}.</p>
           ) : null}
@@ -486,15 +534,17 @@ export default function LeadsPage() {
         <CardHeader>
           <CardTitle>2. Earlier Leads Still in Progress</CardTitle>
           <CardDescription>
-            Qualified leads from past months that have not signed or said no. If one became a client, mark it here:
-            the win is credited to the month the lead first arrived.
+            Qualified leads from past months that have not signed or said no, and every current prospect in the
+            Ducere Portal. If a lead became a client, mark it here: the win is credited to the month it first arrived.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {loading ? (
             <TableSkeleton />
           ) : data && data.earlier.length > 0 ? (
-            <EarlierLeadsTable leads={data.earlier} onSave={saveOutcome} />
+            <LeadFilterBar prefix="earlier" filters={EARLIER_LEAD_FILTERS} leads={data.earlier}>
+              {(leads) => <EarlierLeadsTable leads={leads} onSave={saveOutcome} />}
+            </LeadFilterBar>
           ) : data ? (
             <p className="text-muted-foreground">No earlier leads are still in progress.</p>
           ) : null}

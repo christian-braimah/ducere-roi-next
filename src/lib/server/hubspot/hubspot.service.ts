@@ -591,14 +591,27 @@ const PORTAL_LABELS: Record<string, string> = { lead: 'Prospect', customer: 'Cli
 // Ducere tags for the services a client has, e.g. "IMA + IDM".
 const SERVICE_TAGS = ['ima + idm', 'alternatives', 'idm only', '55ip']
 
+type PortalProperties = Record<string, string | null | undefined>
+
+const hasProspectTag = (p: PortalProperties) => splitTags(p.ducere_tags).some((tag) => tag.toLowerCase() === 'prospect')
+
+// A synced record's stage: 'customer' (Client) or 'lead' (Prospect) by
+// HubSpot's Lifecycle Stage, or 'lead' when the portal tags it "prospect"
+// whatever the Lifecycle Stage says. Null when it's neither.
+function portalStage(p: PortalProperties): 'lead' | 'customer' | null {
+  if (p.lifecyclestage === 'customer') return 'customer'
+  if (p.lifecyclestage === 'lead' || hasProspectTag(p)) return 'lead'
+  return null
+}
+
 // What a synced record says. The status is confirmed by the portal when its
-// tags agree (a Prospect tagged "prospect", a Client with a service tag);
-// otherwise it rests on HubSpot's Lifecycle Stage alone.
-function portalRecord(p: Record<string, string | null | undefined>, matchedOn: PortalRecord['matchedOn']): PortalRecord {
-  const status = PORTAL_LABELS[p.lifecyclestage ?? '']
+// tags agree (tagged "prospect", or a Client with a service tag); otherwise
+// it rests on HubSpot's Lifecycle Stage alone.
+function portalRecord(p: PortalProperties, matchedOn: PortalRecord['matchedOn']): PortalRecord {
+  const status = PORTAL_LABELS[portalStage(p) ?? '']
   const tags = splitTags(p.ducere_tags)
   const lower = tags.map((tag) => tag.toLowerCase())
-  const confirmed = status === 'Prospect' ? lower.includes('prospect') : lower.some((tag) => SERVICE_TAGS.includes(tag))
+  const confirmed = status === 'Prospect' ? hasProspectTag(p) : lower.some((tag) => SERVICE_TAGS.includes(tag))
   return {
     status,
     statusFrom: confirmed ? 'portal' : 'lifecycle',
@@ -659,21 +672,16 @@ export async function getWarehouseLookup(): Promise<WarehouseLookup> {
   let after: string | undefined
   do {
     const { data } = await client.post('/crm/v3/objects/contacts/search', {
-      filterGroups: [
-        {
-          filters: [
-            { propertyName: 'ducere_record_source', operator: 'HAS_PROPERTY' },
-            { propertyName: 'lifecyclestage', operator: 'IN', values: Object.keys(WAREHOUSE_STATUSES) },
-          ],
-        },
-      ],
+      // Every synced record: a "prospect" tag counts whatever the Lifecycle Stage.
+      filterGroups: [{ filters: [{ propertyName: 'ducere_record_source', operator: 'HAS_PROPERTY' }] }],
       properties: ['email', 'phone', 'mobilephone', 'firstname', 'lastname', 'lifecyclestage', 'ducere_tags', 'ducere_advisor', 'ducere_synced_at'],
       limit: SEARCH_PAGE_LIMIT,
       ...(after ? { after } : {}),
     })
     for (const { properties: p = {} } of (data.results ?? []) as ContactResult[]) {
-      const status = WAREHOUSE_STATUSES[p.lifecyclestage ?? '']
-      if (!status) continue
+      const stage = portalStage(p)
+      if (!stage) continue
+      const status = WAREHOUSE_STATUSES[stage]
       const match = (matchedOn: PortalRecord['matchedOn']) => ({ status, portal: portalRecord(p, matchedOn) })
       add(emailKey(p.email) && `e:${emailKey(p.email)}`, match('email'))
       add(phoneKey(p.phone) && `p:${phoneKey(p.phone)}`, match('phone'))
@@ -816,26 +824,45 @@ async function readContacts(ids: string[]): Promise<ContactResult[]> {
 // conversation) that arrived before `before` (YYYY-MM-DD): the Leads page's
 // earlier leads still in progress. Those marked here are read by id, since an
 // outcome can belong to a lead from any month; those qualified by the
-// Warehouse Sync are found among every earlier lead.
+// Warehouse Sync are found among every earlier lead. Every Ducere Portal
+// prospect created before the month is added too (most arrived in bulk
+// loads, so no month lists them), unless it's the other half of a lead.
 export async function getLeadsInProgress(
   { before }: { before: string },
   warehouse?: WarehouseLookup,
 ): Promise<Lead[]> {
   const startMs = Date.parse(`${before}T00:00:00.000Z`)
-  const [outcomes, lookup, earlierContacts] = await Promise.all([
+  const [outcomes, lookup, allLeadContacts, portalRecords] = await Promise.all([
     leadOutcomesRepo.getAll(),
     warehouse ?? getWarehouseLookup(),
-    searchLeadContacts({ propertyName: 'createdate', operator: 'LT', value: String(startMs) }),
+    searchLeadContacts({ propertyName: 'createdate', operator: 'HAS_PROPERTY' }),
+    searchPortalRecords({ propertyName: 'createdate', operator: 'LT', value: String(startMs) }),
   ])
+  const isEarlier = (createdAt: string | null | undefined) => Boolean(createdAt) && Date.parse(createdAt!) < startMs
+  const earlierContacts = allLeadContacts.filter((r) => isEarlier(r.properties?.createdate))
   const fetched = new Set(earlierContacts.map((r) => r.id))
   const markedIds = Object.values(outcomes)
     .filter((o) => STILL_IN_PROGRESS.includes(o.outcome) && !fetched.has(o.id))
     .map((o) => o.id)
   const results = [...earlierContacts, ...(markedIds.length > 0 ? await readContacts(markedIds) : [])]
-  return toLeads(results, outcomes, lookup)
+  const leads = toLeads(results, outcomes, lookup)
     .filter((lead) => STILL_IN_PROGRESS.includes(lead.outcome))
-    .filter((lead) => lead.createdAt && Date.parse(lead.createdAt) < startMs)
-    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+    .filter((lead) => isEarlier(lead.createdAt))
+
+  // A person can have two synced records (e.g. "member" and "crm_person"):
+  // keep the one the portal's tags confirm.
+  const seen = leadKeySet(allLeadContacts)
+  const prospects = portalRecords
+    .filter(({ properties: p = {} }) => isPortalPerson(p) && portalStage(p) === 'lead')
+    .sort((a, b) => Number(hasProspectTag(b.properties ?? {})) - Number(hasProspectTag(a.properties ?? {})))
+    .filter((r) => {
+      if (matchesAny(r, seen)) return false
+      for (const key of contactKeys(r.properties ?? {})) seen.add(key)
+      return true
+    })
+    .map(toPortalLead)
+
+  return [...leads, ...prospects].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
 }
 
 // A day the Ducere Portal created at least this many HubSpot records was a
@@ -847,20 +874,37 @@ const PORTAL_BULK_LOAD = 10
 // created on a bulk-load day is left out (its date is the load, not when the
 // person arrived), as is one matching a lead, which already shows its status.
 export async function getPortalLeads({ from, to }: { from: string; to: string }): Promise<Lead[]> {
-  const client = createHubspotClient()
   const toMs = String(Date.parse(`${to}T23:59:59.999Z`))
+  const records = await searchPortalRecords({
+    propertyName: 'createdate',
+    operator: 'BETWEEN',
+    value: String(Date.parse(`${from}T00:00:00.000Z`)),
+    highValue: toMs,
+  })
+
+  const perDay = new Map<string, number>()
+  for (const { properties: p = {} } of records) {
+    const day = (p.createdate ?? '').slice(0, 10)
+    perDay.set(day, (perDay.get(day) ?? 0) + 1)
+  }
+  const candidates = records.filter(
+    ({ properties: p = {} }) => isPortalPerson(p) && (perDay.get((p.createdate ?? '').slice(0, 10)) ?? 0) < PORTAL_BULK_LOAD,
+  )
+  if (candidates.length === 0) return []
+
+  // Every lead up to the month's end, to drop portal records that are a lead's other half.
+  const leadKeys = leadKeySet(await searchLeadContacts({ propertyName: 'createdate', operator: 'LTE', value: toMs }))
+  return candidates.filter((r) => !matchesAny(r, leadKeys)).map(toPortalLead)
+}
+
+// Synced records matching `filter`, all pages, newest first.
+async function searchPortalRecords(filter: Record<string, string>): Promise<ContactResult[]> {
+  const client = createHubspotClient()
   const records: ContactResult[] = []
   let after: string | undefined
   do {
     const { data } = await client.post('/crm/v3/objects/contacts/search', {
-      filterGroups: [
-        {
-          filters: [
-            { propertyName: 'createdate', operator: 'BETWEEN', value: String(Date.parse(`${from}T00:00:00.000Z`)), highValue: toMs },
-            { propertyName: 'ducere_record_source', operator: 'HAS_PROPERTY' },
-          ],
-        },
-      ],
+      filterGroups: [{ filters: [filter, { propertyName: 'ducere_record_source', operator: 'HAS_PROPERTY' }] }],
       properties: [...LEAD_PROPERTIES, 'ducere_tags', 'ducere_synced_at'],
       sorts: [{ propertyName: 'createdate', direction: 'DESCENDING' }],
       limit: SEARCH_PAGE_LIMIT,
@@ -869,48 +913,50 @@ export async function getPortalLeads({ from, to }: { from: string; to: string })
     records.push(...(data.results ?? []))
     after = data.paging?.next?.after
   } while (after)
+  return records
+}
 
-  const perDay = new Map<string, number>()
-  for (const { properties: p = {} } of records) {
-    const day = (p.createdate ?? '').slice(0, 10)
-    perDay.set(day, (perDay.get(day) ?? 0) + 1)
-  }
-  const candidates = records.filter(({ properties: p = {} }) => {
+// A named Prospect or Client.
+const isPortalPerson = (p: PortalProperties) =>
+  Boolean(portalStage(p) && [p.firstname, p.lastname].filter(Boolean).join(' ').trim())
+
+// The match keys of the contacts that are leads (see isLead); others, e.g.
+// an existing client's contact, mustn't hide a portal record.
+function leadKeySet(contacts: ContactResult[]): Set<string> {
+  const keys = new Set<string>()
+  for (const { properties: p = {} } of contacts) {
     const name = [p.firstname, p.lastname].filter(Boolean).join(' ').trim()
-    return WAREHOUSE_STATUSES[p.lifecyclestage ?? ''] && name && (perDay.get((p.createdate ?? '').slice(0, 10)) ?? 0) < PORTAL_BULK_LOAD
-  })
-  if (candidates.length === 0) return []
-
-  // Every lead up to the month's end, to drop portal records that are a lead's other half.
-  const leadKeys = new Set<string>()
-  for (const { properties: p = {} } of await searchLeadContacts({ propertyName: 'createdate', operator: 'LTE', value: toMs })) {
-    for (const key of contactKeys(p)) leadKeys.add(key)
+    const phone = p.phone || p.mobilephone
+    if (!isLead({ recordSource: p.ducere_record_source, lifecycleStage: p.lifecyclestage, name, email: p.email, phone })) continue
+    for (const key of contactKeys(p)) keys.add(key)
   }
+  return keys
+}
 
-  return candidates
-    .filter(({ properties: p = {} }) => !contactKeys(p).some((key) => leadKeys.has(key)))
-    .map(({ id, properties: p = {} }): Lead => {
-      const stage = p.lifecyclestage ?? ''
-      return {
-        id,
-        name: [p.firstname, p.lastname].filter(Boolean).join(' ').trim(),
-        email: p.email || null,
-        phone: p.phone || p.mobilephone || null,
-        createdAt: p.createdate || null,
-        source: 'Unknown',
-        advisor: advisorName(p.ducere_advisor),
-        investableAssets: null,
-        referredBy: null,
-        origin: leadOrigin(p),
-        addedByHand: false,
-        outcome: WAREHOUSE_STATUSES[stage],
-        statusFromWarehouse: true,
-        portal: portalRecord(p, 'none'),
-        outcomeReason: null,
-        outcomeUpdatedBy: null,
-        outcomeUpdatedAt: null,
-      }
-    })
+const matchesAny = ({ properties: p = {} }: ContactResult, keys: Set<string>) => contactKeys(p).some((key) => keys.has(key))
+
+// A synced record shown as a row of its own: its status is the portal's.
+function toPortalLead({ id, properties: p = {} }: ContactResult): Lead {
+  const stage = portalStage(p) ?? ''
+  return {
+    id,
+    name: [p.firstname, p.lastname].filter(Boolean).join(' ').trim(),
+    email: p.email || null,
+    phone: p.phone || p.mobilephone || null,
+    createdAt: p.createdate || null,
+    source: 'Unknown',
+    advisor: advisorName(p.ducere_advisor),
+    investableAssets: null,
+    referredBy: null,
+    origin: leadOrigin(p),
+    addedByHand: false,
+    outcome: WAREHOUSE_STATUSES[stage],
+    statusFromWarehouse: true,
+    portal: portalRecord(p, 'none'),
+    outcomeReason: null,
+    outcomeUpdatedBy: null,
+    outcomeUpdatedAt: null,
+  }
 }
 
 // Creates a hand-added lead as a HubSpot contact, so every lead lives in

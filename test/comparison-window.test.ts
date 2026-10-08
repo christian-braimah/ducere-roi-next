@@ -136,7 +136,7 @@ describe('chart buckets', () => {
 
   it('lists every day, week or month in the range', () => {
     assert.deepEqual(bucketKeys('2026-10-01', '2026-10-03', 'day'), ['2026-10-01', '2026-10-02', '2026-10-03'])
-    // Oct-01-2026 is a Thursday: the first week starts at the range start, then Mondays.
+    // Oct 01 2026 is a Thursday: the first week starts at the range start, then Mondays.
     assert.deepEqual(bucketKeys('2026-10-01', '2026-10-14', 'week'), ['2026-10-01', '2026-10-05', '2026-10-12'])
     assert.deepEqual(bucketKeys('2026-08-15', '2026-10-05', 'month'), ['2026-08', '2026-09', '2026-10'])
   })
@@ -147,8 +147,8 @@ describe('chart buckets', () => {
   })
 
   it('labels buckets for axis and tooltip', () => {
-    assert.equal(bucketLabel('2026-10-05', 'week', true), 'Week of Oct-05-2026')
+    assert.equal(bucketLabel('2026-10-05', 'week', true), 'Week of Oct 05 2026')
     assert.equal(bucketLabel('2026-09', 'month', true), 'Sep 2026')
-    assert.equal(bucketLabel('2026-10-03', 'day'), 'Oct-03')
+    assert.equal(bucketLabel('2026-10-03', 'day'), 'Oct 03')
   })
 })
