@@ -1,7 +1,7 @@
 import { format, isValid, parseISO } from 'date-fns'
 
-// The app's one display format for dates: "Mar-17-2026". Months on their
-// own read "Mar-2026", and timestamps add the time.
+// The app's one display format for dates: "Mar 17 2026". Months on their
+// own read "Mar 2026", and timestamps add the time.
 
 type DateInput = string | number | Date | null | undefined
 
@@ -18,16 +18,16 @@ function toDate(value: DateInput): Date | null {
 
 export function formatDate(value: DateInput, fallback = '—'): string {
   const date = toDate(value)
-  return date ? format(date, 'MMM-dd-yyyy') : fallback
+  return date ? format(date, 'MMM dd yyyy') : fallback
 }
 
 export function formatDateTime(value: DateInput, fallback = '—'): string {
   const date = toDate(value)
-  return date ? format(date, 'MMM-dd-yyyy, h:mm a') : fallback
+  return date ? format(date, 'MMM dd yyyy, h:mm a') : fallback
 }
 
-/** "2026-05" → "May-2026". */
+/** "2026-05" → "May 2026". */
 export function formatMonth(monthId: string): string {
   const date = toDate(/^\d{4}-\d{2}$/.test(monthId) ? `${monthId}-01` : monthId)
-  return date ? format(date, 'MMM-yyyy') : monthId
+  return date ? format(date, 'MMM yyyy') : monthId
 }

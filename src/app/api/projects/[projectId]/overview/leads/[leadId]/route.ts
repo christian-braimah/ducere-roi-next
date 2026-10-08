@@ -5,6 +5,7 @@ import { requireAuth } from '@/lib/server/auth'
 import { requireProjectOwnership } from '@/lib/server/projectOwnership'
 import { AppError } from '@/lib/server/AppError'
 import * as leadOutcomesRepo from '@/lib/server/firestore/leadOutcomes.repo'
+import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
 
 type Context = { params: Promise<{ projectId: string; leadId: string }> }
 
@@ -31,6 +32,10 @@ export const PATCH = withApi<Context>(async (request: NextRequest, { params }) =
   if (!parsed.success) {
     throw new AppError(400, parsed.error.issues[0]?.message ?? `outcome must be one of: ${LEAD_OUTCOMES.join(', ')}`)
   }
+
+  // The Warehouse Sync is the source of truth for prospects and clients.
+  const synced = await hubspotService.warehouseStatusFor(leadId)
+  if (synced) throw new AppError(409, `This lead's status (${synced}) comes from the Ducere Portal and can't be changed here.`)
 
   const outcome = await leadOutcomesRepo.setOutcome(
     leadId,

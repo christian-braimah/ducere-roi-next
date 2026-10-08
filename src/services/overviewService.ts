@@ -9,6 +9,10 @@ export type Lead = {
   createdAt: string | null
   source: string | null
   outcome: string
+  /** Set by the Warehouse Sync, so it can't be changed in the portal. */
+  statusFromWarehouse: boolean
+  /** The matched Ducere Portal record, if any. */
+  portal: PortalRecord | null
   outcomeUpdatedBy: string | null
   outcomeUpdatedAt: string | null
 }
@@ -136,6 +140,17 @@ export async function setLeadOutcome(
   })
 }
 
+export type PortalRecord = {
+  status: string
+  /** Confirmed by the portal's tags, or HubSpot's Lifecycle Stage alone. */
+  statusFrom: 'portal' | 'lifecycle'
+  advisor: string | null
+  tags: string[]
+  syncedAt: string | null
+  /** 'none' when the lead is the portal record itself. */
+  matchedOn: 'email' | 'phone' | 'name' | 'none'
+}
+
 // The Leads page's lead (see hubspot.service.ts's Lead).
 export type MonthLead = {
   id: string
@@ -148,7 +163,13 @@ export type MonthLead = {
   investableAssets: string | null
   referredBy: string | null
   addedByHand: boolean
+  /** Readable Record source detail 1 and traffic drill-downs. */
+  origin: { cameInThrough: string | null; trafficSource: string | null; trafficDetail: string | null }
   outcome: string
+  /** Set by the Warehouse Sync, so it can't be changed in the portal. */
+  statusFromWarehouse: boolean
+  /** The matched Ducere Portal record: its own status (Prospect or Client), advisor and tags. */
+  portal: PortalRecord | null
   outcomeReason: string | null
   outcomeUpdatedBy: string | null
   outcomeUpdatedAt: string | null

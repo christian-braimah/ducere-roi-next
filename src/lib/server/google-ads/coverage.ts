@@ -15,7 +15,7 @@ export function coverageOf(range: { from: string; to: string }, coverage: Covera
 }
 
 function display(iso: string): string {
-  return format(parseISO(iso), 'MMM-dd-yyyy')
+  return format(parseISO(iso), 'MMM dd yyyy')
 }
 
 export function partialCoverageNote(coverage: Coverage): string {
