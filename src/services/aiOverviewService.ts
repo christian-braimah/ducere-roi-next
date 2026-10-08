@@ -3,9 +3,10 @@ import type { AiOverview, OverviewGranularity } from '@/lib/aiOverview/types'
 
 export type { AiOverview, OverviewGranularity }
 
-function overviewPath(projectId: string, year: number, granularity: OverviewGranularity): string {
+// `focus` picks a month ('2026-09') or quarter ('2026-Q3') other than the latest.
+function overviewPath(projectId: string, year: number, granularity: OverviewGranularity, focus?: string): string {
   const query = granularity === 'month' ? 'granularity=month' : `year=${year}`
-  return `/api/projects/${projectId}/overview/ai?${query}`
+  return `/api/projects/${projectId}/overview/ai?${query}${focus ? `&focus=${focus}` : ''}`
 }
 
 // The quarterly overview for `year`, or with granularity 'month' the month
@@ -15,8 +16,9 @@ export async function getAiOverview(
   projectId: string,
   year: number,
   granularity: OverviewGranularity = 'quarter',
+  focus?: string,
 ): Promise<AiOverview> {
-  return apiFetch<AiOverview>(overviewPath(projectId, year, granularity), idToken)
+  return apiFetch<AiOverview>(overviewPath(projectId, year, granularity, focus), idToken)
 }
 
 export async function regenerateAiOverview(
@@ -24,8 +26,9 @@ export async function regenerateAiOverview(
   projectId: string,
   year: number,
   granularity: OverviewGranularity = 'quarter',
+  focus?: string,
 ): Promise<AiOverview> {
-  return apiFetch<AiOverview>(overviewPath(projectId, year, granularity), idToken, { method: 'POST' })
+  return apiFetch<AiOverview>(overviewPath(projectId, year, granularity, focus), idToken, { method: 'POST' })
 }
 
 // Saves the team's context notes for a quarter ('2026-Q3') or month

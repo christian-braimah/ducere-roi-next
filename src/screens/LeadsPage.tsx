@@ -26,6 +26,7 @@ import {
 import { toast } from 'sonner'
 import { formatDate, formatMonth } from '@/lib/formatDate'
 import { recentMonthIds, reportingToday } from '@/lib/monthRange'
+import { TRACKING_START_MONTH } from '@/lib/overviewPeriods'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -243,9 +244,6 @@ function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutc
   )
 }
 
-// The first month the Leads page lists, newest first from there.
-const FIRST_MONTH = '2026-09'
-
 // Qualified (or older In conversation) earlier leads show as Still talking.
 const asInProgress = (outcome: string) => (STILL_IN_PROGRESS.includes(outcome) ? 'Still talking' : outcome)
 
@@ -374,7 +372,7 @@ export default function LeadsPage() {
   const router = useRouter()
   const pathname = usePathname()
 
-  const months = useMemo(() => recentMonthIds(12).reverse().filter((id) => id >= FIRST_MONTH), [])
+  const months = useMemo(() => recentMonthIds(12).reverse().filter((id) => id >= TRACKING_START_MONTH), [])
   const requested = searchParams.get('month')
   const month = requested && months.includes(requested) ? requested : reportingToday().slice(0, 7)
 

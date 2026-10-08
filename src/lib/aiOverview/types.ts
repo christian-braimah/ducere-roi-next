@@ -13,6 +13,7 @@ export type QuarterStatus = 'complete' | 'inProgress' | 'notStarted'
 export type MetricKey =
   | 'investment'
   | 'mediaSpend'
+  | 'leads'
   | 'qualifiedLeads'
   | 'becameClient'
   | 'costPerLead'

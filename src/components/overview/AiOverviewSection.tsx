@@ -60,11 +60,20 @@ export function AiOverviewSection({
   projectId,
   year,
   granularity = 'quarter',
+  focus,
+  show = 'all',
+  children,
 }: {
   idToken: string
   projectId: string
   year: number
   granularity?: OverviewGranularity
+  /** A month ('2026-09') or quarter ('2026-Q3') to describe instead of the latest. */
+  focus?: string
+  /** 'table' shows only the quarter table (no AI card). */
+  show?: 'all' | 'table'
+  /** Shown between the AI card and the quarter table. */
+  children?: React.ReactNode
 }) {
   const [overview, setOverview] = useState<AiOverview | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -74,25 +83,25 @@ export function AiOverviewSection({
     let cancelled = false
     setOverview(null)
     setError(null)
-    getAiOverview(idToken, projectId, year, granularity)
+    getAiOverview(idToken, projectId, year, granularity, focus)
       .then((data) => !cancelled && setOverview(data))
       .catch((err) => !cancelled && setError(err instanceof Error ? err.message : 'Unable to load the AI overview'))
     return () => {
       cancelled = true
     }
-  }, [idToken, projectId, year, granularity])
+  }, [idToken, projectId, year, granularity, focus])
 
   const handleRegenerate = useCallback(async () => {
     setRegenerating(true)
     try {
-      setOverview(await regenerateAiOverview(idToken, projectId, year, granularity))
+      setOverview(await regenerateAiOverview(idToken, projectId, year, granularity, focus))
       toast.success('AI overview regenerated')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to regenerate the AI overview')
     } finally {
       setRegenerating(false)
     }
-  }, [idToken, projectId, year, granularity])
+  }, [idToken, projectId, year, granularity, focus])
 
   // Saving notes changes the overview's inputs, so fetching it again
   // regenerates the narrative with them (no Regenerate cooldown involved).
@@ -101,36 +110,38 @@ export function AiOverviewSection({
       await saveOverviewNotes(idToken, projectId, quarter, notes)
       setRegenerating(true)
       try {
-        setOverview(await getAiOverview(idToken, projectId, year, granularity))
+        setOverview(await getAiOverview(idToken, projectId, year, granularity, focus))
         toast.success('Notes saved; overview updated')
       } finally {
         setRegenerating(false)
       }
     },
-    [idToken, projectId, year, granularity],
+    [idToken, projectId, year, granularity, focus],
   )
 
-  if (error) {
-    return (
-      <Alert variant="destructive">
-        <CircleAlert />
-        <AlertTitle>Unable to load the AI overview</AlertTitle>
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
-    )
-  }
+  const card = error ? (
+    <Alert variant="destructive">
+      <CircleAlert />
+      <AlertTitle>Unable to load the AI overview</AlertTitle>
+      <AlertDescription>{error}</AlertDescription>
+    </Alert>
+  ) : !overview ? (
+    <AiOverviewSkeleton />
+  ) : (
+    <AiOverviewCard
+      overview={overview}
+      regenerating={regenerating}
+      onRegenerate={handleRegenerate}
+      onSaveNotes={handleSaveNotes}
+    />
+  )
 
-  if (!overview) return <AiOverviewSkeleton />
-
+  // The sections in between never wait on the AI.
   return (
     <>
-      <AiOverviewCard
-        overview={overview}
-        regenerating={regenerating}
-        onRegenerate={handleRegenerate}
-        onSaveNotes={handleSaveNotes}
-      />
-      {granularity === 'quarter' ? <QuarterComparison facts={overview.facts} /> : null}
+      {show === 'all' ? card : null}
+      {children}
+      {granularity === 'quarter' && overview ? <QuarterComparison facts={overview.facts} /> : null}
     </>
   )
 }

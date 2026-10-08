@@ -24,7 +24,7 @@ export const METRIC_GROUPS: { key: string; label: string; metrics: MetricKey[] }
   {
     key: 'leads',
     label: 'Leads & Cost',
-    metrics: ['investment', 'mediaSpend', 'qualifiedLeads', 'costPerLead', 'mediaCostPerLead', 'becameClient'],
+    metrics: ['leads', 'qualifiedLeads', 'becameClient', 'investment', 'mediaSpend', 'costPerLead', 'mediaCostPerLead'],
   },
 ]
 

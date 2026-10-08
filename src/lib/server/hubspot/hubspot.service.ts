@@ -663,35 +663,24 @@ function contactKeys(p: Record<string, string | null | undefined>): string[] {
 const splitTags = (tags?: string | null) => (tags ?? '').split(';').map((t) => t.trim()).filter(Boolean)
 
 export async function getWarehouseLookup(): Promise<WarehouseLookup> {
-  const client = createHubspotClient()
   const byKey = new Map<string, WarehouseMatch>()
   const add = (key: string | null, match: WarehouseMatch) => {
     // Became client outranks Qualified when two records share a key.
     if (key && byKey.get(key)?.status !== 'Became client') byKey.set(key, match)
   }
-  let after: string | undefined
-  do {
-    const { data } = await client.post('/crm/v3/objects/contacts/search', {
-      // Every synced record: a "prospect" tag counts whatever the Lifecycle Stage.
-      filterGroups: [{ filters: [{ propertyName: 'ducere_record_source', operator: 'HAS_PROPERTY' }] }],
-      properties: ['email', 'phone', 'mobilephone', 'firstname', 'lastname', 'lifecyclestage', 'ducere_tags', 'ducere_advisor', 'ducere_synced_at'],
-      limit: SEARCH_PAGE_LIMIT,
-      ...(after ? { after } : {}),
-    })
-    for (const { properties: p = {} } of (data.results ?? []) as ContactResult[]) {
-      const stage = portalStage(p)
-      if (!stage) continue
-      const status = WAREHOUSE_STATUSES[stage]
-      const match = (matchedOn: PortalRecord['matchedOn']) => ({ status, portal: portalRecord(p, matchedOn) })
-      add(emailKey(p.email) && `e:${emailKey(p.email)}`, match('email'))
-      add(phoneKey(p.phone) && `p:${phoneKey(p.phone)}`, match('phone'))
-      add(phoneKey(p.mobilephone) && `p:${phoneKey(p.mobilephone)}`, match('phone'))
-      const name = nameKey([p.firstname, p.lastname].filter(Boolean).join(' '))
-      // A first name alone is too common to match on.
-      if (name?.includes(' ')) add(`n:${name}`, match('name'))
-    }
-    after = data.paging?.next?.after
-  } while (after)
+  // Every synced record: a "prospect" tag counts whatever the Lifecycle Stage.
+  for (const { properties: p = {} } of await searchPortalRecords({ propertyName: 'createdate', operator: 'HAS_PROPERTY' })) {
+    const stage = portalStage(p)
+    if (!stage) continue
+    const status = WAREHOUSE_STATUSES[stage]
+    const match = (matchedOn: PortalRecord['matchedOn']) => ({ status, portal: portalRecord(p, matchedOn) })
+    add(emailKey(p.email) && `e:${emailKey(p.email)}`, match('email'))
+    add(phoneKey(p.phone) && `p:${phoneKey(p.phone)}`, match('phone'))
+    add(phoneKey(p.mobilephone) && `p:${phoneKey(p.mobilephone)}`, match('phone'))
+    const name = nameKey([p.firstname, p.lastname].filter(Boolean).join(' '))
+    // A first name alone is too common to match on.
+    if (name?.includes(' ')) add(`n:${name}`, match('name'))
+  }
 
   return (contact) => {
     const keys = [
@@ -788,7 +777,34 @@ export async function getLeads(
 }
 
 // Every non-synced contact matching `filter`, all pages, newest first.
-async function searchLeadContacts(filter: Record<string, string>): Promise<ContactResult[]> {
+// HubSpot contact searches are cached briefly: one page load (and the
+// sidebar's count) runs several of the same searches, and each takes a
+// second or more. Statuses come from Firestore and are always fresh; adding
+// a lead clears the cache.
+const SEARCH_CACHE_MS = 2 * 60_000
+const searchCache = new Map<string, { at: number; results: Promise<ContactResult[]> }>()
+
+function cachedSearch(kind: string, filter: Record<string, string>, run: () => Promise<ContactResult[]>): Promise<ContactResult[]> {
+  const key = `${kind}:${JSON.stringify(filter)}`
+  const hit = searchCache.get(key)
+  if (hit && Date.now() - hit.at < SEARCH_CACHE_MS) return hit.results
+  const results = run().catch((err) => {
+    searchCache.delete(key)
+    throw err
+  })
+  searchCache.set(key, { at: Date.now(), results })
+  return results
+}
+
+export function clearContactCache() {
+  searchCache.clear()
+}
+
+function searchLeadContacts(filter: Record<string, string>): Promise<ContactResult[]> {
+  return cachedSearch('leads', filter, () => fetchLeadContacts(filter))
+}
+
+async function fetchLeadContacts(filter: Record<string, string>): Promise<ContactResult[]> {
   const client = createHubspotClient()
   const results: ContactResult[] = []
   let after: string | undefined
@@ -898,7 +914,11 @@ export async function getPortalLeads({ from, to }: { from: string; to: string })
 }
 
 // Synced records matching `filter`, all pages, newest first.
-async function searchPortalRecords(filter: Record<string, string>): Promise<ContactResult[]> {
+function searchPortalRecords(filter: Record<string, string>): Promise<ContactResult[]> {
+  return cachedSearch('portal', filter, () => fetchPortalRecords(filter))
+}
+
+async function fetchPortalRecords(filter: Record<string, string>): Promise<ContactResult[]> {
   const client = createHubspotClient()
   const records: ContactResult[] = []
   let after: string | undefined
@@ -978,6 +998,7 @@ export async function createLeadContact(input: {
   if (input.advisor) properties.ducere_advisor = input.advisor
   try {
     const { data } = await client.post('/crm/v3/objects/contacts', { properties })
+    clearContactCache()
     return { id: String(data.id) }
   } catch (err) {
     const status = (err as { response?: { status?: number; data?: { message?: string } } }).response?.status

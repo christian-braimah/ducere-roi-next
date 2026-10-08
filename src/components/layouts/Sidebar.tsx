@@ -1,11 +1,13 @@
 'use client'
 
-import { Suspense, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { ChevronsUpDown, Globe, LayoutDashboard, LogOut, Mail, Megaphone, Share2, Users, Video } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import { useProject } from '@/context/ProjectContext'
+import { getAwaitingCount } from '@/services/overviewService'
 import { DucereLogo } from '@/components/brand/DucereLogo'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -27,6 +29,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarSeparator,
@@ -39,6 +42,8 @@ type NavEntry = {
   end?: boolean
   /** Carries the current ?from=&to= date range along (see useUrlDateRange). */
   sharesPeriod?: boolean
+  /** A count shown beside the label, e.g. leads awaiting review. */
+  badge?: number
 }
 
 // The firm-wide pages, then each marketing channel under a "Channels" heading.
@@ -73,9 +78,37 @@ function NavItems({ items, pathname, query }: { items: NavEntry[]; pathname: str
             </Link>
           }
         />
+        {item.badge ? (
+          <SidebarMenuBadge
+            aria-label={`${item.badge} awaiting review`}
+            className="top-2 right-2 rounded-full bg-caution px-1.5 text-white peer-data-active/menu-button:text-white"
+          >
+            {item.badge}
+          </SidebarMenuBadge>
+        ) : null}
       </SidebarMenuItem>
     )
   })
+}
+
+// This month's leads awaiting review, for the Leads badge. Refreshed on
+// every page change, so it drops as leads are reviewed.
+function useAwaitingCount(pathname: string): number {
+  const { idToken } = useAuth()
+  const { currentProject } = useProject()
+  const [count, setCount] = useState(0)
+  const projectId = currentProject?.id
+  useEffect(() => {
+    if (!idToken || !projectId) return
+    let cancelled = false
+    getAwaitingCount(idToken, projectId)
+      .then((result) => !cancelled && setCount(result.count))
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [idToken, projectId, pathname])
+  return count
 }
 
 // Reads the range from the URL. useSearchParams needs a Suspense boundary
@@ -104,6 +137,8 @@ export default function Sidebar() {
   const pathname = usePathname() ?? '/'
   const router = useRouter()
   const email = user?.email ?? ''
+  const awaiting = useAwaitingCount(pathname)
+  const navItems = mainItems.map((item) => (item.to === '/leads' ? { ...item, badge: awaiting } : item))
 
   async function handleLogout() {
     await signOut()
@@ -124,7 +159,7 @@ export default function Sidebar() {
 
       <SidebarContent>
         <SidebarGroup className="px-3 pt-5 pb-3">
-          <NavGroup items={mainItems} pathname={pathname} />
+          <NavGroup items={navItems} pathname={pathname} />
         </SidebarGroup>
         <SidebarSeparator className="mx-3" />
         <SidebarGroup className="px-3 pt-3 pb-5">

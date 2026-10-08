@@ -1,5 +1,6 @@
 import { apiFetch } from './apiClient'
-import type { MonthFunnel } from '@/lib/leadFunnel'
+import type { PeriodFunnel } from '@/lib/leadFunnel'
+import type { OverviewPeriod } from '@/lib/overviewPeriods'
 
 export type Lead = {
   id: string
@@ -204,7 +205,12 @@ export async function addLead(idToken: string, projectId: string, lead: NewLead)
   })
 }
 
-// GET /api/projects/:projectId/overview/funnel
-export async function getMonthFunnel(idToken: string, projectId: string): Promise<MonthFunnel> {
-  return apiFetch<MonthFunnel>(`/api/projects/${projectId}/overview/funnel`, idToken)
+// GET /api/projects/:projectId/overview/funnel?kind=&key=
+export async function getPeriodFunnel(idToken: string, projectId: string, period: OverviewPeriod): Promise<PeriodFunnel> {
+  return apiFetch<PeriodFunnel>(`/api/projects/${projectId}/overview/funnel?kind=${period.kind}&key=${period.key}`, idToken)
+}
+
+// GET /api/projects/:projectId/leads/awaiting — this month's leads awaiting review.
+export async function getAwaitingCount(idToken: string, projectId: string): Promise<{ month: string; count: number }> {
+  return apiFetch<{ month: string; count: number }>(`/api/projects/${projectId}/leads/awaiting`, idToken)
 }
