@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { BarChart3, CircleAlert, CircleCheck, CircleDot } from 'lucide-react'
 import { Bar, BarChart, LabelList, XAxis, YAxis } from 'recharts'
@@ -37,15 +37,20 @@ function comparedWith(funnel: PeriodFunnel): string | null {
 export function usePeriodFunnel(idToken: string | null, projectId: string | null, period: OverviewPeriod) {
   const [funnel, setFunnel] = useState<PeriodFunnel | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Only the latest request may update the page: switching periods quickly
+  // mustn't let an older, slower response overwrite the newer one.
+  const latestRequest = useRef(0)
   const { kind, key } = period
 
   const load = useCallback(async () => {
     if (!idToken || !projectId) return
+    const request = ++latestRequest.current
     setError(null)
     try {
-      setFunnel(await getPeriodFunnel(idToken, projectId, { kind, key }))
+      const data = await getPeriodFunnel(idToken, projectId, { kind, key })
+      if (request === latestRequest.current) setFunnel(data)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load leads')
+      if (request === latestRequest.current) setError(err instanceof Error ? err.message : 'Unable to load leads')
     }
   }, [idToken, projectId, kind, key])
 
@@ -54,7 +59,7 @@ export function usePeriodFunnel(idToken: string | null, projectId: string | null
     load()
   }, [load])
 
-  // Ignore a response for a period no longer shown.
+  // Until the new period's figures arrive, show nothing rather than the last period's.
   const current = funnel && funnel.period.kind === kind && funnel.period.key === key ? funnel : null
   return { funnel: current, error, reload: load }
 }
@@ -178,7 +183,7 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
   )
 }
 
-export function WhatItCost({ funnel, action }: { funnel: PeriodFunnel; action?: React.ReactNode }) {
+export function WhatItCost({ funnel }: { funnel: PeriodFunnel }) {
   const { current, prior, googleAds: ads } = funnel.cost
   const noSpend = current.spend == null
   const priorLabel = funnel.comparison ? (funnel.period.kind === 'month' ? firstWord(funnel.comparison.label) : funnel.comparison.label) : null
@@ -234,7 +239,6 @@ export function WhatItCost({ funnel, action }: { funnel: PeriodFunnel; action?: 
             suppressed={current.costPerClient == null}
           />
         </section>
-        {action}
       </CardContent>
     </Card>
   )

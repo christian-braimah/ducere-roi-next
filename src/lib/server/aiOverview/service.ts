@@ -199,9 +199,10 @@ async function latestQuarterKey(year: number, today: string): Promise<string> {
   const pending = pendingQuarter(today)
   const quarters = [1, 2, 3, 4].filter((q) => quarterRange(year, q).from <= today)
   const current = quarters[quarters.length - 1] ?? 1
-  const inCurrentYear = Number(today.slice(0, 4)) === year
-  const quarter = inCurrentYear && pending?.year === year && pending.quarter === current ? Math.max(current - 1, 1) : current
-  return `${year}-Q${quarter}`
+  // Too early to compare the current quarter: the latest is the one before
+  // (last year's Q4 in early January).
+  if (pending?.year === year && pending.quarter === current) return current > 1 ? `${year}-Q${current - 1}` : `${year - 1}-Q4`
+  return `${year}-Q${current}`
 }
 
 // A quarter other than the latest, in its own document ('2026-Q2'). Same

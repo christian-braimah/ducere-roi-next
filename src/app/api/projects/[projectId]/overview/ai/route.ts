@@ -26,7 +26,8 @@ function parseFocus(request: NextRequest, granularity: 'quarter' | 'month'): str
   if (!focus) return undefined
   const valid = granularity === 'month' ? /^\d{4}-(0[1-9]|1[0-2])$/.test(focus) : /^\d{4}-Q[1-4]$/.test(focus)
   if (!valid) throw new AppError(400, `focus must look like ${granularity === 'month' ? '2026-09' : '2026-Q3'}`)
-  if (focus > todayIso().slice(0, 7) && granularity === 'month') throw new AppError(400, `${focus} hasn't started yet`)
+  const starts = granularity === 'month' ? focus : `${focus.slice(0, 4)}-${String((Number(focus.slice(-1)) - 1) * 3 + 1).padStart(2, '0')}`
+  if (starts > todayIso().slice(0, 7)) throw new AppError(400, `${focus} hasn't started yet`)
   return focus
 }
 

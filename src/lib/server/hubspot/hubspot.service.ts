@@ -769,9 +769,10 @@ export async function getLeads(
   const fetched = new Set(results.map((r) => r.id))
   const handAdded = Object.values(outcomes).filter((o) => o.details && inMonth(o.details.firstContactDate))
   const missing = handAdded.map((o) => o.id).filter((id) => !fetched.has(id))
-  if (missing.length > 0) results.push(...(await readContacts(missing)))
+  // A new array: `results` is the cached search, shared with other callers.
+  const contacts = missing.length > 0 ? [...results, ...(await readContacts(missing))] : results
 
-  return toLeads(results, outcomes, lookup)
+  return toLeads(contacts, outcomes, lookup)
     .filter((lead) => !lead.addedByHand || inMonth((lead.createdAt ?? '').slice(0, 10)))
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
 }
@@ -784,6 +785,7 @@ export async function getLeads(
 const SEARCH_CACHE_MS = 2 * 60_000
 const searchCache = new Map<string, { at: number; results: Promise<ContactResult[]> }>()
 
+// Callers share the cached array, so they must never modify it.
 function cachedSearch(kind: string, filter: Record<string, string>, run: () => Promise<ContactResult[]>): Promise<ContactResult[]> {
   const key = `${kind}:${JSON.stringify(filter)}`
   const hit = searchCache.get(key)
