@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { BarChart3, CircleAlert, CircleCheck, CircleDot } from 'lucide-react'
-import { Bar, BarChart, LabelList, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from 'recharts'
 import type { FunnelMonth, PeriodFunnel } from '@/lib/leadFunnel'
 import { compareMetric } from '@/lib/compare'
 import { formatDate } from '@/lib/formatDate'
@@ -19,8 +19,6 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 const money = (value: number | null) => (value == null ? '—' : usd.format(value))
 const firstWord = (label: string) => label.split(' ')[0]
-const monthShort = (id: string) =>
-  new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' }).format(new Date(`${id}-01T00:00:00Z`))
 
 // "vs August", "vs Q3 2026", or "vs Sep 01 – Sep 08" while the period runs.
 function comparedWith(funnel: PeriodFunnel): string | null {
@@ -75,8 +73,9 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
       <CardHeader>
         <CardTitle>From Lead to Client</CardTitle>
         <CardDescription>
-          {period.kind === 'all' ? 'Every lead since tracking began' : `${period.label} leads`}
+          {period.kind === 'all' ? 'Every lead since the first one in HubSpot' : `${period.label} leads`}
           {period.inProgress ? ' so far' : ''}, followed until they sign
+          {funnel.reviewed ? '' : '. Advisor review began September 2026, so earlier leads only count as qualified or clients where the Ducere Portal matched them'}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
@@ -98,7 +97,7 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
             label="Qualified"
             value={String(current.qualified)}
             helper={share == null ? 'No leads yet' : `${share}% of leads`}
-            change={change(current.qualified, prior?.qualified)}
+            change={funnel.reviewedComparison ? change(current.qualified, prior?.qualified) : null}
             comparedWith={versus}
           />
           <StatCard label="Became Client" value={String(current.becameClient)} helper="Signing usually takes months" />
@@ -215,7 +214,7 @@ const chartConfig = {
   rest: { label: 'Leads', color: 'var(--muted-foreground)' },
 } satisfies ChartConfig
 
-type ChartPoint = FunnelMonth & { name: string; rest: number; label: string }
+type ChartPoint = FunnelMonth & { rest: number; barLabel: string; faded: boolean }
 
 // Leads by the month they arrived: the qualified share drawn inside each
 // month's bar, with clients won (credited to the arrival month) beneath.
@@ -223,12 +222,22 @@ export function LeadsByMonth({ funnel }: { funnel: PeriodFunnel }) {
   if (funnel.byMonth.length === 0) return null
   const data: ChartPoint[] = funnel.byMonth.map((m) => ({
     ...m,
-    name: monthShort(m.month),
     rest: Math.max(m.leads - m.qualified, 0),
-    label: `${m.leads} · ${m.qualified}`,
+    barLabel: `${m.leads} · ${m.qualified}`,
+    // Months outside the chosen period, or before advisor review, are drawn lighter.
+    faded: !m.inPeriod || !m.reviewed,
   }))
+  const { period } = funnel
   const title =
-    funnel.period.kind === 'all' ? 'Since Tracking Began' : `${funnel.period.label} by Month`
+    period.kind === 'all'
+      ? 'All Time by Month'
+      : period.kind === 'quarter'
+        ? `12 Months to ${period.label}`
+        : period.key === 'last12'
+          ? 'Last 12 Months'
+          : `${period.label} by Month`
+  const hasUnreviewed = data.some((m) => !m.reviewed)
+  const hasOutside = data.some((m) => !m.inPeriod)
 
   return (
     <Card>
@@ -248,7 +257,7 @@ export function LeadsByMonth({ funnel }: { funnel: PeriodFunnel }) {
         <ChartContainer config={chartConfig} className="h-56 w-full" aria-label="Leads and qualified leads by month">
           <BarChart data={data} margin={{ top: 20, right: 8, left: 8, bottom: 0 }} barCategoryGap="30%">
             <XAxis
-              dataKey="name"
+              dataKey="label"
               tickLine={false}
               axisLine={false}
               height={44}
@@ -271,7 +280,10 @@ export function LeadsByMonth({ funnel }: { funnel: PeriodFunnel }) {
                 if (!point) return null
                 return (
                   <div className="grid min-w-40 gap-1 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl">
-                    <div className="font-medium">{point.name}</div>
+                    <div className="font-medium">
+                      {point.label}
+                      {point.reviewed ? '' : ' · before advisor review'}
+                    </div>
                     {[
                       ['Leads', point.leads],
                       ['Qualified', point.qualified],
@@ -286,22 +298,26 @@ export function LeadsByMonth({ funnel }: { funnel: PeriodFunnel }) {
                 )
               }}
             />
-            <Bar dataKey="qualified" stackId="leads" fill="var(--color-qualified)" maxBarSize={48} isAnimationActive={false} />
-            <Bar
-              dataKey="rest"
-              stackId="leads"
-              fill="var(--color-rest)"
-              fillOpacity={0.3}
-              radius={[4, 4, 0, 0]}
-              maxBarSize={48}
-              isAnimationActive={false}
-            >
-              <LabelList dataKey="label" position="top" offset={6} className="fill-foreground text-xs tabular-nums" />
+            <Bar dataKey="qualified" stackId="leads" fill="var(--color-qualified)" maxBarSize={48} isAnimationActive={false}>
+              {data.map((m) => (
+                <Cell key={m.month} fillOpacity={m.faded ? 0.4 : 1} />
+              ))}
+            </Bar>
+            <Bar dataKey="rest" stackId="leads" fill="var(--color-rest)" radius={[4, 4, 0, 0]} maxBarSize={48} isAnimationActive={false}>
+              {data.map((m) => (
+                <Cell key={m.month} fillOpacity={m.faded ? 0.15 : 0.3} />
+              ))}
+              <LabelList dataKey="barLabel" position="top" offset={6} className="fill-foreground text-xs tabular-nums" />
             </Bar>
           </BarChart>
         </ChartContainer>
         <p className="mt-2 text-xs text-muted-foreground">
-          Each bar is labelled leads · qualified. Recent months keep gaining clients as leads sign.
+          Each bar is labelled leads · qualified.
+          {hasOutside ? ` Lighter bars are the months before ${period.label}, for context.` : ''}
+          {hasUnreviewed
+            ? ' Before September 2026 there was no advisor review, so those months only show leads the Ducere Portal later matched as qualified or clients.'
+            : ''}{' '}
+          Recent months keep gaining clients as leads sign.
         </p>
       </CardContent>
     </Card>
@@ -315,7 +331,9 @@ export function PeriodTotals({ funnel }: { funnel: PeriodFunnel }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{period.kind === 'all' ? 'All Time at a Glance' : `${period.label} at a Glance`}</CardTitle>
+        <CardTitle>
+          {period.kind === 'all' ? 'All Time' : period.key === 'last12' ? 'Last 12 Months' : period.label} at a Glance
+        </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-6 md:grid-cols-[1fr_minmax(0,18rem)]">
         <ul className="flex flex-col gap-4">
@@ -327,7 +345,7 @@ export function PeriodTotals({ funnel }: { funnel: PeriodFunnel }) {
                 {current.becameClient === 1 ? 'client' : 'clients'}
               </p>
               <p className="text-sm text-muted-foreground">
-                {months} {months === 1 ? 'month' : 'months'} of advisor-reviewed leads; {current.awaiting} still awaiting review.
+                Across {months} {months === 1 ? 'month' : 'months'}; {current.awaiting} still awaiting review.
               </p>
             </div>
           </li>
@@ -344,9 +362,15 @@ export function PeriodTotals({ funnel }: { funnel: PeriodFunnel }) {
         </ul>
         <div className="flex flex-col gap-2 border-t pt-4 text-sm text-muted-foreground md:border-t-0 md:border-l md:pt-0 md:pl-6">
           <p className="text-xs font-medium tracking-wide uppercase">Data notes</p>
-          <p>Lead tracking began September 2026; earlier months aren&apos;t counted.</p>
-          <p>Comparisons with the year before start once a full year is tracked.</p>
-          {period.inProgress || period.kind === 'all' ? <p>The current month is still open, so totals may change.</p> : null}
+          <p>Leads go back to the first one in HubSpot, in September 2025.</p>
+          <p>
+            Advisor review began September 2026. Before then, a lead only counts as qualified or a client where the
+            Ducere Portal later matched it.
+          </p>
+          <p>Imported lists, such as outreach lists, aren&apos;t counted as leads.</p>
+          {period.inProgress || period.kind === 'all' || period.key === 'last12' ? (
+            <p>The current month is still open, so totals may change.</p>
+          ) : null}
         </div>
       </CardContent>
     </Card>
@@ -444,12 +468,12 @@ export function CloseChecklist({
 }
 
 const DEFINITIONS: [string, string][] = [
-  ['Lead', 'any inbound enquiry with a name and an email or phone number, counted automatically from HubSpot. Ducere Portal records and entries marked "Not a lead" are left out.'],
+  ['Lead', 'any inbound enquiry with a name and an email or phone number, counted automatically from HubSpot. Ducere Portal records, imported lists and entries marked "Not a lead" are left out.'],
   ['Source', 'Google Ads when an ad brought them in; otherwise Form (the website form), Zoom (webinar registration) or Other (n8n, added by hand, imports).'],
   ['Qualified', 'marked Qualified or Became client on the Leads page, or a Prospect or Client in the Ducere Portal. The written standard is Rick’s to define, e.g. investable assets and fit.'],
   ['Became client', 'signed an advisory agreement: marked on the Leads page or a Client in the Ducere Portal, credited to the month the lead first arrived.'],
   ['Cost', 'Google Ads spend in the period, divided by the leads Google Ads brought in.'],
-  ['Periods', 'every period uses the same rules, so a quarter always equals the sum of its months. Tracking began September 2026.'],
+  ['Periods', 'every period uses the same rules, so a quarter always equals the sum of its months. Leads go back to September 2025; advisor review began September 2026, so qualified and clients are only compared between reviewed periods.'],
 ]
 
 // What the funnel's terms mean, shown at the foot of the Overview.

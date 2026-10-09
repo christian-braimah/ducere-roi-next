@@ -22,6 +22,7 @@ import {
 import {
   defaultPeriod,
   isValidPeriod,
+  LAST_12_MONTHS,
   PERIOD_KINDS,
   periodOptions,
   type OverviewPeriod,
@@ -92,8 +93,8 @@ function formatCurrency(value: number) {
 const PERIOD_INTROS: Record<PeriodKind, string> = {
   month: 'What the month cost, and which of its leads became clients. Compared with the month before.',
   quarter: 'The quarter at a glance, its leads and cost, and every metric quarter by quarter this year.',
-  year: 'The year so far: totals, leads by month, and every metric quarter by quarter.',
-  all: 'Everything since lead tracking began in September 2026.',
+  year: 'The last 12 months or a calendar year: totals, leads by month, and every metric quarter by quarter.',
+  all: 'Everything since the first lead in HubSpot (September 2025).',
 }
 
 const emptyChannelSnapshot: ChannelSnapshot = {
@@ -682,7 +683,8 @@ export default function DashboardPage() {
                 <AiOverviewSection
                   idToken={idToken}
                   projectId={currentProject.id}
-                  year={Number((period.kind === 'year' ? period.key : reportingToday()).slice(0, 4))}
+                  // The quarter table shows a calendar year: the chosen one, else this year.
+                  year={Number((period.kind === 'year' && period.key !== LAST_12_MONTHS ? period.key : reportingToday()).slice(0, 4))}
                   show="table"
                 >
                   {funnelSections}

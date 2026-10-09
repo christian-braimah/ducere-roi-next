@@ -9,12 +9,22 @@ import * as leadOutcomesRepo from './firestore/leadOutcomes.repo'
 import { amountEntered, costPer } from './metrics'
 import { todayIso } from './quarters'
 import { monthRangeFromId, previousPeriodId } from '@/lib/monthRange'
-import { comparisonRange, monthsInRange, periodRange, TRACKING_START_MONTH, type OverviewPeriod } from '@/lib/overviewPeriods'
+import {
+  chartMonths,
+  comparisonRange,
+  HISTORY_START_MONTH,
+  monthsInRange,
+  periodRange,
+  TRACKING_START_MONTH,
+  wasReviewed,
+  type OverviewPeriod,
+} from '@/lib/overviewPeriods'
 import { AWAITING_REVIEW, NOT_A_LEAD, STILL_IN_PROGRESS } from '@/lib/leadSources'
 import {
   FUNNEL_SOURCES,
   type FunnelCost,
   type FunnelCounts,
+  type FunnelMonth,
   type FunnelSource,
   type PeriodFunnel,
 } from '@/lib/leadFunnel'
@@ -104,6 +114,37 @@ export async function countLeads(range: DateRange): Promise<FunnelCounts> {
   return counts((await hubspotService.getLeads(range)).filter(isLead))
 }
 
+const shortMonth = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' })
+const monthName = (id: string) => shortMonth.format(new Date(`${id}-01T00:00:00Z`))
+// More bars than this read better as quarters.
+const MAX_MONTH_BARS = 24
+
+// The chart's bars: one per month (one per quarter past two years), with
+// whether each is in the chosen period and had advisor review.
+function chartBars(months: string[], leads: Lead[], range: DateRange): FunnelMonth[] {
+  if (months.length === 0) return []
+  const spansYears = months[0].slice(0, 4) !== months[months.length - 1].slice(0, 4)
+  const byQuarter = months.length > MAX_MONTH_BARS
+  const groups = new Map<string, string[]>()
+  for (const id of months) {
+    const key = byQuarter ? `${id.slice(0, 4)}-Q${Math.floor((Number(id.slice(5, 7)) - 1) / 3) + 1}` : id
+    groups.set(key, [...(groups.get(key) ?? []), id])
+  }
+  return [...groups.entries()].map(([key, ids]) => {
+    const inBar = counts(leads.filter((l) => ids.includes(createdOn(l).slice(0, 7))))
+    const year = `'${key.slice(2, 4)}`
+    return {
+      month: key,
+      label: byQuarter ? `${key.slice(5)} ${year}` : spansYears ? `${monthName(key)} ${year}` : monthName(key),
+      leads: inBar.leads,
+      qualified: inBar.qualified,
+      becameClient: inBar.becameClient,
+      inPeriod: ids.some((id) => id >= range.from.slice(0, 7) && id <= range.to.slice(0, 7)),
+      reviewed: ids.every((id) => id >= TRACKING_START_MONTH),
+    }
+  })
+}
+
 const fromSource = (leads: Lead[], source: FunnelSource) => leads.filter((l) => funnelSource(l) === source)
 
 export async function getPeriodFunnel(projectId: string, period: OverviewPeriod, today = todayIso()): Promise<PeriodFunnel> {
@@ -111,11 +152,14 @@ export async function getPeriodFunnel(projectId: string, period: OverviewPeriod,
   const compare = comparisonRange(period, today)
   // A month's clients column counts last month's leads, which have had longer to sign.
   const lastMonthId = period.kind === 'month' ? previousPeriodId(period.key) : null
-  const lastMonth = lastMonthId && lastMonthId >= TRACKING_START_MONTH ? monthRangeFromId(lastMonthId) : null
+  const lastMonth = lastMonthId && lastMonthId >= HISTORY_START_MONTH ? monthRangeFromId(lastMonthId) : null
+  const chart = chartMonths(period, today)
 
   const warehouse = await hubspotService.getWarehouseLookup()
   // One search from the earliest day needed, split up below.
-  const earliest = [range.from, compare?.from, lastMonth?.from].filter((d): d is string => Boolean(d)).sort()[0]
+  const earliest = [range.from, compare?.from, lastMonth?.from, chart[0] ? `${chart[0]}-01` : null]
+    .filter((d): d is string => Boolean(d))
+    .sort()[0]
   const [allLeads, currentSpend, priorSpend, outcomes] = await Promise.all([
     hubspotService.getLeads({ from: earliest, to: range.to }, warehouse),
     googleAdsSpend(projectId, range),
@@ -135,16 +179,11 @@ export async function getPeriodFunnel(projectId: string, period: OverviewPeriod,
   const googleAds = counts(fromSource(current, 'Google Ads'))
   const priorGoogleAds = prior ? counts(fromSource(prior, 'Google Ads')) : null
 
-  const byMonth =
-    period.kind === 'month'
-      ? []
-      : monthsInRange(range).map((month) => {
-          const inMonth = counts(current.filter((l) => createdOn(l).startsWith(month)))
-          return { month, leads: inMonth.leads, qualified: inMonth.qualified, becameClient: inMonth.becameClient }
-        })
+  const byMonth = chartBars(chart, leads, range)
 
   const staleBefore = Date.now() - STALE_AFTER_DAYS * 86_400_000
-  const checklist = outcomes
+  // Only a reviewed month has anything to close.
+  const checklist = outcomes && period.key >= TRACKING_START_MONTH
     ? {
         awaiting: counts(current).awaiting,
         staleInProgress: Object.values(outcomes).filter(
@@ -156,6 +195,8 @@ export async function getPeriodFunnel(projectId: string, period: OverviewPeriod,
   return {
     period: { kind: period.kind, key: period.key, label: range.label, from: range.from, to: range.to, inProgress: range.inProgress },
     comparison: compare ? { label: compare.label, from: compare.from, to: compare.to } : null,
+    reviewedComparison: Boolean(compare && wasReviewed(compare) && wasReviewed(range)),
+    reviewed: wasReviewed(range),
     current: counts(current),
     prior: prior ? counts(prior) : null,
     bySource,

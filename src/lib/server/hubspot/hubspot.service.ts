@@ -504,7 +504,7 @@ function toLeads(
     const p = result.properties || {}
     const name = [p.firstname, p.lastname].filter(Boolean).join(' ').trim()
     const phone = p.phone || p.mobilephone || null
-    const lead = isLead({ recordSource: p.ducere_record_source, lifecycleStage: p.lifecyclestage, name, email: p.email, phone })
+    const lead = isLead({ recordSource: p.ducere_record_source, createdBy: p.hs_object_source_label, lifecycleStage: p.lifecyclestage, name, email: p.email, phone })
     if (!lead) return []
     const outcome = outcomes[result.id]
     const details = outcome?.details
@@ -745,7 +745,7 @@ function leadKeySet(contacts: ContactResult[]): Set<string> {
   for (const { properties: p = {} } of contacts) {
     const name = [p.firstname, p.lastname].filter(Boolean).join(' ').trim()
     const phone = p.phone || p.mobilephone
-    if (!isLead({ recordSource: p.ducere_record_source, lifecycleStage: p.lifecyclestage, name, email: p.email, phone })) continue
+    if (!isLead({ recordSource: p.ducere_record_source, createdBy: p.hs_object_source_label, lifecycleStage: p.lifecyclestage, name, email: p.email, phone })) continue
     for (const key of contactKeys(p)) keys.add(key)
   }
   return keys

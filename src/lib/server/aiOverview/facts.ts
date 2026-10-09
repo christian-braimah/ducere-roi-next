@@ -37,7 +37,7 @@ import {
 import { amountEntered } from '../metrics'
 import { compareMetric } from '@/lib/compare'
 import { monthRangeFromId, previousPeriodId } from '@/lib/monthRange'
-import { TRACKING_START } from '@/lib/overviewPeriods'
+import { HISTORY_START, TRACKING_START } from '@/lib/overviewPeriods'
 import { countLeads } from '../leadFunnel.service'
 
 // Every source failure below is logged before it becomes a "—" in the
@@ -79,7 +79,7 @@ type MetricDef = {
 // How leads are counted (see leadFunnel.service.ts), and why qualified
 // leads are the number that matters.
 const LEAD_DEFINITION =
-  'An inbound enquiry with a name and an email or phone number (website form, Zoom webinar sign-up, ads), not a Ducere Portal record or one marked "Not a lead". Counted from September 2026, when advisor review began.'
+  'An inbound enquiry with a name and an email or phone number (website form, Zoom webinar sign-up, ads), not a Ducere Portal record, an imported list or one marked "Not a lead".'
 const QUALIFIED_LEAD_DEFINITION =
   'A lead an advisor marked Qualified or Became client, or that is a Prospect or Client in the Ducere Portal: someone worth a conversation, unlike raw form fills.'
 
@@ -234,18 +234,19 @@ async function collectRaw(
   if (sources.hubspot) {
     tasks.push(
       (async () => {
-        // Counted as the Overview's lead funnel counts them, from when advisor review began.
+        // Counted as the Overview's lead funnel counts them. Leads go back to
+        // the first one; qualified and clients only from when advisor review began.
+        const all = range.from < HISTORY_START ? { from: HISTORY_START, to: range.to } : range
+        raw.leads = all.from > all.to ? { value: null, note: 'Before the first lead in HubSpot' } : { value: (await countLeads(all)).leads }
         if (range.to < TRACKING_START) {
           const note = 'Review began September 2026'
-          raw.leads = { value: null, note }
           raw.qualifiedLeads = { value: null, note }
           raw.becameClient = { value: null, note }
           return
         }
-        const clipped = range.from < TRACKING_START ? { from: TRACKING_START, to: range.to } : range
-        const note = clipped !== range ? 'From September 2026, when review began' : undefined
-        const counted = await countLeads(clipped)
-        raw.leads = { value: counted.leads, note }
+        const reviewed = range.from < TRACKING_START ? { from: TRACKING_START, to: range.to } : range
+        const note = reviewed !== range ? 'From September 2026, when review began' : undefined
+        const counted = await countLeads(reviewed)
         raw.qualifiedLeads = { value: counted.qualified, note }
         raw.becameClient = { value: counted.becameClient, note }
       })().catch((err) => {
@@ -529,7 +530,7 @@ function dayCount(days: number): string {
 
 // Bump when the way raw figures are computed changes, so quarters frozen
 // under the old rules are recomputed.
-const RAW_VERSION = 14
+const RAW_VERSION = 15
 
 function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], inputsVersion: string): string {
   const relevant = months.map((m) => periodsById.get(m) ?? null)
