@@ -110,14 +110,14 @@ export default function AlertsPage() {
 
   if (projectLoading) {
     return (
-      <main className="mx-auto w-full max-w-3xl p-4 md:p-6">
+      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
         <Spinner />
       </main>
     )
   }
   if (!currentProject) {
     return (
-      <main className="mx-auto w-full max-w-3xl p-4 md:p-6">
+      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
         <p className="text-muted-foreground">Create a project on the Overview page to get started.</p>
       </main>
     )
@@ -126,7 +126,7 @@ export default function AlertsPage() {
   const alerts = query.data?.alerts ?? []
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-8 p-4 md:p-6">
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h2 className="text-xl font-semibold">Here&apos;s what needs attention</h2>
