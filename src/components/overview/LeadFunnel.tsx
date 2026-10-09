@@ -438,17 +438,17 @@ export function CloseChecklist({
 
       <ul className="flex flex-col divide-y rounded-lg border">
         {items.map((item) => (
-          <li key={item.key} className="flex items-center gap-3 px-3 py-2.5">
+          <li key={item.key} className="flex items-center gap-3 px-4 py-3.5">
             {item.done ? (
-              <CircleCheck className="size-4 shrink-0 text-positive" aria-hidden />
+              <CircleCheck className="size-5 shrink-0 text-positive" aria-hidden />
             ) : item.count != null ? (
-              <span className="min-w-4 text-center text-sm font-semibold text-caution tabular-nums">{item.count}</span>
+              <span className="min-w-5 text-center text-lg font-semibold text-caution tabular-nums">{item.count}</span>
             ) : (
-              <CircleDot className="size-4 shrink-0 text-caution" aria-hidden />
+              <CircleDot className="size-5 shrink-0 text-caution" aria-hidden />
             )}
             <span className={cn('flex-1 text-sm', item.done && 'text-muted-foreground')}>{item.label}</span>
             {!item.done && item.action ? (
-              <Button variant="outline" size="xs" nativeButton={false} render={<Link href={item.action.href} />}>
+              <Button variant="outline" size="sm" nativeButton={false} render={<Link href={item.action.href} />}>
                 {item.action.label}
                 <ArrowRight data-icon="inline-end" />
               </Button>
@@ -457,7 +457,7 @@ export function CloseChecklist({
         ))}
       </ul>
 
-      <Button type="button" variant={ready ? 'default' : 'outline'} disabled={!ready || closing} onClick={onClose}>
+      <Button type="button" size="lg" variant={ready ? 'default' : 'outline'} disabled={!ready || closing} onClick={onClose}>
         {closing ? <Spinner data-icon="inline-start" /> : null}
         Close {month}
       </Button>

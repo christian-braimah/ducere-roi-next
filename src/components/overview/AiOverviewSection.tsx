@@ -387,16 +387,8 @@ function AiOverviewCard({
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent className={cn('flex flex-col gap-6', aside && 'lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-10')}>
+      <CardContent className={cn('flex flex-col gap-6', aside && 'lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-10')}>
         <div className="flex flex-col gap-6">
-        {/* The comparison window, then the headline as an editorial sentence. */}
-        <div className="flex flex-col gap-1.5">
-          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            {facts.focus.label}
-            {facts.focus.toDate ? ' so far' : ''}, compared with {facts.focus.comparedTo}
-          </p>
-          <p className="font-serif text-2xl leading-snug font-medium text-balance">{narrative.headline}</p>
-        </div>
         {/* Gains on the left, worth watching on the right; stacked on narrow
             screens, and when a side column takes the room. */}
         <div className={cn('grid gap-6', !aside && 'md:grid-cols-2 md:gap-10')}>
@@ -443,7 +435,7 @@ function AiOverviewCard({
         </div>
         ) : null}
         </div>
-        {aside ? <div className="border-t pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">{aside}</div> : null}
+        {aside ? <div className="border-t pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-10">{aside}</div> : null}
       </CardContent>
     </Card>
   )
