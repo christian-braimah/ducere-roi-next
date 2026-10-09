@@ -114,7 +114,7 @@ export function QuarterComparison({ facts: source }: { facts: QuarterFacts }) {
     <Card>
       <Tabs defaultValue="table">
         <CardHeader>
-          <CardTitle>All Metrics, {facts.year}</CardTitle>
+          <CardTitle>All metrics, {facts.year}</CardTitle>
           <CardDescription>
             Changes compare {facts.focus.label}
             {facts.focus.toDate ? ' so far' : ''} with {facts.focus.comparedToDetail}.

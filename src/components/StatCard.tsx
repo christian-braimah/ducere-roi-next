@@ -1,7 +1,6 @@
 import type { MetricChange } from '@/lib/aiOverview/types'
 import { StatusPill } from '@/components/StatusPill'
 import { ChangeBadge } from '@/components/overview/ChangeBadge'
-import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import type { LucideIcon } from 'lucide-react'
 import { IconTile, type Tone } from '@/components/IconTile'
@@ -27,6 +26,8 @@ type StatCardProps = {
   /** An icon tile beside the label (see IconTile), saying what the figure is about. */
   icon?: LucideIcon
   iconTone?: Tone
+  /** 'filled' inside a section card (a soft fill, no border); 'card' on the page background. */
+  variant?: 'card' | 'filled'
 }
 
 const toneClass: Record<NonNullable<StatCardProps['tone']>, string> = {
@@ -46,47 +47,38 @@ export default function StatCard({
   comparedWith,
   icon,
   iconTone = 'neutral',
+  variant = 'card',
 }: StatCardProps) {
+  // A flat tile (after Remote): white with a faint border on the page, or a
+  // soft fill inside a section card, never a bordered card inside a card. Label, value, then the note and change: always in that order from
+  // the top, so values line up across a row whatever wraps below them.
   return (
-    <Card size="sm">
-      {/* flex-1 + justify-between keeps values aligned across a row when a
-          label wraps to two lines. */}
-      <CardHeader className="flex flex-1 flex-col justify-between">
-        {icon ? (
-          <div className="flex items-center gap-2">
-            <IconTile icon={icon} tone={iconTone} size="sm" />
-            <CardDescription>{label}</CardDescription>
-          </div>
-        ) : (
-          <CardDescription>{label}</CardDescription>
-        )}
-        {/* The figure is the point of the card: sized explicitly for small
-            cards too, since CardTitle shrinks to text-sm there. */}
-        <CardTitle
-          className={cn(
-            'text-2xl font-semibold tracking-tight tabular-nums group-data-[size=sm]/card:text-2xl',
-            suppressed && 'text-muted-foreground',
-          )}
-        >
-          {suppressed ? '—' : value}
-        </CardTitle>
-      </CardHeader>
-      {helper || status || change ? (
-        <CardFooter className="gap-2 text-xs">
-          {helper ? (
-            <span className={cn('flex-1', suppressed ? 'text-muted-foreground' : toneClass[tone])}>{helper}</span>
-          ) : (
-            <span className="flex-1" />
-          )}
+    <div
+      className={cn(
+        'flex flex-col gap-2 rounded-xl p-4',
+        variant === 'filled' ? 'bg-muted/50' : 'bg-card ring-1 ring-foreground/10',
+      )}
+    >
+      <div className="flex min-h-7 items-center gap-2">
+        {icon ? <IconTile icon={icon} tone={iconTone} size="sm" /> : null}
+        <span className="text-sm text-muted-foreground">{label}</span>
+        {status ? <StatusPill className="ml-auto">{status}</StatusPill> : null}
+      </div>
+      {/* The figure is the point of the tile. */}
+      <p className={cn('text-2xl font-semibold tracking-tight tabular-nums', suppressed && 'text-muted-foreground')}>
+        {suppressed ? '—' : value}
+      </p>
+      {helper || change ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           {change ? (
-            <span className="flex shrink-0 items-center gap-1.5">
+            <span className="flex items-center gap-1.5">
               <ChangeBadge change={change} />
               {comparedWith ? <span className="whitespace-nowrap text-muted-foreground">{comparedWith}</span> : null}
             </span>
           ) : null}
-          {status ? <StatusPill>{status}</StatusPill> : null}
-        </CardFooter>
+          {helper ? <span className={cn(suppressed ? 'text-muted-foreground' : toneClass[tone])}>{helper}</span> : null}
+        </div>
       ) : null}
-    </Card>
+    </div>
   )
 }

@@ -331,7 +331,7 @@ export default function SocialPage() {
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
         <Card>
           <CardHeader>
-            <CardTitle>Create a Project to Get Started</CardTitle>
+            <CardTitle>Create a project to get started</CardTitle>
             <CardDescription>
               Social analytics are tracked per project. Create your first project below.
             </CardDescription>
@@ -457,7 +457,7 @@ export default function SocialPage() {
             <>
               <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-label="LinkedIn summary">
                 <StatCard
-                  label="New Followers"
+                  label="New followers"
                   value={formatFigure(followers, formatNumber)}
                   suppressed={followers.value == null}
                   helper={followers.note ?? undefined}
@@ -466,7 +466,7 @@ export default function SocialPage() {
                   change={compareMetric(followers.value, followers.previous, 'count', 'upIsGood')}
                 />
                 <StatCard
-                  label="Page Views"
+                  label="Page views"
                   value={formatFigure(pageViews, formatNumber)}
                   suppressed={pageViews.value == null}
                   helper={
@@ -478,7 +478,7 @@ export default function SocialPage() {
                   change={compareMetric(pageViews.value, pageViews.previous, 'count', 'upIsGood')}
                 />
                 <StatCard
-                  label="Post Impressions"
+                  label="Post impressions"
                   value={formatFigure(impressions, formatNumber)}
                   suppressed={impressions.value == null}
                   helper={impressions.note ?? undefined}
@@ -487,7 +487,7 @@ export default function SocialPage() {
                   change={compareMetric(impressions.value, impressions.previous, 'count', 'upIsGood')}
                 />
                 <StatCard
-                  label="Engagement Rate"
+                  label="Engagement rate"
                   value={formatFigure(engagement, formatRate)}
                   suppressed={engagement.value == null}
                   helper={engagement.note ?? 'Likes, comments and reposts per impression'}
@@ -501,7 +501,7 @@ export default function SocialPage() {
                   )}
                 />
                 <StatCard
-                  label="Posts Published"
+                  label="Posts published"
                   value={formatFigure(published, formatNumber)}
                   suppressed={published.value == null}
                   helper={published.note ?? undefined}
@@ -510,7 +510,7 @@ export default function SocialPage() {
                   change={compareMetric(published.value, published.previous, 'count', 'upIsGood')}
                 />
                 <StatCard
-                  label="Top Follower Location"
+                  label="Top follower location"
                   value={topLocation ? topLocation.label : '—'}
                   suppressed={!topLocation}
                   helper={topLocation ? `${formatNumber(topLocation.count)} followers · as of last import` : undefined}
@@ -566,7 +566,7 @@ export default function SocialPage() {
       {hasAnyLinkedInImport && trend.points.length > 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle>LinkedIn Growth</CardTitle>
+            <CardTitle>LinkedIn growth</CardTitle>
             <CardDescription>
               {TREND_METRICS[trendMetric].label}, by {trend.granularity}.
             </CardDescription>

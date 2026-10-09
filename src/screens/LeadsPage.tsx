@@ -75,8 +75,8 @@ function StatusCell({ lead, children }: { lead: MonthLead; children: ReactNode }
 function OriginHeads() {
   return (
     <>
-      <TableHead>Record Source</TableHead>
-      <TableHead>Traffic Source</TableHead>
+      <TableHead>Record source</TableHead>
+      <TableHead>Traffic source</TableHead>
     </>
   )
 }
@@ -133,7 +133,7 @@ function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutc
 
 const recordSourceFilter: LeadFilter = {
   key: 'source',
-  label: 'Record Source',
+  label: 'Record source',
   valueOf: (lead) => [lead.origin.cameInThrough ?? 'Unknown'],
 }
 
@@ -146,7 +146,7 @@ const EARLIER_LEAD_FILTERS: LeadFilter[] = [
   { key: 'advisor', label: 'Advisor', valueOf: (lead) => [advisorOf(lead) ?? 'Not assigned'] },
   {
     key: 'from',
-    label: 'Status From',
+    label: 'Status from',
     valueOf: (lead) => [
       !lead.portal ? 'Set on Leads page' : lead.portal.statusFrom === 'portal' ? 'Ducere Portal' : 'HubSpot Lifecycle',
     ],
@@ -163,7 +163,7 @@ function EarlierLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: Save
           <TableHead>Lead</TableHead>
           <TableHead>Arrived</TableHead>
           <OriginHeads />
-          <TableHead>Where It Stands</TableHead>
+          <TableHead>Where it stands</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -212,17 +212,17 @@ function MonthCosts({ overview }: { overview: Overview }) {
     <div className="flex flex-col gap-6">
       <div className="grid gap-6 sm:grid-cols-3">
         <CostFigure
-          label="Google Ads Spend"
+          label="Google Ads spend"
           value={money(googleAds)}
           helper={inputs.googleAdsFromBigQuery != null ? 'Automatic, from BigQuery' : 'Entered on the Overview'}
         />
         <CostFigure
-          label="LinkedIn Ads Spend"
+          label="LinkedIn Ads spend"
           value={money(inputs.linkedinEntered ? inputs.linkedin : null)}
           helper="Entered on the Overview"
         />
         <CostFigure
-          label="Total Investment"
+          label="Total investment"
           value={money(inputs.investmentEntered ? inputs.investment : null)}
           helper="All-in, entered on the Overview"
         />
@@ -380,7 +380,7 @@ export default function LeadsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>1. {shortLabel} Leads</CardTitle>
+          <CardTitle>1. {shortLabel} leads</CardTitle>
           <CardAction>
             <AddLeadDialog onAdded={handleLeadAdded} />
           </CardAction>
@@ -403,7 +403,7 @@ export default function LeadsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>2. Earlier Leads Still in Progress</CardTitle>
+          <CardTitle>2. Earlier leads still in progress</CardTitle>
           <CardDescription>
             Qualified leads from past months that have not signed or said no, and every current prospect in the
             Ducere Portal. If a lead became a client, mark it here: the win is credited to the month it first arrived.
@@ -424,7 +424,7 @@ export default function LeadsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>3. {shortLabel} Costs</CardTitle>
+          <CardTitle>3. {shortLabel} costs</CardTitle>
           <CardDescription>Google Ads arrives automatically. Everything else is entered on the Overview.</CardDescription>
         </CardHeader>
         <CardContent>

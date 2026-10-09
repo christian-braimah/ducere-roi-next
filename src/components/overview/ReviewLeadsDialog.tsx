@@ -94,13 +94,13 @@ export function ReviewLeadsDialog({
   const copy =
     kind === 'awaiting'
       ? {
-          title: `Review ${month} Leads`,
+          title: `Review ${month} leads`,
           description: `${rows.length} ${rows.length === 1 ? 'lead is' : 'leads are'} awaiting review. Each status saves as soon as you pick it.`,
           progress: 'reviewed',
           pageHref: `/leads?month=${monthKey}&new.status=${encodeURIComponent('Not yet marked')}`,
         }
       : {
-          title: 'Update Earlier Leads',
+          title: 'Update earlier leads',
           description: `${rows.length} ${rows.length === 1 ? 'lead has' : 'leads have'} had no status change in 30 days. Confirm where each one stands.`,
           progress: 'updated',
           pageHref: `/leads?month=${monthKey}`,

@@ -231,11 +231,11 @@ function SearchTermsTable({ terms }: { terms: AdvertisingInsights['searchTerms']
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Search Term</TableHead>
+            <TableHead>Search term</TableHead>
             <TableHead>Spend</TableHead>
             <TableHead>Clicks</TableHead>
-            <TableHead>Cost / Click</TableHead>
-            <TableHead>Negative Candidate</TableHead>
+            <TableHead>Cost / click</TableHead>
+            <TableHead>Negative candidate</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -422,7 +422,7 @@ export default function AdsPage() {
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
         <Card>
           <CardHeader>
-            <CardTitle>Create a Project to Get Started</CardTitle>
+            <CardTitle>Create a project to get started</CardTitle>
             <CardDescription>
               Advertising insights are tracked per project. Create your first project below.
             </CardDescription>
@@ -470,7 +470,7 @@ export default function AdsPage() {
       {status === 'not-connected' ? (
         <Card>
           <CardHeader>
-            <CardTitle>Google Ads Isn&apos;t Configured</CardTitle>
+            <CardTitle>Google Ads isn&apos;t configured</CardTitle>
             <CardDescription>
               This app queries one account-wide BigQuery dataset (the output of BigQuery Data
               Transfer Service for Google Ads) set at deploy time, not a dataset ID entered here.
@@ -494,13 +494,14 @@ export default function AdsPage() {
           {/* Ad performance */}
           <Card>
             <CardHeader>
-              <CardTitle>Ad Performance</CardTitle>
+              <CardTitle>Ad performance</CardTitle>
               <CardDescription>Spend and clicks across all Google Ads campaigns.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-6">
               <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Advertising summary">
                 <StatCard
-                  label="Total Spend"
+                variant="filled"
+                  label="Total spend"
                   value={formatOrDash(totals?.spend ?? null, formatCurrency)}
                   helper={totals?.spendComplete === false ? 'Some months have no figure' : undefined}
                   tone="neutral"
@@ -508,6 +509,7 @@ export default function AdsPage() {
                   change={change('spend', (t) => t.spendComplete, 'usd', 'neutral')}
                 />
                 <StatCard
+                variant="filled"
                   label="Clicks"
                   value={formatOrDash(totals?.clicks ?? null, formatNumber)}
                   helper={totals?.clicksComplete === false ? 'Some months have no figure' : undefined}
@@ -516,14 +518,16 @@ export default function AdsPage() {
                   change={change('clicks', (t) => t.clicksComplete, 'count', 'upIsGood')}
                 />
                 <StatCard
-                  label="Cost per Click"
+                variant="filled"
+                  label="Cost per click"
                   value={formatOrDash(totals?.costPerClick ?? null, formatPreciseCurrency)}
                   tone="neutral"
                   comparedWith={compareLabel}
                   change={change('costPerClick', (t) => t.spendComplete && t.clicksComplete, 'usd', 'downIsGood')}
                 />
                 <StatCard
-                  label="Click-through Rate"
+                variant="filled"
+                  label="Click-through rate"
                   value={formatOrDash(totals?.clickThroughRate ?? null, formatRate)}
                   helper={totals?.impressions != null ? `${formatNumber(totals.impressions)} impressions` : undefined}
                   tone="neutral"
@@ -545,7 +549,7 @@ export default function AdsPage() {
           {/* Spend, clicks or cost per click over the selected range */}
           <Card>
             <CardHeader>
-              <CardTitle>Ad Trends</CardTitle>
+              <CardTitle>Ad trends</CardTitle>
               <CardDescription>
                 Google Ads {TREND_METRIC_LABEL[trendMetric].toLowerCase()}, by {insights.spendSeries.granularity}.
               </CardDescription>
@@ -637,7 +641,7 @@ export default function AdsPage() {
           {/* Campaign Inventory */}
           <Card>
             <CardHeader>
-              <CardTitle>Campaign Inventory</CardTitle>
+              <CardTitle>Campaign inventory</CardTitle>
               <CardDescription>Every campaign in the Google Ads export for this period.</CardDescription>
             </CardHeader>
             <CardContent>
@@ -649,7 +653,7 @@ export default function AdsPage() {
                     <TableHead>Spend</TableHead>
                     <TableHead>Impressions</TableHead>
                     <TableHead>Clicks</TableHead>
-                    <TableHead>Cost / Click</TableHead>
+                    <TableHead>Cost / click</TableHead>
                     <TableHead>Conversions</TableHead>
                     <TableHead>Sessions</TableHead>
                   </TableRow>
@@ -699,7 +703,7 @@ export default function AdsPage() {
           {/* Search Terms */}
           <Card>
             <CardHeader>
-              <CardTitle>Search Terms</CardTitle>
+              <CardTitle>Search terms</CardTitle>
               <CardDescription>Top search terms by spend.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-6">
@@ -713,7 +717,7 @@ export default function AdsPage() {
 
               <Alert>
                 <Info />
-                <AlertTitle>About &quot;Negative Candidate&quot;</AlertTitle>
+                <AlertTitle>About &quot;Negative candidate&quot;</AlertTitle>
                 <AlertDescription>
                   Flagged terms had meaningful spend/clicks with zero Ads-reported conversions — a
                   signal worth reviewing, not a verdict. Confirm before adding as a negative keyword.

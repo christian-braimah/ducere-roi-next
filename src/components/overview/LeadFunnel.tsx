@@ -87,7 +87,7 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>From Lead to Client</CardTitle>
+        <CardTitle>From lead to client</CardTitle>
         <CardDescription>
           {period.kind === 'all' ? 'Every lead since the first one in HubSpot' : `${period.label} leads`}
           {period.inProgress ? ' so far' : ''}, followed until they sign
@@ -97,6 +97,7 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
       <CardContent className="flex flex-col gap-6">
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Leads">
           <StatCard
+            variant="filled"
             label="Leads"
             icon={Users}
             iconTone="brand"
@@ -106,7 +107,8 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
             comparedWith={versus}
           />
           <StatCard
-            label="Reviewed by Advisor"
+            variant="filled"
+            label="Reviewed by advisor"
             icon={ListChecks}
             iconTone="brand"
             value={`${current.reviewed} of ${current.leads}`}
@@ -114,6 +116,7 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
             tone={current.awaiting > 0 ? 'warning' : 'neutral'}
           />
           <StatCard
+            variant="filled"
             label="Qualified"
             icon={BadgeCheck}
             iconTone="positive"
@@ -123,7 +126,8 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
             comparedWith={versus}
           />
           <StatCard
-            label="Became Client"
+            variant="filled"
+            label="Became client"
             icon={Handshake}
             iconTone="positive"
             value={String(current.becameClient)}
@@ -142,8 +146,8 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
                 <TableHead>Source</TableHead>
                 <TableHead className="text-right">Leads</TableHead>
                 <TableHead className="text-right">Qualified</TableHead>
-                <TableHead className="text-right">Not Qualified</TableHead>
-                <TableHead className="text-right">Awaiting Review</TableHead>
+                <TableHead className="text-right">Not qualified</TableHead>
+                <TableHead className="text-right">Awaiting review</TableHead>
                 <TableHead className="text-right">{funnel.clientsColumn.label}</TableHead>
               </TableRow>
             </TableHeader>
@@ -187,13 +191,14 @@ export function WhatItCost({ funnel }: { funnel: PeriodFunnel }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>What {funnel.period.kind === 'all' ? 'It Cost, All Time' : `${funnel.period.label} Cost`}</CardTitle>
+        <CardTitle>What {funnel.period.kind === 'all' ? 'It cost, all time' : `${funnel.period.label} cost`}</CardTitle>
         <CardDescription>Google Ads spend, against the leads Google Ads brought in</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Google Ads cost">
           <StatCard
-            label="Google Ads Spend"
+            variant="filled"
+            label="Google Ads spend"
             icon={Megaphone}
             value={money(current.spend)}
             helper={noSpend ? 'No Google Ads figure' : (current.note ?? `${ads.leads} Google Ads ${ads.leads === 1 ? 'lead' : 'leads'}`)}
@@ -203,14 +208,16 @@ export function WhatItCost({ funnel }: { funnel: PeriodFunnel }) {
             comparedWith={comparedWith(funnel)}
           />
           <StatCard
-            label="Cost per Lead"
+            variant="filled"
+            label="Cost per lead"
             icon={Tag}
             value={money(current.costPerLead)}
             helper={noSpend ? 'No spend' : ads.leads === 0 ? 'No Google Ads leads' : before(prior?.costPerLead, 'Spend ÷ Google Ads leads')}
             suppressed={current.costPerLead == null}
           />
           <StatCard
-            label="Cost per Qualified Lead"
+            variant="filled"
+            label="Cost per qualified lead"
             icon={Target}
             value={money(current.costPerQualified)}
             helper={
@@ -223,7 +230,8 @@ export function WhatItCost({ funnel }: { funnel: PeriodFunnel }) {
             suppressed={current.costPerQualified == null}
           />
           <StatCard
-            label="Cost per Client Won"
+            variant="filled"
+            label="Cost per client won"
             icon={Trophy}
             value={money(current.costPerClient)}
             helper={
@@ -261,10 +269,10 @@ export function LeadsByMonth({ funnel }: { funnel: PeriodFunnel }) {
   const { period } = funnel
   const title =
     period.kind === 'all'
-      ? 'All Time by Month'
+      ? 'All time by month'
       : period.key === 'last12'
-          ? 'Last 12 Months'
-          : `${period.label} by Month`
+          ? 'Last 12 months'
+          : `${period.label} by month`
   const hasUnreviewed = data.some((m) => !m.reviewed)
 
   return (
@@ -359,7 +367,7 @@ export function PeriodTotals({ funnel }: { funnel: PeriodFunnel }) {
     <Card>
       <CardHeader>
         <CardTitle>
-          {period.kind === 'all' ? 'All Time' : period.key === 'last12' ? 'Last 12 Months' : period.label} at a Glance
+          {period.kind === 'all' ? 'All time' : period.key === 'last12' ? 'Last 12 months' : period.label} at a glance
         </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-6 md:grid-cols-[1fr_minmax(0,18rem)]">

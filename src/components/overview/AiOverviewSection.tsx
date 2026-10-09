@@ -375,7 +375,7 @@ function AiOverviewCard({
       <CardHeader>
         <CardTitle>
           {shortLabel(facts.focus.label)}
-          {facts.focus.toDate ? ' So Far' : ''} at a Glance
+          {facts.focus.toDate ? ' so far' : ''} at a glance
         </CardTitle>
         <CardAction>
           <Button variant="ghost" size="sm" onClick={onRegenerate} disabled={regenerating || !onRegenerate}>

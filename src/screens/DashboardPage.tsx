@@ -362,7 +362,7 @@ export default function DashboardPage() {
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
         <Card>
           <CardHeader>
-            <CardTitle>Create a Project to Get Started</CardTitle>
+            <CardTitle>Create a project to get started</CardTitle>
             <CardDescription>
               Marketing performance is tracked per project. Create your first project below.
             </CardDescription>

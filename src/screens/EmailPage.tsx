@@ -65,8 +65,8 @@ function EmailsTable({ emails }: { emails: EmailCampaign[] }) {
             <TableHead>Email</TableHead>
             <TableHead>Sent</TableHead>
             <TableHead>Delivered</TableHead>
-            <TableHead>Open Rate</TableHead>
-            <TableHead>Click Rate</TableHead>
+            <TableHead>Open rate</TableHead>
+            <TableHead>Click rate</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -231,7 +231,7 @@ export default function EmailPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Email Performance</CardTitle>
+          <CardTitle>Email performance</CardTitle>
           <CardAction>
             <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleFileSelected} />
             <Button type="button" variant="outline" disabled={uploading} onClick={() => fileInputRef.current?.click()}>
@@ -259,7 +259,7 @@ export default function EmailPage() {
           ) : (
             <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Email summary">
               <StatCard
-                label="Emails Sent"
+                label="Emails sent"
                 value={formatNumber(period.current.sent)}
                 tone="neutral"
                 comparedWith={period.comparedWith}
@@ -273,7 +273,7 @@ export default function EmailPage() {
                 change={compareMetric(period.current.delivered, period.previous?.delivered ?? null, 'count', 'upIsGood')}
               />
               <StatCard
-                label="Open Rate"
+                label="Open rate"
                 value={formatRate(period.current.openRate)}
                 helper="Weighted by deliveries"
                 tone="neutral"
@@ -281,7 +281,7 @@ export default function EmailPage() {
                 change={compareMetric(period.current.openRate, period.previous?.openRate ?? null, 'percent', 'upIsGood')}
               />
               <StatCard
-                label="Click Rate"
+                label="Click rate"
                 value={formatRate(period.current.clickRate)}
                 helper="Weighted by deliveries"
                 tone="neutral"
@@ -296,7 +296,7 @@ export default function EmailPage() {
       {emailImport && trend && chartPoints.length > 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle>Email Trends</CardTitle>
+            <CardTitle>Email trends</CardTitle>
             <CardDescription>
               {TREND_METRICS[trendMetric].tab}, by {trend.granularity}.
             </CardDescription>
@@ -330,7 +330,7 @@ export default function EmailPage() {
       {emailImport ? (
         <Card>
           <CardHeader>
-            <CardTitle>Emails Sent</CardTitle>
+            <CardTitle>Emails sent</CardTitle>
             <CardDescription>Every email sent in this period, newest first.</CardDescription>
           </CardHeader>
           <CardContent>

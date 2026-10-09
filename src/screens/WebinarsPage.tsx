@@ -147,7 +147,7 @@ function WebinarCard({ webinar }: { webinar: Webinar }) {
               <WebinarFigure label="Joins" value={formatNumber(attendance.joins)} />
               <WebinarFigure label="Length" value={formatMinutes(attendance.durationMinutes)} />
               <WebinarFigure
-                label="Avg. Watched"
+                label="Avg. watched"
                 value={formatMinutes(attendance.uniqueAttendees > 0 ? attendance.totalMinutes / attendance.uniqueAttendees : null)}
               />
             </dl>
@@ -309,7 +309,7 @@ export default function WebinarsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Webinar Performance</CardTitle>
+          <CardTitle>Webinar performance</CardTitle>
           <CardDescription>
             Attendees are distinct people, so someone who drops out and rejoins counts once.
           </CardDescription>
@@ -331,7 +331,7 @@ export default function WebinarsPage() {
           ) : (
             <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Webinar summary">
               <StatCard
-                label="Webinars Held"
+                label="Webinars held"
                 value={formatNumber(period.current.webinars)}
                 tone="neutral"
                 comparedWith={period.comparedWith}
@@ -346,7 +346,7 @@ export default function WebinarsPage() {
                 change={compareMetric(period.current.attendees, previousAttendance?.attendees ?? null, 'count', 'upIsGood')}
               />
               <StatCard
-                label="Avg. Attendees"
+                label="Avg. attendees"
                 value={period.current.avgAttendees == null ? '—' : decimalFormatter.format(period.current.avgAttendees)}
                 helper={currentNote ?? 'Per webinar'}
                 tone={currentNote ? 'warning' : 'neutral'}
@@ -354,7 +354,7 @@ export default function WebinarsPage() {
                 change={compareMetric(period.current.avgAttendees, previousAttendance?.avgAttendees ?? null, 'ratio', 'upIsGood')}
               />
               <StatCard
-                label="Avg. Watched"
+                label="Avg. watched"
                 value={formatMinutes(period.current.avgMinutesWatched)}
                 helper={currentNote ?? 'Per attendee'}
                 tone={currentNote ? 'warning' : 'neutral'}
@@ -375,7 +375,7 @@ export default function WebinarsPage() {
         <div className="grid gap-8 lg:grid-cols-2">
           <Card>
             <CardHeader>
-              <CardTitle>Attendance by Webinar</CardTitle>
+              <CardTitle>Attendance by webinar</CardTitle>
               <CardDescription>Distinct attendees. Highlighted: webinars in this period.</CardDescription>
             </CardHeader>
             <CardContent>
@@ -389,7 +389,7 @@ export default function WebinarsPage() {
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Minutes Watched per Attendee</CardTitle>
+              <CardTitle>Minutes watched per attendee</CardTitle>
               <CardDescription>How long attendees stayed, on average. Highlighted: webinars in this period.</CardDescription>
             </CardHeader>
             <CardContent>
@@ -408,7 +408,7 @@ export default function WebinarsPage() {
       {data ? (
         <Card>
           <CardHeader>
-            <CardTitle>Webinars Held</CardTitle>
+            <CardTitle>Webinars held</CardTitle>
             <CardDescription>Every webinar in this period, newest first. Titles open the replay on the website.</CardDescription>
           </CardHeader>
           <CardContent>
