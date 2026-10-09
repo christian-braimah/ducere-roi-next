@@ -26,6 +26,25 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 // modal or the cost panel open.
 const monthHref = (monthId: string, extra = '') => `/?view=month&period=${monthId}${extra}`
 
+// A small GA4 request shows whether the connection works. Its result is kept
+// for a while: the sidebar asks for alerts on every page, and GA4 has quotas.
+const GA_CHECK_MS = 10 * 60_000
+const gaChecks = new Map<string, { at: number; error: string | null }>()
+
+async function checkGoogleAnalytics(propertyId: string, today: string): Promise<string | null> {
+  const cached = gaChecks.get(propertyId)
+  if (cached && Date.now() - cached.at < GA_CHECK_MS) return cached.error
+  const yesterday = addDays(today, -1)
+  const error = await googleAnalyticsService
+    .getUserTotals(propertyId, { startDate: yesterday, endDate: yesterday })
+    .then(
+      () => null,
+      (err: unknown) => (err instanceof Error ? err.message : 'request failed'),
+    )
+  gaChecks.set(propertyId, { at: Date.now(), error })
+  return error
+}
+
 export async function getAlerts(projectId: string, uid: string, today = todayIso()): Promise<Alerts> {
   const alerts: Alert[] = []
   const currentMonth = today.slice(0, 7)
@@ -58,7 +77,9 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
 
   // Leads: awaiting review per reviewed month, and quiet leads to update.
   const awaitingByMonth = new Map<string, number>()
-  let stale = 0
+  // When each quiet lead arrived: a month's checklist only counts those that
+  // arrived by its end, so "ready to close" here matches the checklist.
+  const staleArrivals: string[] = []
   if (leadsResult.leads) {
     const staleBefore = Date.now() - STALE_AFTER_DAYS * DAY_MS
     for (const lead of leadsResult.leads) {
@@ -72,7 +93,7 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
         !lead.statusFromWarehouse &&
         (!lead.outcomeUpdatedAt || Date.parse(lead.outcomeUpdatedAt) < staleBefore)
       ) {
-        stale += 1
+        staleArrivals.push((lead.createdAt ?? '').slice(0, 10))
       }
     }
     for (const month of [...awaitingByMonth.keys()].sort().reverse()) {
@@ -87,6 +108,7 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
         action: { label: 'Review', href: monthHref(month, '&review=awaiting') },
       })
     }
+    const stale = staleArrivals.length
     if (stale > 0) {
       alerts.push({
         id: 'stale',
@@ -104,7 +126,9 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
   for (const month of [...endedMonths].reverse()) {
     if (!isOpen(month)) continue
     const label = labelOf(month)
-    const ready = Boolean(leadsResult.leads) && !awaitingByMonth.get(month) && stale === 0 && costsEntered(month)
+    const monthEnd = monthRangeFromId(month).to
+    const staleByThen = staleArrivals.filter((day) => day <= monthEnd).length
+    const ready = Boolean(leadsResult.leads) && !awaitingByMonth.get(month) && staleByThen === 0 && costsEntered(month)
     if (!costsEntered(month)) {
       alerts.push({
         id: `costs-${month}`,
@@ -224,18 +248,18 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
       action: { label: 'View', href: '/website' },
     })
   } else {
-    const yesterday = addDays(today, -1)
-    await googleAnalyticsService.getUserTotals(gaPropertyId, { startDate: yesterday, endDate: yesterday }).catch((err: unknown) => {
+    const gaError = await checkGoogleAnalytics(gaPropertyId, today)
+    if (gaError) {
       alerts.push({
         id: 'connection-ga',
         group: 'data',
         kind: 'connectionFailing',
         title: 'Google Analytics couldn’t be reached',
-        detail: `Website figures are unavailable: ${err instanceof Error ? err.message : 'request failed'}.`,
+        detail: `Website figures are unavailable: ${gaError}.`,
         period: null,
         action: { label: 'View', href: '/website' },
       })
-    })
+    }
   }
 
   return { alerts, actionCount: alerts.filter((alert) => alert.group === 'action').length }

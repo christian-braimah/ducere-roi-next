@@ -203,13 +203,16 @@ export default function DashboardPage() {
   // parameter is then dropped, so a reload doesn't open it again.
   const reviewParam = searchParams.get('review')
   const costsParam = searchParams.get('costs')
-  const checklistReady = Boolean(funnel?.checklist)
+  const checklist = funnel?.checklist ?? null
+  const checklistReady = Boolean(checklist)
   const overviewLoaded = Boolean(overview)
   useEffect(() => {
     if (!reviewParam && !costsParam) return
     if (reviewParam && !checklistReady) return
     if (costsParam && !overviewLoaded) return
-    if (reviewParam === 'awaiting' || reviewParam === 'stale') setReview({ kind: reviewParam, nonce: Date.now() })
+    // Only when there's something to review (it may have been done since the alert was shown).
+    const pending = reviewParam === 'awaiting' ? checklist?.awaitingLeads : reviewParam === 'stale' ? checklist?.staleLeads : null
+    if (pending && pending.length > 0) setReview({ kind: reviewParam as ReviewKind, nonce: Date.now() })
     if (costsParam === 'open') {
       setCostsOpen(true)
       requestAnimationFrame(() => document.getElementById('enter-costs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
@@ -218,7 +221,7 @@ export default function DashboardPage() {
     params.delete('review')
     params.delete('costs')
     router.replace(`${window.location.pathname}?${params.toString()}`, { scroll: false })
-  }, [reviewParam, costsParam, checklistReady, overviewLoaded, router])
+  }, [reviewParam, costsParam, checklistReady, checklist, overviewLoaded, router])
 
   // A save changes the month's overview and the funnel's cost.
   const refreshMonth = useCallback(
