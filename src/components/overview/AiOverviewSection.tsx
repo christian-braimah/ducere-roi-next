@@ -263,6 +263,24 @@ function shortLabel(label: string): string {
 
 type GlanceItem = { key: string; title: string; text: string; change: MetricChange | null }
 
+// Money, counts and percentages in a sentence ("$684", "1,080", "-76%",
+// "+0.4 pts"), so the figures can be skimmed without reading every word.
+// Thousands commas only between digits, so a sentence's own comma isn't bolded.
+const FIGURE = /([−+-]?\$?\d+(?:,\d{3})*(?:\.\d+)?(?:%| pts)?)/g
+
+// A sentence with its figures in bold.
+function Figures({ text }: { text: string }) {
+  return text.split(FIGURE).map((part, i) =>
+    i % 2 === 1 ? (
+      <strong key={i} className="font-semibold text-foreground tabular-nums">
+        {part}
+      </strong>
+    ) : (
+      part
+    ),
+  )
+}
+
 // One point: an arrow for the direction (coloured by whether it's good news,
 // like ChangeBadge), the metric as its title, and the AI's sentence.
 function GlanceList({ items }: { items: GlanceItem[] }) {
@@ -289,7 +307,9 @@ function GlanceList({ items }: { items: GlanceItem[] }) {
                   <span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{item.change.display}</span>
                 ) : null}
               </p>
-              <p className="text-sm text-pretty text-muted-foreground">{item.text}</p>
+              <p className="text-sm text-pretty text-muted-foreground">
+                <Figures text={item.text} />
+              </p>
             </div>
           </li>
         )
@@ -369,7 +389,14 @@ function AiOverviewCard({
       </CardHeader>
       <CardContent className={cn('flex flex-col gap-6', aside && 'lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-10')}>
         <div className="flex flex-col gap-6">
-        <p className="text-base font-medium text-balance">{narrative.headline}</p>
+        {/* The comparison window, then the headline as an editorial sentence. */}
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            {facts.focus.label}
+            {facts.focus.toDate ? ' so far' : ''}, compared with {facts.focus.comparedTo}
+          </p>
+          <p className="font-serif text-2xl leading-snug font-medium text-balance">{narrative.headline}</p>
+        </div>
         {/* Gains on the left, worth watching on the right; stacked on narrow
             screens, and when a side column takes the room. */}
         <div className={cn('grid gap-6', !aside && 'md:grid-cols-2 md:gap-10')}>

@@ -1,14 +1,14 @@
 'use client'
 
 import Link from 'next/link'
-import { BarChart3, CircleAlert, CircleCheck, CircleDot } from 'lucide-react'
+import { ArrowRight, BarChart3, CircleAlert, CircleCheck, CircleDot } from 'lucide-react'
 import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from 'recharts'
 import type { FunnelMonth, PeriodFunnel } from '@/lib/leadFunnel'
 import { compareMetric } from '@/lib/compare'
 import { formatDate } from '@/lib/formatDate'
+import { cn } from '@/lib/utils'
 import StatCard from '@/components/StatCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartTooltip, type ChartConfig } from '@/components/ui/chart'
@@ -372,7 +372,9 @@ export function PeriodTotals({ funnel }: { funnel: PeriodFunnel }) {
   )
 }
 
-// What's left before a month can be closed, and the Close button.
+// What's left before a month can be closed, and the Close button: progress
+// at the top, then one row per item (a count, what it is, and a button to
+// deal with it), and Close as the main action once everything's done.
 export function CloseChecklist({
   funnel,
   costsEntered,
@@ -396,67 +398,75 @@ export function CloseChecklist({
       </p>
     )
   }
-  const items = [
+  const leadsHref = `/leads?month=${funnel.period.key}`
+  const items: { key: string; count: number | null; done: boolean; label: string; action?: { label: string; href: string } }[] = [
     {
+      key: 'review',
+      count: checklist.awaiting,
       done: checklist.awaiting === 0,
-      text: checklist.awaiting === 0 ? 'Every lead reviewed' : `${checklist.awaiting} ${checklist.awaiting === 1 ? 'lead' : 'leads'} awaiting advisor review`,
-      href: `/leads?month=${funnel.period.key}`,
-      link: 'Review leads',
+      label: checklist.awaiting === 0 ? 'Every lead reviewed' : 'awaiting review',
+      action: { label: 'Review', href: leadsHref },
     },
     {
+      key: 'stale',
+      count: checklist.staleInProgress,
       done: checklist.staleInProgress === 0,
-      text:
+      label:
         checklist.staleInProgress === 0
-          ? 'Earlier leads are up to date'
-          : `${checklist.staleInProgress} earlier ${checklist.staleInProgress === 1 ? 'lead needs' : 'leads need'} an update (no change in 30 days)`,
-      href: `/leads?month=${funnel.period.key}`,
-      link: 'Update them',
+          ? 'Earlier leads up to date'
+          : `earlier ${checklist.staleInProgress === 1 ? 'lead' : 'leads'} to update`,
+      action: { label: 'Update', href: leadsHref },
     },
-    { done: costsEntered, text: costsEntered ? `${month} costs entered` : `${month} costs not entered`, href: null, link: null },
+    { key: 'costs', count: null, done: costsEntered, label: costsEntered ? 'Costs entered' : 'Costs not entered yet' },
   ]
-  const open = items.filter((item) => !item.done).length
-  const ready = open === 0 && !funnel.period.inProgress
+  const done = items.filter((item) => item.done).length
+  const ready = done === items.length && !funnel.period.inProgress
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">To close {month}</p>
-        {open > 0 ? (
-          <Badge variant="outline" className="border-caution/40 text-caution">
-            {open} open {open === 1 ? 'item' : 'items'}
-          </Badge>
-        ) : null}
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">To close {month}</p>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {done} of {items.length} done
+          </span>
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={done} aria-label={`${done} of ${items.length} done`}>
+          <div className="h-full rounded-full bg-positive transition-all" style={{ width: `${(done / items.length) * 100}%` }} />
+        </div>
       </div>
-      <ul className="flex flex-col gap-2 text-sm">
+
+      <ul className="flex flex-col divide-y rounded-lg border">
         {items.map((item) => (
-          <li key={item.text} className="flex items-start gap-2">
+          <li key={item.key} className="flex items-center gap-3 px-3 py-2.5">
             {item.done ? (
-              <CircleCheck className="mt-0.5 size-4 shrink-0 text-positive" aria-hidden />
+              <CircleCheck className="size-4 shrink-0 text-positive" aria-hidden />
+            ) : item.count != null ? (
+              <span className="min-w-4 text-center text-sm font-semibold text-caution tabular-nums">{item.count}</span>
             ) : (
-              <CircleDot className="mt-0.5 size-4 shrink-0 text-caution" aria-hidden />
+              <CircleDot className="size-4 shrink-0 text-caution" aria-hidden />
             )}
-            <span>
-              {item.text}
-              {!item.done && item.href ? (
-                <>
-                  {'. '}
-                  <Link href={item.href} className="text-primary underline-offset-4 hover:underline">
-                    {item.link}
-                  </Link>
-                </>
-              ) : null}
-            </span>
+            <span className={cn('flex-1 text-sm', item.done && 'text-muted-foreground')}>{item.label}</span>
+            {!item.done && item.action ? (
+              <Button variant="outline" size="xs" nativeButton={false} render={<Link href={item.action.href} />}>
+                {item.action.label}
+                <ArrowRight data-icon="inline-end" />
+              </Button>
+            ) : null}
           </li>
         ))}
       </ul>
-      <Button type="button" disabled={!ready || closing} onClick={onClose}>
+
+      <Button type="button" variant={ready ? 'default' : 'outline'} disabled={!ready || closing} onClick={onClose}>
         {closing ? <Spinner data-icon="inline-start" /> : null}
         Close {month}
       </Button>
       <p className="text-xs text-muted-foreground">
         {funnel.period.inProgress
-          ? `Available once ${month} has ended and the open items are done.`
-          : 'Available once the open items are done. Figures may change until then.'}
+          ? `Available once ${month} has ended and the items above are done.`
+          : ready
+            ? 'Closing locks the month\'s costs. Lead statuses stay editable.'
+            : 'Available once the items above are done. Figures may change until then.'}
       </p>
     </div>
   )

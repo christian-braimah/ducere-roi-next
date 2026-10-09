@@ -104,6 +104,7 @@
 @theme inline {
   --font-sans: var(--font-commissioner), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
   --font-heading: var(--font-sans);
 
   --color-positive: var(--positive);
