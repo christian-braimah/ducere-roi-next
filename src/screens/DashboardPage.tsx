@@ -156,6 +156,8 @@ export default function DashboardPage() {
   // Which period-lock confirmation dialog is open, if any.
   const [confirming, setConfirming] = useState<'close' | 'unlock' | null>(null)
   const [closing, setClosing] = useState(false)
+  // The Enter costs panel: opened from the close checklist, as well as by hand.
+  const [costsOpen, setCostsOpen] = useState(false)
 
   // The period shown, from the URL (?view=quarter&period=2026-Q3); a kind's
   // default period when there's none or it isn't offered.
@@ -279,6 +281,12 @@ export default function DashboardPage() {
     }
   }
 
+  // The checklist's "Enter costs": opens the cost panel and brings it into view.
+  function openCosts() {
+    setCostsOpen(true)
+    requestAnimationFrame(() => document.getElementById('enter-costs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+
   // The checklist's Close button: closes the month, then refreshes.
   async function handleClose() {
     if (!idToken || !currentProject || !overview) return
@@ -358,7 +366,7 @@ export default function DashboardPage() {
   // Cost entry and month close for the chosen month, tucked away: the
   // funnel's cost comes from Google Ads.
   const costPanel = overview ? (
-    <Collapsible>
+    <Collapsible open={costsOpen} onOpenChange={setCostsOpen} id="enter-costs" className="scroll-mt-6">
       <CollapsibleTrigger render={<Button variant="outline" size="sm" className="group w-fit" />}>
         Enter costs for {overview.period.label}
         <ChevronDown data-icon="inline-end" className="transition-transform group-data-[panel-open]:rotate-180" />
@@ -664,6 +672,7 @@ export default function DashboardPage() {
                         status={overview.period.status}
                         closing={closing}
                         onClose={handleClose}
+                        onEnterCosts={openCosts}
                       />
                     ) : null
                   }

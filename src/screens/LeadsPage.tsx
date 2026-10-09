@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { ArrowRight, CircleAlert } from 'lucide-react'
@@ -15,9 +15,6 @@ import {
   AWAITING_REVIEW,
   IN_PROGRESS_STATUSES,
   NEW_LEAD_STATUSES,
-  OUTCOME_REASONS,
-  STILL_IN_PROGRESS,
-  type LeadOutcome,
 } from '@/lib/leadSources'
 import { toast } from 'sonner'
 import { formatDate, formatMonth } from '@/lib/formatDate'
@@ -34,11 +31,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { WarehouseStatus } from '@/components/leads/WarehouseStatus'
+import { asInProgress, LeadStatus, type SaveOutcome } from '@/components/leads/LeadStatus'
 import { LeadFilterBar, type LeadFilter } from '@/components/leads/LeadFilters'
 
 const AWAITING = AWAITING_REVIEW
 
-type SaveOutcome = (lead: MonthLead, outcome: string, reason: string | null) => Promise<void>
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 
 // "2026-09" → "September 2026".
@@ -48,119 +45,6 @@ function monthName(monthId: string): string {
   )
 }
 
-// A row of joined status buttons, the chosen one filled in.
-function StatusButtons({
-  options,
-  selected,
-  disabled,
-  label,
-  onSelect,
-}: {
-  options: readonly string[]
-  selected: string | null
-  disabled: boolean
-  label: string
-  onSelect: (status: string) => void
-}) {
-  return (
-    <div role="group" aria-label={label} className="inline-flex overflow-hidden rounded-md border">
-      {options.map((status) => (
-        <button
-          key={status}
-          type="button"
-          aria-pressed={selected === status}
-          disabled={disabled}
-          onClick={() => onSelect(status)}
-          className={cn(
-            'border-l px-2.5 py-1.5 text-xs whitespace-nowrap transition-colors first:border-l-0 focus-visible:relative focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60',
-            selected === status
-              ? 'bg-foreground font-medium text-background'
-              : 'bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
-          )}
-        >
-          {status}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-// A lead's status: buttons, plus a reason picker for statuses that need one
-// (the status is saved once its reason is chosen). `shownAs` maps a stored
-// status onto these buttons, e.g. Qualified → Still talking for earlier leads.
-function LeadStatus({
-  lead,
-  options,
-  shownAs = (outcome) => outcome,
-  onSave,
-}: {
-  lead: MonthLead
-  options: readonly string[]
-  shownAs?: (outcome: string) => string
-  onSave: SaveOutcome
-}) {
-  const [pending, setPending] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const current = shownAs(lead.outcome)
-  const selected = pending ?? (options.includes(current) ? current : null)
-  const reasons = selected ? OUTCOME_REASONS[selected as LeadOutcome] : undefined
-
-  async function save(outcome: string, reason: string | null) {
-    setSaving(true)
-    try {
-      await onSave(lead, outcome, reason)
-      setPending(null)
-    } catch {
-      // onSave has shown the error and put the row back; a pending reason stays open to retry.
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <div className="flex flex-col items-start gap-2">
-      <StatusButtons
-        options={options}
-        selected={selected}
-        disabled={saving}
-        label={`Status for ${lead.name}`}
-        onSelect={(status) => {
-          if (status === selected) return
-          if (OUTCOME_REASONS[status as LeadOutcome]) setPending(status)
-          else save(status, null)
-        }}
-      />
-      {reasons ? (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>Reason</span>
-          <Select
-            items={reasons.map((r) => ({ value: r, label: r }))}
-            value={selected === lead.outcome ? lead.outcomeReason : null}
-            disabled={saving}
-            onValueChange={(reason) => reason && selected && save(selected, String(reason))}
-          >
-            <SelectTrigger size="sm" className="min-w-52 bg-card" aria-label={`Reason for ${lead.name}`}>
-              <SelectValue placeholder="Choose a reason" />
-            </SelectTrigger>
-            <SelectContent>
-              {reasons.map((r) => (
-                <SelectItem key={r} value={r}>
-                  {r}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {pending ? (
-            <button type="button" className="underline-offset-4 hover:underline" onClick={() => setPending(null)}>
-              Cancel
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {saving ? <Spinner className="size-3" /> : null}
-    </div>
-  )
-}
 
 // Name, with how to reach them underneath.
 function LeadName({ lead }: { lead: MonthLead }) {
@@ -220,7 +104,11 @@ function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutc
       </TableHeader>
       <TableBody>
         {leads.map((lead) => (
-          <TableRow key={lead.id} className={cn(lead.outcome === AWAITING && 'bg-caution/10 hover:bg-caution/15')}>
+          <TableRow
+            key={lead.id}
+            id={`lead-${lead.id}`}
+            className={cn('scroll-mt-24', lead.outcome === AWAITING && 'bg-caution/10 hover:bg-caution/15')}
+          >
             <TableCell className="max-w-64">
               <LeadName lead={lead} />
             </TableCell>
@@ -242,8 +130,6 @@ function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutc
   )
 }
 
-// Qualified (or older In conversation) earlier leads show as Still talking.
-const asInProgress = (outcome: string) => (STILL_IN_PROGRESS.includes(outcome) ? 'Still talking' : outcome)
 
 const recordSourceFilter: LeadFilter = {
   key: 'source',
@@ -282,7 +168,7 @@ function EarlierLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: Save
       </TableHeader>
       <TableBody>
         {leads.map((lead) => (
-          <TableRow key={lead.id}>
+          <TableRow key={lead.id} id={`lead-${lead.id}`} className="scroll-mt-24">
             <TableCell className="max-w-64">
               <LeadName lead={lead} />
             </TableCell>
@@ -383,6 +269,20 @@ export default function LeadsPage() {
   const loading = leadsQuery.isPending
   const errorMessage = leadsQuery.error ? leadsQuery.error.message || 'Unable to load leads' : null
   const costsError = overviewQuery.error ? overviewQuery.error.message || 'Unable to load costs' : null
+
+  // A link to one lead (#lead-<id>, e.g. from the Overview's review modal):
+  // once the month's leads are shown, scroll to it and highlight it briefly.
+  const hasLeads = Boolean(data)
+  useEffect(() => {
+    if (!hasLeads) return
+    const id = window.location.hash.slice(1)
+    const row = id.startsWith('lead-') ? document.getElementById(id) : null
+    if (!row) return
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    row.classList.add('ring-2', 'ring-primary', 'ring-inset')
+    const timer = window.setTimeout(() => row.classList.remove('ring-2', 'ring-primary', 'ring-inset'), 2500)
+    return () => window.clearTimeout(timer)
+  }, [hasLeads])
 
   // Saves a status: the row changes at once, and is put back with a toast if saving fails.
   const setOutcome = useSetLeadOutcome()

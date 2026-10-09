@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { useState } from 'react'
 import { ArrowRight, BarChart3, CircleAlert, CircleCheck, CircleDot } from 'lucide-react'
 import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from 'recharts'
 import type { FunnelMonth, PeriodFunnel } from '@/lib/leadFunnel'
@@ -8,6 +8,8 @@ import { compareMetric } from '@/lib/compare'
 import { formatDate } from '@/lib/formatDate'
 import { cn } from '@/lib/utils'
 import StatCard from '@/components/StatCard'
+import { ReviewLeadsDialog, type ReviewKind } from './ReviewLeadsDialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -373,21 +375,28 @@ export function PeriodTotals({ funnel }: { funnel: PeriodFunnel }) {
 }
 
 // What's left before a month can be closed, and the Close button: progress
-// at the top, then one row per item (a count, what it is, and a button to
-// deal with it), and Close as the main action once everything's done.
+// at the top, then one row per item (a count, what it is, and a button that
+// deals with it: the review modal, or the cost panel), and Close as the main
+// action once everything's done. Closing early shows what's still open.
 export function CloseChecklist({
   funnel,
   costsEntered,
   status,
   closing,
   onClose,
+  onEnterCosts,
 }: {
   funnel: PeriodFunnel
   costsEntered: boolean
   status: 'open' | 'closed'
   closing: boolean
   onClose: () => void
+  /** Opens the month's cost entry. */
+  onEnterCosts: () => void
 }) {
+  // The review modal open, if any; `nonce` mounts it afresh each time.
+  const [review, setReview] = useState<{ kind: ReviewKind; nonce: number } | null>(null)
+  const [checking, setChecking] = useState(false)
   const checklist = funnel.checklist
   if (!checklist) return null
   const month = firstWord(funnel.period.label)
@@ -398,14 +407,21 @@ export function CloseChecklist({
       </p>
     )
   }
-  const leadsHref = `/leads?month=${funnel.period.key}`
-  const items: { key: string; count: number | null; done: boolean; label: string; action?: { label: string; href: string } }[] = [
+  const openReview = (kind: ReviewKind) => {
+    setChecking(false)
+    setReview({ kind, nonce: Date.now() })
+  }
+  const enterCosts = () => {
+    setChecking(false)
+    onEnterCosts()
+  }
+  const items: { key: string; count: number | null; done: boolean; label: string; action: { label: string; run: () => void } }[] = [
     {
       key: 'review',
       count: checklist.awaiting,
       done: checklist.awaiting === 0,
       label: checklist.awaiting === 0 ? 'Every lead reviewed' : 'awaiting review',
-      action: { label: 'Review', href: leadsHref },
+      action: { label: 'Review', run: () => openReview('awaiting') },
     },
     {
       key: 'stale',
@@ -415,12 +431,19 @@ export function CloseChecklist({
         checklist.staleInProgress === 0
           ? 'Earlier leads up to date'
           : `earlier ${checklist.staleInProgress === 1 ? 'lead' : 'leads'} to update`,
-      action: { label: 'Update', href: leadsHref },
+      action: { label: 'Update', run: () => openReview('stale') },
     },
-    { key: 'costs', count: null, done: costsEntered, label: costsEntered ? 'Costs entered' : 'Costs not entered yet' },
+    {
+      key: 'costs',
+      count: null,
+      done: costsEntered,
+      label: costsEntered ? 'Costs entered' : 'Costs not entered yet',
+      action: { label: 'Enter', run: enterCosts },
+    },
   ]
-  const done = items.filter((item) => item.done).length
-  const ready = done === items.length && !funnel.period.inProgress
+  const open = items.filter((item) => !item.done)
+  const done = items.length - open.length
+  const ready = open.length === 0 && !funnel.period.inProgress
 
   return (
     <div className="flex flex-col gap-4">
@@ -431,7 +454,14 @@ export function CloseChecklist({
             {done} of {items.length} done
           </span>
         </div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={done} aria-label={`${done} of ${items.length} done`}>
+        <div
+          className="h-1.5 overflow-hidden rounded-full bg-muted"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={items.length}
+          aria-valuenow={done}
+          aria-label={`${done} of ${items.length} done`}
+        >
           <div className="h-full rounded-full bg-positive transition-all" style={{ width: `${(done / items.length) * 100}%` }} />
         </div>
       </div>
@@ -447,8 +477,8 @@ export function CloseChecklist({
               <CircleDot className="size-5 shrink-0 text-caution" aria-hidden />
             )}
             <span className={cn('flex-1 text-sm', item.done && 'text-muted-foreground')}>{item.label}</span>
-            {!item.done && item.action ? (
-              <Button variant="outline" size="sm" nativeButton={false} render={<Link href={item.action.href} />}>
+            {!item.done ? (
+              <Button variant="outline" size="sm" onClick={item.action.run}>
                 {item.action.label}
                 <ArrowRight data-icon="inline-end" />
               </Button>
@@ -457,7 +487,13 @@ export function CloseChecklist({
         ))}
       </ul>
 
-      <Button type="button" size="lg" variant={ready ? 'default' : 'outline'} disabled={!ready || closing} onClick={onClose}>
+      <Button
+        type="button"
+        size="lg"
+        variant={ready ? 'default' : 'outline'}
+        disabled={funnel.period.inProgress || closing}
+        onClick={() => (ready ? onClose() : setChecking(true))}
+      >
         {closing ? <Spinner data-icon="inline-start" /> : null}
         Close {month}
       </Button>
@@ -466,8 +502,53 @@ export function CloseChecklist({
           ? `Available once ${month} has ended and the items above are done.`
           : ready
             ? 'Closing locks the month\'s costs. Lead statuses stay editable.'
-            : 'Available once the items above are done. Figures may change until then.'}
+            : 'Finish the items above first. Figures may change until then.'}
       </p>
+
+      {/* Closing with items still open: say what's left, with a way into each. */}
+      <Dialog open={checking} onOpenChange={setChecking}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-semibold">Before closing {month}</DialogTitle>
+            <DialogDescription>
+              {open.length === 1 ? 'One thing is' : `${open.length} things are`} still open. Closing locks the month&apos;s figures, so
+              finish these first.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="flex flex-col divide-y rounded-lg border">
+            {open.map((item) => (
+              <li key={item.key} className="flex items-center gap-3 px-4 py-3">
+                {item.count != null ? (
+                  <span className="min-w-5 text-center text-lg font-semibold text-caution tabular-nums">{item.count}</span>
+                ) : (
+                  <CircleDot className="size-5 shrink-0 text-caution" aria-hidden />
+                )}
+                <span className="flex-1 text-sm">{item.label}</span>
+                <Button size="sm" onClick={item.action.run}>
+                  {item.action.label}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setChecking(false)}>
+              Not now
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {review ? (
+        <ReviewLeadsDialog
+          key={review.nonce}
+          open
+          onOpenChange={(next) => !next && setReview(null)}
+          kind={review.kind}
+          leads={review.kind === 'awaiting' ? checklist.awaitingLeads : checklist.staleLeads}
+          monthKey={funnel.period.key}
+          monthLabel={funnel.period.label}
+        />
+      ) : null}
     </div>
   )
 }

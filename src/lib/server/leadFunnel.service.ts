@@ -5,13 +5,13 @@
 import * as hubspotService from './hubspot/hubspot.service'
 import * as googleAdsService from './google-ads/googleAds.service'
 import * as periodsRepo from './firestore/periods.repo'
-import * as leadOutcomesRepo from './firestore/leadOutcomes.repo'
 import { amountEntered, costPer } from './metrics'
 import { todayIso } from './quarters'
 import { monthRangeFromId, previousPeriodId } from '@/lib/monthRange'
 import {
   chartMonths,
   comparisonRange,
+  HISTORY_START,
   HISTORY_START_MONTH,
   monthsInRange,
   periodRange,
@@ -157,14 +157,15 @@ export async function getPeriodFunnel(projectId: string, period: OverviewPeriod,
 
   const warehouse = await hubspotService.getWarehouseLookup()
   // One search from the earliest day needed, split up below.
-  const earliest = [range.from, compare?.from, lastMonth?.from, chart[0] ? `${chart[0]}-01` : null]
+  // A reviewed month's checklist looks at every earlier lead too.
+  const hasChecklist = period.kind === 'month' && period.key >= TRACKING_START_MONTH
+  const earliest = [range.from, compare?.from, lastMonth?.from, chart[0] ? `${chart[0]}-01` : null, hasChecklist ? HISTORY_START : null]
     .filter((d): d is string => Boolean(d))
     .sort()[0]
-  const [allLeads, currentSpend, priorSpend, outcomes] = await Promise.all([
+  const [allLeads, currentSpend, priorSpend] = await Promise.all([
     hubspotService.getLeads({ from: earliest, to: range.to }, warehouse),
     googleAdsSpend(projectId, range),
     compare ? googleAdsSpend(projectId, compare) : Promise.resolve(null),
-    period.kind === 'month' ? leadOutcomesRepo.getAll() : Promise.resolve(null),
   ])
   const leads = allLeads.filter(isLead)
   const current = leads.filter(within(range))
@@ -181,15 +182,19 @@ export async function getPeriodFunnel(projectId: string, period: OverviewPeriod,
 
   const byMonth = chartBars(chart, leads, today)
 
+  // Only a reviewed month has anything to close. Leads whose status comes
+  // from the Ducere Portal can't be changed here, so they're never "to update".
   const staleBefore = Date.now() - STALE_AFTER_DAYS * 86_400_000
-  // Only a reviewed month has anything to close.
-  const checklist = outcomes && period.key >= TRACKING_START_MONTH
-    ? {
-        awaiting: counts(current).awaiting,
-        staleInProgress: Object.values(outcomes).filter(
-          (o) => STILL_IN_PROGRESS.includes(o.outcome) && (!o.outcomeUpdatedAt || Date.parse(o.outcomeUpdatedAt) < staleBefore),
-        ).length,
-      }
+  const awaitingLeads = current.filter((l) => l.outcome === AWAITING_REVIEW)
+  const staleLeads = leads.filter(
+    (l) =>
+      STILL_IN_PROGRESS.includes(l.outcome) &&
+      !l.statusFromWarehouse &&
+      createdOn(l) <= range.to &&
+      (!l.outcomeUpdatedAt || Date.parse(l.outcomeUpdatedAt) < staleBefore),
+  )
+  const checklist = hasChecklist
+    ? { awaiting: awaitingLeads.length, staleInProgress: staleLeads.length, awaitingLeads, staleLeads }
     : null
 
   return {

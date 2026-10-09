@@ -2,6 +2,7 @@
 // period's leads by source and status, and what Google Ads spent on them.
 // Built by lib/server/leadFunnel.service.ts.
 import type { PeriodKind } from './overviewPeriods'
+import type { MonthLead } from '@/services/overviewService'
 
 export const FUNNEL_SOURCES = ['Google Ads', 'Form', 'Zoom', 'Other'] as const
 export type FunnelSource = (typeof FUNNEL_SOURCES)[number]
@@ -63,6 +64,13 @@ export type PeriodFunnel = {
   cost: { current: FunnelCost; prior: FunnelCost | null; googleAds: FunnelCounts; priorGoogleAds: FunnelCounts | null }
   /** Leads by the month they arrived: the period's months (empty for a month). */
   byMonth: FunnelMonth[]
-  /** For a month: what's still open before it can be closed. */
-  checklist: { awaiting: number; staleInProgress: number } | null
+  /** For a reviewed month: what's still open before it can be closed, with the leads behind each count. */
+  checklist: {
+    awaiting: number
+    staleInProgress: number
+    /** The month's leads still "Not yet marked". */
+    awaitingLeads: MonthLead[]
+    /** Leads up to the month's end still in progress, with no status change for 30 days. */
+    staleLeads: MonthLead[]
+  } | null
 }
