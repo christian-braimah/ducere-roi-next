@@ -36,12 +36,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const cachedFor = useRef<string | null>(null)
 
   useEffect(() => {
-    // We fetch/refresh the ID token once per auth-state change (login,
-    // logout, or Firebase's own silent token refresh) rather than calling
-    // `getIdToken()` before every API request. This keeps the token in
-    // sync with `user` with a single code path; it's a slightly stale
-    // token in the rare window right before Firebase rotates it, which is
-    // an acceptable tradeoff for this app's scale.
+    // onAuthStateChanged fires on sign-in and sign-out only, not when
+    // Firebase rotates the hourly ID token, so `idToken` here is the token
+    // from sign-in. It's used as the "signed in" signal (queries and effects
+    // wait for it) and as a fallback; it's deliberately not updated hourly,
+    // since many effects depend on it and would all refetch. Each API
+    // request gets a current token itself (services/apiClient.ts).
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       // A different person (or nobody) mustn't see the last person's cached data.
       const uid = nextUser?.uid ?? null
