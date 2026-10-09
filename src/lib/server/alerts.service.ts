@@ -10,6 +10,7 @@ import * as integrationsRepo from './firestore/integrations.repo'
 import * as linkedinImportsRepo from './firestore/linkedinImports.repo'
 import { coverageOf, partialCoverageNote, type Coverage } from './google-ads/coverage'
 import { amountEntered } from './metrics'
+import { upstreamReason } from './upstreamReason'
 import { todayIso } from './quarters'
 import { addDays, monthRangeFromId } from '@/lib/monthRange'
 import { formatDate } from '@/lib/formatDate'
@@ -39,7 +40,10 @@ async function checkGoogleAnalytics(propertyId: string, today: string): Promise<
     .getUserTotals(propertyId, { startDate: yesterday, endDate: yesterday })
     .then(
       () => null,
-      (err: unknown) => (err instanceof Error ? err.message : 'request failed'),
+      (err: unknown) => {
+        console.error('Alerts: Google Analytics check failed', err)
+        return upstreamReason(err)
+      },
     )
   gaChecks.set(propertyId, { at: Date.now(), error })
   return error
@@ -55,14 +59,20 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
     hubspotService.isConfigured()
       ? hubspotService.getLeads({ from: HISTORY_START, to: today }).then(
           (leads) => ({ leads, error: null }),
-          (err: unknown) => ({ leads: null, error: err instanceof Error ? err.message : 'HubSpot request failed' }),
+          (err: unknown) => {
+            console.error('Alerts: HubSpot leads failed', err)
+            return { leads: null, error: upstreamReason(err) }
+          },
         )
       : Promise.resolve({ leads: null, error: 'HubSpot is not connected' }),
     periodsService.listPeriods(projectId),
     googleAdsService.isConfigured()
       ? googleAdsService.getSpendCoverage().then(
           (coverage): { coverage: Coverage | null; error: string | null } => ({ coverage, error: null }),
-          (err: unknown) => ({ coverage: null, error: err instanceof Error ? err.message : 'BigQuery request failed' }),
+          (err: unknown) => {
+            console.error('Alerts: Google Ads coverage failed', err)
+            return { coverage: null, error: upstreamReason(err) }
+          },
         )
       : Promise.resolve({ coverage: null, error: null }),
     linkedinImportsRepo.listImports(projectId),

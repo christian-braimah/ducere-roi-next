@@ -4,6 +4,7 @@
 // webinar ID). Either source failing still shows the other, with a notice.
 import { listWebinarVideos, type WebinarVideo } from './webflow/videos.service'
 import { getWebinarAttendanceById, listWebinarAttendance, type WebinarAttendance } from './zoom/zoom.service'
+import { upstreamReason } from './upstreamReason'
 
 export type Webinar = {
   title: string
@@ -72,6 +73,8 @@ function attendanceOf(z: WebinarAttendance): Webinar['attendance'] {
   return rest
 }
 
+// A safe reason for a notice shown on the page; the full error is logged.
 function reason(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
+  console.error('Webinars:', err)
+  return upstreamReason(err)
 }

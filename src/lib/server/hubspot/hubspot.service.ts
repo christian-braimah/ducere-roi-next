@@ -804,7 +804,11 @@ export async function createLeadContact(input: {
     if (status === 401 || status === 403) {
       throw new AppError(502, 'HubSpot refused to create the contact: the HubSpot key needs permission to write contacts.')
     }
+    // HubSpot's own text is logged, not returned (see AppError.ts).
     const message = (err as { response?: { data?: { message?: string } } }).response?.data?.message
-    throw new AppError(502, `HubSpot could not create the contact${message ? `: ${message}` : ''}`)
+    console.error(`HubSpot contact create failed${status ? ` (HTTP ${status})` : ''}:`, message ?? err)
+    throw new AppError(502, `HubSpot could not create the contact${status ? ` (HTTP ${status})` : ''}`, {
+      upstreamStatus: status,
+    })
   }
 }

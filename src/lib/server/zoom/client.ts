@@ -34,9 +34,12 @@ async function requestAccessToken(): Promise<CachedToken> {
     return { accessToken: data.access_token, expiresAt: Date.now() + data.expires_in * 1000 }
   } catch (err) {
     // Zoom's token endpoint reports failures as { reason, error }. Surfaced as
-    // a 502 (upstream failure) — the caller's own request was fine.
+    // a 502 (upstream failure) — the caller's own request was fine. Zoom's
+    // own text is logged, not returned (see AppError.ts).
+    const status = isAxiosError(err) ? err.response?.status : undefined
     const reason = isAxiosError(err) ? err.response?.data?.reason || err.message : String(err)
-    throw new AppError(502, `Zoom authentication failed: ${reason}`)
+    console.error(`Zoom authentication failed${status ? ` (HTTP ${status})` : ''}: ${reason}`)
+    throw new AppError(502, `Zoom authentication failed${status ? ` (HTTP ${status})` : ''}`, { upstreamStatus: status })
   }
 }
 
@@ -60,11 +63,19 @@ export async function createZoomClient() {
 }
 
 // Turns a failed Zoom API call into an AppError `withApi` can return. Zoom
-// reports API errors as { code, message }. A 404 (unknown webinar/user) is
-// passed through as-is; anything else is an upstream failure (502).
+// reports API errors as { code, message }; that text is logged, and the
+// response only says which HTTP status Zoom gave. A 404 (unknown
+// webinar/user) is passed through as a 404; anything else is an upstream
+// failure (502).
 export function toZoomError(err: unknown): AppError {
-  if (!isAxiosError(err)) return err instanceof AppError ? err : new AppError(502, `Zoom request failed: ${String(err)}`)
+  if (err instanceof AppError) return err
+  if (!isAxiosError(err)) {
+    console.error('Zoom request failed:', err)
+    return new AppError(502, 'Zoom request failed')
+  }
   const status = err.response?.status
-  const message = err.response?.data?.message || err.message
-  return new AppError(status === 404 ? 404 : 502, `Zoom request failed: ${message}`)
+  console.error(`Zoom request failed${status ? ` (HTTP ${status})` : ''}: ${err.response?.data?.message || err.message}`)
+  return new AppError(status === 404 ? 404 : 502, `Zoom request failed${status ? ` (HTTP ${status})` : ''}`, {
+    upstreamStatus: status,
+  })
 }

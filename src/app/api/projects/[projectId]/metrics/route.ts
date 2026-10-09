@@ -6,6 +6,7 @@ import { AppError } from '@/lib/server/AppError'
 import * as integrationsRepo from '@/lib/server/firestore/integrations.repo'
 import * as googleAnalyticsService from '@/lib/server/google-analytics/googleAnalytics.service'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
+import { upstreamReason } from '@/lib/server/upstreamReason'
 import { bucketKey, bucketKeys, granularityFor, reportingToday } from '@/lib/monthRange'
 
 type Context = { params: Promise<{ projectId: string }> }
@@ -49,19 +50,22 @@ export const GET = withApi<Context>(async (request, { params }) => {
     const contactFormPromise = hubspotService.isConfigured()
       ? hubspotService
           .getContactFormSubmissions(requestedRange)
-          .catch((error: unknown) => ({
-            range: {
-              from: requestedRange.from ?? '',
-              to: requestedRange.to ?? '',
-            },
-            form: null,
-            totalSubmissions: 0,
-            uniqueContacts: 0,
-            byMonth: [],
-            byDay: [],
-            recentSubmissions: [],
-            unavailableReason: error instanceof Error ? error.message : 'HubSpot form submissions unavailable.',
-          }))
+          .catch((error: unknown) => {
+            console.error('Website metrics: HubSpot form submissions failed', error)
+            return {
+              range: {
+                from: requestedRange.from ?? '',
+                to: requestedRange.to ?? '',
+              },
+              form: null,
+              totalSubmissions: 0,
+              uniqueContacts: 0,
+              byMonth: [],
+              byDay: [],
+              recentSubmissions: [],
+              unavailableReason: `HubSpot form submissions unavailable: ${upstreamReason(error)}.`,
+            }
+          })
       : Promise.resolve({
           range: {
             from: requestedRange.from ?? '',
