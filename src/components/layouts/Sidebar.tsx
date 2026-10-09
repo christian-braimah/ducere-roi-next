@@ -5,10 +5,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { ChevronsUpDown, Globe, LayoutDashboard, LogOut, Mail, Megaphone, Share2, Users, Video } from 'lucide-react'
+import { Bell, ChevronsUpDown, Globe, LayoutDashboard, LogOut, Mail, Megaphone, Share2, Users, Video } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { useProject } from '@/context/ProjectContext'
-import { queryKeys, useAwaitingCount } from '@/hooks/useApiQueries'
+import { queryKeys, useAlerts, useAwaitingCount } from '@/hooks/useApiQueries'
 import { getMonthLeads } from '@/services/overviewService'
 import { reportingToday } from '@/lib/monthRange'
 import { DucereLogo } from '@/components/brand/DucereLogo'
@@ -47,6 +47,8 @@ type NavEntry = {
   sharesPeriod?: boolean
   /** A count shown beside the label, e.g. leads awaiting review. */
   badge?: number
+  /** What the count is, for screen readers, e.g. "awaiting review". */
+  badgeLabel?: string
   /** Starts loading the page's data on hover or focus, so it's often ready on click. */
   prefetch?: () => void
 }
@@ -56,6 +58,9 @@ const mainItems: NavEntry[] = [
   { label: 'Overview', to: '/', end: true, icon: <LayoutDashboard /> },
   { label: 'Leads', to: '/leads', icon: <Users /> },
 ]
+
+// Kept apart, near the bottom: what needs attention.
+const alertsItem: NavEntry = { label: 'Alerts', to: '/alerts', icon: <Bell /> }
 
 const channelItems: NavEntry[] = [
   { label: 'Website', to: '/website', sharesPeriod: true, icon: <Globe /> },
@@ -89,7 +94,7 @@ function NavItems({ items, pathname, query }: { items: NavEntry[]; pathname: str
         />
         {item.badge ? (
           <SidebarMenuBadge
-            aria-label={`${item.badge} awaiting review`}
+            aria-label={`${item.badge} ${item.badgeLabel ?? ''}`.trim()}
             className="top-2 right-2 rounded-full bg-caution px-1.5 text-white peer-data-active/menu-button:text-white"
           >
             {item.badge}
@@ -142,7 +147,9 @@ export default function Sidebar() {
       queryFn: () => getMonthLeads(idToken, currentProject.id, month),
     })
   }
-  const navItems = mainItems.map((item) => (item.to === '/leads' ? { ...item, badge: awaiting, prefetch: prefetchLeads } : item))
+  const navItems = mainItems.map((item) => (item.to === '/leads' ? { ...item, badge: awaiting, badgeLabel: 'awaiting review', prefetch: prefetchLeads } : item))
+  // Only things someone needs to do are counted, so data notices don't keep it lit.
+  const actionCount = useAlerts().data?.actionCount ?? 0
 
   async function handleLogout() {
     await signOut()
@@ -169,6 +176,9 @@ export default function Sidebar() {
         <SidebarGroup className="px-3 pt-3 pb-5">
           <SidebarGroupLabel className="px-2.5 text-xs font-medium tracking-widest uppercase">Channels</SidebarGroupLabel>
           <NavGroup items={channelItems} pathname={pathname} />
+        </SidebarGroup>
+        <SidebarGroup className="mt-auto px-3 pb-3">
+          <NavGroup items={[{ ...alertsItem, badge: actionCount, badgeLabel: 'need action' }]} pathname={pathname} />
         </SidebarGroup>
       </SidebarContent>
 

@@ -8,7 +8,7 @@ import { compareMetric } from '@/lib/compare'
 import { formatDate } from '@/lib/formatDate'
 import { cn } from '@/lib/utils'
 import StatCard from '@/components/StatCard'
-import { ReviewLeadsDialog, type ReviewKind } from './ReviewLeadsDialog'
+import type { ReviewKind } from './ReviewLeadsDialog'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -385,6 +385,7 @@ export function CloseChecklist({
   closing,
   onClose,
   onEnterCosts,
+  onReview,
 }: {
   funnel: PeriodFunnel
   costsEntered: boolean
@@ -393,9 +394,9 @@ export function CloseChecklist({
   onClose: () => void
   /** Opens the month's cost entry. */
   onEnterCosts: () => void
+  /** Opens the review modal (kept by the page, so it survives this list re-rendering). */
+  onReview: (kind: ReviewKind) => void
 }) {
-  // The review modal open, if any; `nonce` mounts it afresh each time.
-  const [review, setReview] = useState<{ kind: ReviewKind; nonce: number } | null>(null)
   const [checking, setChecking] = useState(false)
   const checklist = funnel.checklist
   if (!checklist) return null
@@ -409,7 +410,7 @@ export function CloseChecklist({
   }
   const openReview = (kind: ReviewKind) => {
     setChecking(false)
-    setReview({ kind, nonce: Date.now() })
+    onReview(kind)
   }
   const enterCosts = () => {
     setChecking(false)
@@ -538,17 +539,6 @@ export function CloseChecklist({
         </DialogContent>
       </Dialog>
 
-      {review ? (
-        <ReviewLeadsDialog
-          key={review.nonce}
-          open
-          onOpenChange={(next) => !next && setReview(null)}
-          kind={review.kind}
-          leads={review.kind === 'awaiting' ? checklist.awaitingLeads : checklist.staleLeads}
-          monthKey={funnel.period.key}
-          monthLabel={funnel.period.label}
-        />
-      ) : null}
     </div>
   )
 }

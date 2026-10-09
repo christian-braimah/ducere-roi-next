@@ -1,5 +1,6 @@
 import { apiFetch } from './apiClient'
 import type { PeriodFunnel } from '@/lib/leadFunnel'
+import type { Alerts } from '@/lib/alerts'
 import type { OverviewPeriod } from '@/lib/overviewPeriods'
 
 export type Lead = {
@@ -213,4 +214,9 @@ export async function getPeriodFunnel(idToken: string, projectId: string, period
 // GET /api/projects/:projectId/leads/awaiting — this month's leads awaiting review.
 export async function getAwaitingCount(idToken: string, projectId: string): Promise<{ month: string; count: number }> {
   return apiFetch<{ month: string; count: number }>(`/api/projects/${projectId}/leads/awaiting`, idToken)
+}
+
+// GET /api/projects/:projectId/alerts — what needs attention (the Alerts page and sidebar count).
+export async function getAlerts(idToken: string, projectId: string): Promise<Alerts> {
+  return apiFetch<Alerts>(`/api/projects/${projectId}/alerts`, idToken)
 }

@@ -20,6 +20,7 @@ import {
   type OverviewPeriod,
 } from '@/lib/overviewPeriods'
 import { AWAITING_REVIEW, NOT_A_LEAD, STILL_IN_PROGRESS } from '@/lib/leadSources'
+import { STALE_AFTER_DAYS } from '@/lib/alerts'
 import {
   FUNNEL_SOURCES,
   type FunnelCost,
@@ -34,8 +35,6 @@ type DateRange = { from: string; to: string }
 
 const QUALIFIED = ['Qualified', 'Became client', 'Still talking', 'In conversation']
 const NOT_QUALIFIED = ['Not qualified', 'Went elsewhere', 'Not a fit', 'No response']
-// An earlier lead still in progress with no update for this long needs one before its month closes.
-const STALE_AFTER_DAYS = 30
 
 // One row per lead: the ad that brought them, else how they got in touch.
 // Google Ads means a tagged ad click (the Leads page's "Google Ads"), not

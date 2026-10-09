@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import { AiOverviewSection } from '@/components/overview/AiOverviewSection'
+import { ReviewLeadsDialog, type ReviewKind } from '@/components/overview/ReviewLeadsDialog'
 import {
   CloseChecklist,
   FromLeadToClient,
@@ -158,6 +159,9 @@ export default function DashboardPage() {
   const [closing, setClosing] = useState(false)
   // The Enter costs panel: opened from the close checklist, as well as by hand.
   const [costsOpen, setCostsOpen] = useState(false)
+  // The review modal, kept here so it stays open while the checklist beside
+  // the AI summary re-renders; `nonce` mounts it afresh each time it opens.
+  const [review, setReview] = useState<{ kind: ReviewKind; nonce: number } | null>(null)
 
   // The period shown, from the URL (?view=quarter&period=2026-Q3); a kind's
   // default period when there's none or it isn't offered.
@@ -193,6 +197,29 @@ export default function DashboardPage() {
   const status: 'loading' | 'loaded' | 'error' = overviewQuery.isPending ? 'loading' : overviewQuery.isError ? 'error' : 'loaded'
   const errorMessage = overviewQuery.error ? overviewQuery.error.message || 'Unable to load overview' : null
   const queryClient = useQueryClient()
+
+  // Links from the Alerts page: ?review=awaiting|stale opens the review modal
+  // and ?costs=open the cost panel, once the month's figures are in. The
+  // parameter is then dropped, so a reload doesn't open it again.
+  const reviewParam = searchParams.get('review')
+  const costsParam = searchParams.get('costs')
+  const checklistReady = Boolean(funnel?.checklist)
+  const overviewLoaded = Boolean(overview)
+  useEffect(() => {
+    if (!reviewParam && !costsParam) return
+    if (reviewParam && !checklistReady) return
+    if (costsParam && !overviewLoaded) return
+    if (reviewParam === 'awaiting' || reviewParam === 'stale') setReview({ kind: reviewParam, nonce: Date.now() })
+    if (costsParam === 'open') {
+      setCostsOpen(true)
+      requestAnimationFrame(() => document.getElementById('enter-costs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    }
+    const params = new URLSearchParams(window.location.search)
+    params.delete('review')
+    params.delete('costs')
+    router.replace(`${window.location.pathname}?${params.toString()}`, { scroll: false })
+  }, [reviewParam, costsParam, checklistReady, overviewLoaded, router])
+
   // A save changes the month's overview and the funnel's cost.
   const refreshMonth = useCallback(
     (periodId: string) => (currentProject ? invalidateMonthData(queryClient, currentProject.id, periodId) : Promise.resolve()),
@@ -673,6 +700,7 @@ export default function DashboardPage() {
                         closing={closing}
                         onClose={handleClose}
                         onEnterCosts={openCosts}
+                        onReview={(kind) => setReview({ kind, nonce: Date.now() })}
                       />
                     ) : null
                   }
@@ -699,6 +727,17 @@ export default function DashboardPage() {
               </>
             )}
             <FunnelDefinitions />
+            {review && funnel?.checklist ? (
+              <ReviewLeadsDialog
+                key={review.nonce}
+                open
+                onOpenChange={(next) => !next && setReview(null)}
+                kind={review.kind}
+                leads={review.kind === 'awaiting' ? funnel.checklist.awaitingLeads : funnel.checklist.staleLeads}
+                monthKey={funnel.period.key}
+                monthLabel={funnel.period.label}
+              />
+            ) : null}
           </div>
         ) : null}
       </Tabs>

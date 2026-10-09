@@ -15,6 +15,7 @@ import { useAuth } from '@/context/AuthContext'
 import { useProject } from '@/context/ProjectContext'
 import {
   addLead,
+  getAlerts,
   getAwaitingCount,
   getMonthLeads,
   getOverview,
@@ -34,6 +35,7 @@ export const queryKeys = {
   overview: (projectId: string, periodId: string) => ['overview', projectId, 'period', periodId] as const,
   funnels: (projectId: string) => ['overview', projectId, 'funnel'] as const,
   funnel: (projectId: string, period: OverviewPeriod) => ['overview', projectId, 'funnel', period.kind, period.key] as const,
+  alerts: (projectId: string) => ['alerts', projectId] as const,
   aiOverview: (projectId: string, granularity: OverviewGranularity, year: number, focus?: string) =>
     ['overview', projectId, 'ai', granularity, year, focus ?? 'latest'] as const,
 }
@@ -83,6 +85,16 @@ export function usePeriodFunnelQuery(period: OverviewPeriod) {
   })
 }
 
+// What needs attention: the Alerts page and the sidebar's count.
+export function useAlerts() {
+  const { idToken, projectId, ready } = useSession()
+  return useQuery({
+    queryKey: queryKeys.alerts(projectId),
+    queryFn: () => getAlerts(idToken, projectId),
+    enabled: ready,
+  })
+}
+
 export function useAiOverviewQuery(year: number, granularity: OverviewGranularity, focus?: string) {
   const { idToken, projectId, ready } = useSession()
   return useQuery({
@@ -95,11 +107,12 @@ export function useAiOverviewQuery(year: number, granularity: OverviewGranularit
   })
 }
 
-// Every lead-based figure: the leads lists, the awaiting count and the funnel.
+// Every lead-based figure: the leads lists, the awaiting count, the funnel and the alerts.
 export function invalidateLeadData(queryClient: QueryClient, projectId: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: queryKeys.leads(projectId) }),
     queryClient.invalidateQueries({ queryKey: queryKeys.funnels(projectId) }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.alerts(projectId) }),
   ])
 }
 
@@ -144,5 +157,6 @@ export function invalidateMonthData(queryClient: QueryClient, projectId: string,
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: queryKeys.overview(projectId, periodId) }),
     queryClient.invalidateQueries({ queryKey: queryKeys.funnels(projectId) }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.alerts(projectId) }),
   ])
 }
