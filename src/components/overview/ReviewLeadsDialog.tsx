@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowUpRight, CircleCheck } from 'lucide-react'
 import { toast } from 'sonner'
@@ -36,10 +36,11 @@ function quietFor(lead: MonthLead): string {
 const leadHref = (lead: MonthLead) => `/leads?month=${(lead.createdAt ?? '').slice(0, 7)}#lead-${lead.id}`
 
 // Works through the leads behind a close-checklist count without leaving the
-// Overview. Mount it afresh each time it opens (a new `key`): each lead's status is set in its row and saved straight away
-// (counts elsewhere refresh), and a marked row collapses to its new status
-// with an Undo. The list is the one the dialog opened with, so marked leads
-// stay visible until it's closed.
+// Overview. Mount it afresh each time it opens (a new `key`). Each lead's
+// status is set in its row and saved straight away (counts elsewhere
+// refresh), and a marked row collapses to its new status with an Undo. The
+// list is the one the dialog opened with, so marked leads stay visible until
+// it's closed.
 export function ReviewLeadsDialog({
   open,
   onOpenChange,
@@ -61,6 +62,7 @@ export function ReviewLeadsDialog({
   const [marked, setMarked] = useState<Record<string, string>>({})
   const [undoing, setUndoing] = useState<string | null>(null)
   const setOutcome = useSetLeadOutcome()
+  const listRef = useRef<HTMLUListElement>(null)
 
   async function save(lead: MonthLead, outcome: string, reason: string | null) {
     try {
@@ -105,7 +107,11 @@ export function ReviewLeadsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto sm:max-w-2xl"
+        // Start on the first lead's status buttons, not its Open link (Enter would leave the page).
+        initialFocus={() => listRef.current?.querySelector<HTMLElement>('[role="group"] button') ?? true}
+      >
         <DialogHeader>
           <DialogTitle className="text-lg font-semibold">{copy.title}</DialogTitle>
           <DialogDescription>{copy.description}</DialogDescription>
@@ -126,7 +132,7 @@ export function ReviewLeadsDialog({
           </p>
         ) : null}
 
-        <ul className="flex flex-col divide-y rounded-lg border">
+        <ul ref={listRef} className="flex flex-col divide-y rounded-lg border">
           {rows.map((lead) => {
             const outcome = marked[lead.id]
             if (outcome) {
@@ -168,7 +174,10 @@ export function ReviewLeadsDialog({
                 {kind === 'awaiting' ? (
                   <LeadStatus lead={lead} options={NEW_LEAD_STATUSES} onSave={save} />
                 ) : (
-                  <LeadStatus lead={lead} options={IN_PROGRESS_STATUSES} shownAs={asInProgress} onSave={save} />
+                  // Nothing pre-selected: confirming "Still talking" is itself the update
+                  // (a selected button can't be clicked again). The current status is
+                  // in the line above.
+                  <LeadStatus lead={lead} options={IN_PROGRESS_STATUSES} shownAs={() => ''} onSave={save} />
                 )}
               </li>
             )
