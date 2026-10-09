@@ -120,8 +120,8 @@ const monthName = (id: string) => shortMonth.format(new Date(`${id}-01T00:00:00Z
 const MAX_MONTH_BARS = 24
 
 // The chart's bars: one per month (one per quarter past two years), with
-// whether each is in the chosen period and had advisor review.
-function chartBars(months: string[], leads: Lead[], range: DateRange): FunnelMonth[] {
+// whether each is still to come and had advisor review.
+function chartBars(months: string[], leads: Lead[], today: string): FunnelMonth[] {
   if (months.length === 0) return []
   const spansYears = months[0].slice(0, 4) !== months[months.length - 1].slice(0, 4)
   const byQuarter = months.length > MAX_MONTH_BARS
@@ -139,7 +139,7 @@ function chartBars(months: string[], leads: Lead[], range: DateRange): FunnelMon
       leads: inBar.leads,
       qualified: inBar.qualified,
       becameClient: inBar.becameClient,
-      inPeriod: ids.some((id) => id >= range.from.slice(0, 7) && id <= range.to.slice(0, 7)),
+      upcoming: ids.every((id) => id > today.slice(0, 7)),
       reviewed: ids.every((id) => id >= TRACKING_START_MONTH),
     }
   })
@@ -179,7 +179,7 @@ export async function getPeriodFunnel(projectId: string, period: OverviewPeriod,
   const googleAds = counts(fromSource(current, 'Google Ads'))
   const priorGoogleAds = prior ? counts(fromSource(prior, 'Google Ads')) : null
 
-  const byMonth = chartBars(chart, leads, range)
+  const byMonth = chartBars(chart, leads, today)
 
   const staleBefore = Date.now() - STALE_AFTER_DAYS * 86_400_000
   // Only a reviewed month has anything to close.

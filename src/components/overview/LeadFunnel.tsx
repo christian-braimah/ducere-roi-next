@@ -214,7 +214,7 @@ const chartConfig = {
   rest: { label: 'Leads', color: 'var(--muted-foreground)' },
 } satisfies ChartConfig
 
-type ChartPoint = FunnelMonth & { rest: number; barLabel: string; faded: boolean }
+type ChartPoint = FunnelMonth & { rest: number; barLabel: string }
 
 // Leads by the month they arrived: the qualified share drawn inside each
 // month's bar, with clients won (credited to the arrival month) beneath.
@@ -223,21 +223,17 @@ export function LeadsByMonth({ funnel }: { funnel: PeriodFunnel }) {
   const data: ChartPoint[] = funnel.byMonth.map((m) => ({
     ...m,
     rest: Math.max(m.leads - m.qualified, 0),
-    barLabel: `${m.leads} · ${m.qualified}`,
-    // Months outside the chosen period, or before advisor review, are drawn lighter.
-    faded: !m.inPeriod || !m.reviewed,
+    // A month still to come has no bar or label.
+    barLabel: m.upcoming ? '' : `${m.leads} · ${m.qualified}`,
   }))
   const { period } = funnel
   const title =
     period.kind === 'all'
       ? 'All Time by Month'
-      : period.kind === 'quarter'
-        ? `12 Months to ${period.label}`
-        : period.key === 'last12'
+      : period.key === 'last12'
           ? 'Last 12 Months'
           : `${period.label} by Month`
   const hasUnreviewed = data.some((m) => !m.reviewed)
-  const hasOutside = data.some((m) => !m.inPeriod)
 
   return (
     <Card>
@@ -267,7 +263,7 @@ export function LeadsByMonth({ funnel }: { funnel: PeriodFunnel }) {
                     {payload.value}
                   </text>
                   <text dy={32} textAnchor="middle" className="fill-foreground text-xs font-medium tabular-nums">
-                    {data[index]?.becameClient ? `${data[index].becameClient} won` : '0 won'}
+                    {data[index]?.upcoming ? 'To come' : `${data[index]?.becameClient ?? 0} won`}
                   </text>
                 </g>
               )}
@@ -277,7 +273,7 @@ export function LeadsByMonth({ funnel }: { funnel: PeriodFunnel }) {
               cursor={{ fill: 'var(--muted)', opacity: 0.5 }}
               content={({ active, payload }) => {
                 const point = active ? (payload?.[0]?.payload as ChartPoint | undefined) : undefined
-                if (!point) return null
+                if (!point || point.upcoming) return null
                 return (
                   <div className="grid min-w-40 gap-1 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl">
                     <div className="font-medium">
@@ -300,12 +296,12 @@ export function LeadsByMonth({ funnel }: { funnel: PeriodFunnel }) {
             />
             <Bar dataKey="qualified" stackId="leads" fill="var(--color-qualified)" maxBarSize={48} isAnimationActive={false}>
               {data.map((m) => (
-                <Cell key={m.month} fillOpacity={m.faded ? 0.4 : 1} />
+                <Cell key={m.month} fillOpacity={m.reviewed ? 1 : 0.4} />
               ))}
             </Bar>
             <Bar dataKey="rest" stackId="leads" fill="var(--color-rest)" radius={[4, 4, 0, 0]} maxBarSize={48} isAnimationActive={false}>
               {data.map((m) => (
-                <Cell key={m.month} fillOpacity={m.faded ? 0.15 : 0.3} />
+                <Cell key={m.month} fillOpacity={m.reviewed ? 0.3 : 0.15} />
               ))}
               <LabelList dataKey="barLabel" position="top" offset={6} className="fill-foreground text-xs tabular-nums" />
             </Bar>
@@ -313,7 +309,6 @@ export function LeadsByMonth({ funnel }: { funnel: PeriodFunnel }) {
         </ChartContainer>
         <p className="mt-2 text-xs text-muted-foreground">
           Each bar is labelled leads · qualified.
-          {hasOutside ? ` Lighter bars are the months before ${period.label}, for context.` : ''}
           {hasUnreviewed
             ? ' Before September 2026 there was no advisor review, so those months only show leads the Ducere Portal later matched as qualified or clients.'
             : ''}{' '}

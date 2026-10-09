@@ -41,8 +41,8 @@ export type FunnelMonth = {
   leads: number
   qualified: number
   becameClient: number
-  /** Part of the chosen period (a quarter's chart also shows the months before it). */
-  inPeriod: boolean
+  /** Still to come (a quarter in progress shows its later months empty). */
+  upcoming: boolean
   /** Advisor review had begun, so qualified and clients are complete. */
   reviewed: boolean
 }
@@ -61,7 +61,7 @@ export type PeriodFunnel = {
   /** What the table's clients column counts: last month's leads that became clients (a month), else this period's. */
   clientsColumn: { label: string; total: number }
   cost: { current: FunnelCost; prior: FunnelCost | null; googleAds: FunnelCounts; priorGoogleAds: FunnelCounts | null }
-  /** Leads by the month they arrived: a quarter's 12 months, or the period's (empty for a month). */
+  /** Leads by the month they arrived: the period's months (empty for a month). */
   byMonth: FunnelMonth[]
   /** For a month: what's still open before it can be closed. */
   checklist: { awaiting: number; staleInProgress: number } | null

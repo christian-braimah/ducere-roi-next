@@ -121,15 +121,14 @@ export function monthsInRange(range: { from: string; to: string }): string[] {
   return monthIds(range.from, range.to)
 }
 
-// The months a period's chart shows: a quarter's 12 months up to its end
-// (for context, with its own months highlighted); otherwise the period's
-// months. Never before the first lead or after today.
+// The months a period's chart shows: a quarter's three months (any still to
+// come shown empty), otherwise the period's months up to today. Never before
+// the first lead.
 export function chartMonths(period: OverviewPeriod, today = reportingToday()): string[] {
   if (period.kind === 'month') return []
   const range = periodRange(period, today)
-  const lastMonth = range.to.slice(0, 7)
-  const first = period.kind === 'quarter' ? monthsBefore(range.end.slice(0, 7), 11) : range.from.slice(0, 7)
-  return monthIds(max(`${first}-01`, HISTORY_START), `${lastMonth}-01`)
+  const last = period.kind === 'quarter' ? range.end : range.to
+  return monthIds(range.from, last)
 }
 
 // The periods of a kind a viewer can pick, newest first.
