@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import type { MonthLead } from '@/services/overviewService'
 import { useSetLeadOutcome } from '@/hooks/useApiQueries'
 import { IN_PROGRESS_STATUSES, NEW_LEAD_STATUSES } from '@/lib/leadSources'
+import { STALE_AFTER_DAYS } from '@/lib/alerts'
 import { formatDate } from '@/lib/formatDate'
 import { cn } from '@/lib/utils'
 import { asInProgress, LeadStatus } from '@/components/leads/LeadStatus'
@@ -101,7 +102,7 @@ export function ReviewLeadsDialog({
         }
       : {
           title: 'Update earlier leads',
-          description: `${rows.length} ${rows.length === 1 ? 'lead has' : 'leads have'} had no status change in 30 days. Confirm where each one stands.`,
+          description: `${rows.length} ${rows.length === 1 ? 'lead has' : 'leads have'} had no status change in ${STALE_AFTER_DAYS} days. Confirm where each one stands.`,
           progress: 'updated',
           pageHref: `/leads?month=${monthKey}`,
         }
