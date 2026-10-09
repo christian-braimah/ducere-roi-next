@@ -20,6 +20,7 @@ import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/componen
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { QuarterComparison } from './QuarterComparison'
+import { IconTile } from '@/components/IconTile'
 import { shownInOverview } from '@/lib/aiOverview/groups'
 import { Textarea } from '@/components/ui/textarea'
 import type { MetricChange } from '@/lib/aiOverview/types'
@@ -291,14 +292,10 @@ function GlanceList({ items }: { items: GlanceItem[] }) {
         const Icon = direction === 'up' ? ArrowUpRight : direction === 'down' ? ArrowDownRight : ArrowRight
         return (
           <li key={item.key} className="flex gap-3">
-            <Icon
-              aria-hidden
-              className={cn(
-                'mt-0.5 size-4 shrink-0',
-                item.change?.good === true && 'text-positive',
-                item.change?.good === false && 'text-destructive',
-                item.change?.good == null && 'text-muted-foreground',
-              )}
+            <IconTile
+              icon={Icon}
+              size="sm"
+              tone={item.change?.good === true ? 'positive' : item.change?.good === false ? 'negative' : 'neutral'}
             />
             <div className="flex min-w-0 flex-col gap-0.5">
               <p className="font-medium">

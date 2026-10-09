@@ -1,5 +1,6 @@
 'use client'
 
+import { StatusPill } from '@/components/StatusPill'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useAuth } from '../context/AuthContext'
@@ -26,7 +27,6 @@ import {
 } from '../services/metricsService'
 import { ChevronDown, CircleAlert, TriangleAlert } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import {
@@ -207,12 +207,9 @@ function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
   const isFresh = hoursAgo <= 24
 
   return (
-    <Badge
-      variant={isFresh ? 'default' : 'outline'}
-      title={`GA4 data last synced ${formatDateTime(syncedAt)}`}
-    >
+    <StatusPill tone={isFresh ? 'positive' : 'caution'} dot title={`GA4 data last synced ${formatDateTime(syncedAt)}`}>
       {isFresh ? 'Fresh' : 'Stale'} &middot; synced {formatDate(syncedAt)}
-    </Badge>
+    </StatusPill>
   )
 }
 
@@ -345,9 +342,9 @@ function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
                       <span className="text-muted-foreground">, {city.region}</span>
                     ) : null}
                     {city.inServiceArea ? (
-                      <Badge variant="secondary" className="ml-2">
+                      <StatusPill tone="brand" className="ml-2">
                         Service area
-                      </Badge>
+                      </StatusPill>
                     ) : null}
                   </TableCell>
                   <TableCell>{formatNumber(city.activeUsers)}</TableCell>
@@ -355,13 +352,9 @@ function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
                   <TableCell>{formatPercent(city.engagementRate)}</TableCell>
                   <TableCell>
                     {city.likelyBot ? (
-                      <Badge
-                        variant="outline"
-                        className="border-caution/40 text-caution"
-                        title={BOT_REASON_LABEL[city.likelyBot]}
-                      >
+                      <StatusPill tone="caution" title={BOT_REASON_LABEL[city.likelyBot]}>
                         Likely bots
-                      </Badge>
+                      </StatusPill>
                     ) : (
                       <span className="text-muted-foreground">People</span>
                     )}

@@ -1,8 +1,10 @@
 import type { MetricChange } from '@/lib/aiOverview/types'
+import { StatusPill } from '@/components/StatusPill'
 import { ChangeBadge } from '@/components/overview/ChangeBadge'
-import { Badge } from '@/components/ui/badge'
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
+import type { LucideIcon } from 'lucide-react'
+import { IconTile, type Tone } from '@/components/IconTile'
 
 type StatCardProps = {
   label: string
@@ -22,6 +24,9 @@ type StatCardProps = {
   change?: MetricChange | null
   /** What `change` is measured against, shown beside it, e.g. "vs Q2 2026". */
   comparedWith?: string | null
+  /** An icon tile beside the label (see IconTile), saying what the figure is about. */
+  icon?: LucideIcon
+  iconTone?: Tone
 }
 
 const toneClass: Record<NonNullable<StatCardProps['tone']>, string> = {
@@ -39,13 +44,22 @@ export default function StatCard({
   suppressed = false,
   change,
   comparedWith,
+  icon,
+  iconTone = 'neutral',
 }: StatCardProps) {
   return (
     <Card size="sm">
       {/* flex-1 + justify-between keeps values aligned across a row when a
           label wraps to two lines. */}
       <CardHeader className="flex flex-1 flex-col justify-between">
-        <CardDescription>{label}</CardDescription>
+        {icon ? (
+          <div className="flex items-center gap-2">
+            <IconTile icon={icon} tone={iconTone} size="sm" />
+            <CardDescription>{label}</CardDescription>
+          </div>
+        ) : (
+          <CardDescription>{label}</CardDescription>
+        )}
         {/* The figure is the point of the card: sized explicitly for small
             cards too, since CardTitle shrinks to text-sm there. */}
         <CardTitle
@@ -70,7 +84,7 @@ export default function StatCard({
               {comparedWith ? <span className="whitespace-nowrap text-muted-foreground">{comparedWith}</span> : null}
             </span>
           ) : null}
-          {status ? <Badge variant="outline">{status}</Badge> : null}
+          {status ? <StatusPill>{status}</StatusPill> : null}
         </CardFooter>
       ) : null}
     </Card>

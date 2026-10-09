@@ -1,5 +1,6 @@
 'use client'
 
+import { StatusPill } from '@/components/StatusPill'
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -22,7 +23,6 @@ import { recentMonthIds, reportingToday } from '@/lib/monthRange'
 import { TRACKING_START_MONTH } from '@/lib/overviewPeriods'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { AddLeadDialog } from '@/components/leads/AddLeadDialog'
@@ -364,9 +364,9 @@ export default function LeadsPage() {
           Ducere Portal bulk load aren&apos;t new that month, so they appear only among those still in progress.
         </p>
         {awaiting > 0 ? (
-          <Badge variant="outline" className="border-caution/40 text-caution">
+          <StatusPill tone="caution" dot>
             {awaiting} awaiting review
-          </Badge>
+          </StatusPill>
         ) : null}
       </header>
 

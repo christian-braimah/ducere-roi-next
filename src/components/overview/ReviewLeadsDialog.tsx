@@ -1,5 +1,6 @@
 'use client'
 
+import { StatusPill } from '@/components/StatusPill'
 import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowUpRight, CircleCheck } from 'lucide-react'
@@ -139,10 +140,10 @@ export function ReviewLeadsDialog({
               return (
                 <li key={lead.id} className="flex items-center gap-3 px-4 py-3 text-sm">
                   <CircleCheck className="size-4 shrink-0 text-positive" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">
-                    <span className="font-medium">{lead.name}</span>
-                    <span className="text-muted-foreground"> · {kind === 'stale' ? asInProgress(outcome) : outcome}</span>
-                  </span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{lead.name}</span>
+                  <StatusPill tone={outcome === 'Became client' || outcome === 'Qualified' || outcome === 'Still talking' ? 'positive' : 'neutral'}>
+                    {kind === 'stale' ? asInProgress(outcome) : outcome}
+                  </StatusPill>
                   <Button variant="ghost" size="xs" disabled={undoing === lead.id} onClick={() => undo(lead)}>
                     Undo
                   </Button>

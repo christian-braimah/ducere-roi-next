@@ -1,13 +1,27 @@
 'use client'
 
 import { useState } from 'react'
-import { ArrowRight, BarChart3, CircleAlert, CircleCheck, CircleDot } from 'lucide-react'
+import {
+  ArrowRight,
+  BadgeCheck,
+  CircleAlert,
+  CircleCheck,
+  CircleDot,
+  Handshake,
+  ListChecks,
+  Megaphone,
+  Tag,
+  Target,
+  Trophy,
+  Users,
+} from 'lucide-react'
 import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from 'recharts'
 import type { FunnelMonth, PeriodFunnel } from '@/lib/leadFunnel'
 import { compareMetric } from '@/lib/compare'
 import { formatDate } from '@/lib/formatDate'
 import { cn } from '@/lib/utils'
 import StatCard from '@/components/StatCard'
+import { IconTile } from '@/components/IconTile'
 import type { ReviewKind } from './ReviewLeadsDialog'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -84,6 +98,8 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Leads">
           <StatCard
             label="Leads"
+            icon={Users}
+            iconTone="brand"
             value={String(current.leads)}
             helper="From HubSpot"
             change={change(current.leads, prior?.leads)}
@@ -91,18 +107,28 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
           />
           <StatCard
             label="Reviewed by Advisor"
+            icon={ListChecks}
+            iconTone="brand"
             value={`${current.reviewed} of ${current.leads}`}
             helper={current.awaiting > 0 ? `${current.awaiting} still awaiting review` : 'All reviewed'}
             tone={current.awaiting > 0 ? 'warning' : 'neutral'}
           />
           <StatCard
             label="Qualified"
+            icon={BadgeCheck}
+            iconTone="positive"
             value={String(current.qualified)}
             helper={share == null ? 'No leads yet' : `${share}% of leads`}
             change={funnel.reviewedComparison ? change(current.qualified, prior?.qualified) : null}
             comparedWith={versus}
           />
-          <StatCard label="Became Client" value={String(current.becameClient)} helper="Signing usually takes months" />
+          <StatCard
+            label="Became Client"
+            icon={Handshake}
+            iconTone="positive"
+            value={String(current.becameClient)}
+            helper="Signing usually takes months"
+          />
         </section>
 
         <section className="flex flex-col gap-2" aria-label="Leads by source">
@@ -168,6 +194,7 @@ export function WhatItCost({ funnel }: { funnel: PeriodFunnel }) {
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Google Ads cost">
           <StatCard
             label="Google Ads Spend"
+            icon={Megaphone}
             value={money(current.spend)}
             helper={noSpend ? 'No Google Ads figure' : (current.note ?? `${ads.leads} Google Ads ${ads.leads === 1 ? 'lead' : 'leads'}`)}
             suppressed={noSpend}
@@ -177,12 +204,14 @@ export function WhatItCost({ funnel }: { funnel: PeriodFunnel }) {
           />
           <StatCard
             label="Cost per Lead"
+            icon={Tag}
             value={money(current.costPerLead)}
             helper={noSpend ? 'No spend' : ads.leads === 0 ? 'No Google Ads leads' : before(prior?.costPerLead, 'Spend ÷ Google Ads leads')}
             suppressed={current.costPerLead == null}
           />
           <StatCard
             label="Cost per Qualified Lead"
+            icon={Target}
             value={money(current.costPerQualified)}
             helper={
               noSpend
@@ -195,6 +224,7 @@ export function WhatItCost({ funnel }: { funnel: PeriodFunnel }) {
           />
           <StatCard
             label="Cost per Client Won"
+            icon={Trophy}
             value={money(current.costPerClient)}
             helper={
               noSpend
@@ -335,7 +365,7 @@ export function PeriodTotals({ funnel }: { funnel: PeriodFunnel }) {
       <CardContent className="grid gap-6 md:grid-cols-[1fr_minmax(0,18rem)]">
         <ul className="flex flex-col gap-4">
           <li className="flex gap-3">
-            <BarChart3 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <IconTile icon={Users} tone="brand" size="sm" />
             <div>
               <p className="font-medium">
                 {current.leads} leads, {current.qualified} qualified, {current.becameClient}{' '}
@@ -347,7 +377,7 @@ export function PeriodTotals({ funnel }: { funnel: PeriodFunnel }) {
             </div>
           </li>
           <li className="flex gap-3">
-            <BarChart3 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <IconTile icon={Megaphone} size="sm" />
             <div>
               <p className="font-medium">
                 {money(cost.current.spend)} in Google Ads for {cost.googleAds.leads} Google Ads{' '}

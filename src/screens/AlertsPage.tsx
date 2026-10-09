@@ -20,7 +20,7 @@ import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import { useAlerts } from '@/hooks/useApiQueries'
 import { ALERT_GROUPS, type Alert, type AlertKind } from '@/lib/alerts'
-import { cn } from '@/lib/utils'
+import { IconTile, type Tone } from '@/components/IconTile'
 import { Alert as Callout, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -37,29 +37,26 @@ const ICONS: Record<AlertKind, LucideIcon> = {
   connectionFailing: PlugZap,
 }
 
-// The icon tile's colour says what an alert is about: leads, closing a
-// month (green once it's ready), or a data source.
-function tileClass(alert: Alert): string {
-  if (alert.kind === 'monthReadyToClose') return 'bg-positive/10 text-positive'
-  if (alert.kind === 'leadsAwaitingReview' || alert.kind === 'leadsToUpdate') return 'bg-primary/10 text-primary'
-  if (alert.group === 'action') return 'bg-caution/10 text-caution'
-  return 'bg-muted text-muted-foreground'
+// The icon tile's tone says what an alert is about: leads, closing a month
+// (green once it's ready), or a data source.
+function toneOf(alert: Alert): Tone {
+  if (alert.kind === 'monthReadyToClose') return 'positive'
+  if (alert.kind === 'leadsAwaitingReview' || alert.kind === 'leadsToUpdate') return 'brand'
+  if (alert.group === 'action') return 'caution'
+  return 'neutral'
 }
 
 // One alert as a card (after Remote's "Things to do"): an icon tile, what it
 // is and why, and the month it's about. The whole card goes to where it's
 // dealt with.
 function AlertCard({ alert }: { alert: Alert }) {
-  const Icon = ICONS[alert.kind]
   return (
     <li>
       <Link
         href={alert.action.href}
         className="group flex items-center gap-4 rounded-xl border bg-card px-4 py-4 shadow-xs transition-colors hover:border-foreground/20 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
-        <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg', tileClass(alert))} aria-hidden>
-          <Icon className="size-5" />
-        </span>
+        <IconTile icon={ICONS[alert.kind]} tone={toneOf(alert)} size="lg" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="font-medium">{alert.title}</span>
           <span className="text-sm text-pretty text-muted-foreground">{alert.detail}</span>
@@ -150,9 +147,7 @@ export default function AlertsPage() {
         <AlertsSkeleton />
       ) : alerts.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border bg-card px-6 py-12 text-center">
-          <span className="flex size-12 items-center justify-center rounded-xl bg-positive/10 text-positive" aria-hidden>
-            <CircleCheck className="size-6" />
-          </span>
+          <IconTile icon={CircleCheck} tone="positive" size="lg" />
           <p className="font-medium">All caught up</p>
           <p className="text-sm text-muted-foreground">Nothing needs attention right now.</p>
         </div>

@@ -1,5 +1,6 @@
 'use client'
 
+import { StatusPill } from '@/components/StatusPill'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ChartColumn, ChartLine, CircleAlert, Info } from 'lucide-react'
@@ -22,7 +23,6 @@ import {
   type SyncStatus,
 } from '../services/metricsService'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -191,9 +191,9 @@ function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
   const isFresh = hoursAgo <= 24
 
   return (
-    <Badge variant={isFresh ? 'default' : 'outline'} title={`Google Ads data last synced ${formatDateTime(syncedAt)}`}>
+    <StatusPill tone={isFresh ? 'positive' : 'caution'} dot title={`Google Ads data last synced ${formatDateTime(syncedAt)}`}>
       {isFresh ? 'Fresh' : 'Stale'} &middot; synced {formatDate(syncedAt)}
-    </Badge>
+    </StatusPill>
   )
 }
 
@@ -245,7 +245,7 @@ function SearchTermsTable({ terms }: { terms: AdvertisingInsights['searchTerms']
               <TableCell>{formatCurrency(term.spend)}</TableCell>
               <TableCell>{formatNumber(term.clicks)}</TableCell>
               <TableCell>{formatOrDash(term.costPerClick, formatPreciseCurrency)}</TableCell>
-              <TableCell>{term.negativeCandidate ? <Badge variant="outline">Review</Badge> : null}</TableCell>
+              <TableCell>{term.negativeCandidate ? <StatusPill tone="caution">Review</StatusPill> : null}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -594,7 +594,7 @@ export default function AdsPage() {
                       <CardHeader>
                         <CardTitle>{campaign.campaignName}</CardTitle>
                         <CardAction>
-                          <Badge variant="outline">{campaign.channelType}</Badge>
+                          <StatusPill>{campaign.channelType}</StatusPill>
                         </CardAction>
                       </CardHeader>
                       <CardContent className="flex flex-col gap-1 text-muted-foreground">

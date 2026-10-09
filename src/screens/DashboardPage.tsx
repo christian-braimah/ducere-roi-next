@@ -1,5 +1,6 @@
 'use client'
 
+import { StatusPill } from '@/components/StatusPill'
 import { formatDate } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -56,7 +57,6 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -132,12 +132,20 @@ function OverviewSkeleton() {
 
 function SourceBadge({ snapshot, label }: { snapshot: SourceSnapshot<unknown>; label: string }) {
   if (snapshot.status === 'loading') {
-    return <Badge variant="secondary">{label}: loading</Badge>
+    return <StatusPill>{label}: loading</StatusPill>
   }
   if (snapshot.status === 'loaded') {
-    return <Badge variant="default">{label}: live</Badge>
+    return (
+      <StatusPill tone="positive" dot>
+        {label}: live
+      </StatusPill>
+    )
   }
-  return <Badge variant="outline">{label}: unavailable</Badge>
+  return (
+    <StatusPill tone="caution" dot>
+      {label}: unavailable
+    </StatusPill>
+  )
 }
 
 export default function DashboardPage() {
@@ -282,9 +290,9 @@ export default function DashboardPage() {
       <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5" aria-label="Data source status">
         <SourceBadge snapshot={channelSnapshot.website} label="GA4" />
         <SourceBadge snapshot={channelSnapshot.social} label="HubSpot" />
-        <Badge variant={overview.inputs.investmentEntered ? 'secondary' : 'outline'}>
+        <StatusPill tone={overview.inputs.investmentEntered ? 'neutral' : 'caution'}>
           {overview.inputs.investmentEntered ? 'Investment: entered' : 'Investment: not entered'}
-        </Badge>
+        </StatusPill>
       </div>
     ) : undefined,
   )
@@ -484,7 +492,7 @@ export default function DashboardPage() {
               <FieldLabel>Google Ads spend</FieldLabel>
               <div className="flex h-8 items-center gap-2">
                 <span className="font-medium tabular-nums">{formatCurrency(overview.inputs.googleAdsFromBigQuery)}</span>
-                <Badge variant="secondary">From BigQuery</Badge>
+                <StatusPill tone="positive" dot>From BigQuery</StatusPill>
               </div>
               <FieldDescription>Read automatically for this month.</FieldDescription>
             </Field>
@@ -679,8 +687,8 @@ export default function DashboardPage() {
                 {/* An open month is the default, so only a closed or restated one is flagged. */}
                 {overview.period.status !== 'open' || overview.period.restated ? (
                   <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                    {overview.period.status !== 'open' ? <Badge variant="secondary">closed {formatDate(overview.period.closedAt)}</Badge> : null}
-                    {overview.period.restated ? <Badge variant="outline">restated</Badge> : null}
+                    {overview.period.status !== 'open' ? <StatusPill>Closed {formatDate(overview.period.closedAt)}</StatusPill> : null}
+                    {overview.period.restated ? <StatusPill tone="caution">Restated</StatusPill> : null}
                     {overview.period.restated && overview.period.restateReason ? (
                       <span>
                         Restated {formatDate(overview.period.restatedAt)} by {overview.period.restatedBy}: {overview.period.restateReason}
