@@ -656,10 +656,8 @@ export default function DashboardPage() {
                   year={Number(period.key.slice(0, 4))}
                   granularity="month"
                   focus={period.key}
-                />
-                {funnel?.checklist ? (
-                  <Card>
-                    <CardContent>
+                  aside={
+                    funnel?.checklist ? (
                       <CloseChecklist
                         funnel={funnel}
                         costsEntered={overview.inputs.investmentEntered}
@@ -667,9 +665,9 @@ export default function DashboardPage() {
                         closing={closing}
                         onClose={handleClose}
                       />
-                    </CardContent>
-                  </Card>
-                ) : null}
+                    ) : null
+                  }
+                />
                 {funnelSections}
                 {costPanel}
               </>

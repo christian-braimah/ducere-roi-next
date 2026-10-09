@@ -65,6 +65,7 @@ export function AiOverviewSection({
   focus,
   show = 'all',
   children,
+  aside,
 }: {
   idToken: string
   projectId: string
@@ -76,6 +77,8 @@ export function AiOverviewSection({
   show?: 'all' | 'table'
   /** Shown between the AI card and the quarter table. */
   children?: React.ReactNode
+  /** The AI card's right-hand column (see AiOverviewCard). */
+  aside?: React.ReactNode
 }) {
   // Cached per period (see hooks/useApiQueries.ts), so switching back to a
   // period shows its overview at once.
@@ -119,20 +122,33 @@ export function AiOverviewSection({
     [queryClient, idToken, projectId, year, granularity, focus],
   )
 
+  // Without the AI card (loading or failed), the side column stands on its own.
+  const asideAlone = aside ? (
+    <Card>
+      <CardContent>{aside}</CardContent>
+    </Card>
+  ) : null
   const card = error ? (
-    <Alert variant="destructive">
-      <CircleAlert />
-      <AlertTitle>Unable to load the AI overview</AlertTitle>
-      <AlertDescription>{error}</AlertDescription>
-    </Alert>
+    <>
+      <Alert variant="destructive">
+        <CircleAlert />
+        <AlertTitle>Unable to load the AI overview</AlertTitle>
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+      {asideAlone}
+    </>
   ) : !overview ? (
-    <AiOverviewSkeleton />
+    <>
+      <AiOverviewSkeleton />
+      {asideAlone}
+    </>
   ) : (
     <AiOverviewCard
       overview={overview}
       regenerating={regenerating}
       onRegenerate={handleRegenerate}
       onSaveNotes={handleSaveNotes}
+      aside={aside}
     />
   )
 
@@ -311,11 +327,14 @@ function AiOverviewCard({
   regenerating = false,
   onRegenerate,
   onSaveNotes,
+  aside,
 }: {
   overview: AiOverview
   regenerating?: boolean
   onRegenerate?: () => void
   onSaveNotes: (quarter: string, notes: string) => Promise<void>
+  /** A right-hand column beside the summary, e.g. the month's close checklist. */
+  aside?: React.ReactNode
 }) {
   const { facts, narrative } = overview
   const byKey = new Map(facts.metrics.map((m) => [m.key, m]))
@@ -348,10 +367,12 @@ function AiOverviewCard({
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-6">
+      <CardContent className={cn('flex flex-col gap-6', aside && 'lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-10')}>
+        <div className="flex flex-col gap-6">
         <p className="text-base font-medium text-balance">{narrative.headline}</p>
-        {/* Gains on the left, worth watching on the right; stacked on narrow screens. */}
-        <div className="grid gap-6 md:grid-cols-2 md:gap-10">
+        {/* Gains on the left, worth watching on the right; stacked on narrow
+            screens, and when a side column takes the room. */}
+        <div className={cn('grid gap-6', !aside && 'md:grid-cols-2 md:gap-10')}>
           <GlanceGroup label="Biggest gains" className="text-positive" items={gains} empty={`No clear gains this ${period}.`} />
           <GlanceGroup
             label="Worth watching"
@@ -394,6 +415,8 @@ function AiOverviewCard({
           </div>
         </div>
         ) : null}
+        </div>
+        {aside ? <div className="border-t pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">{aside}</div> : null}
       </CardContent>
     </Card>
   )
