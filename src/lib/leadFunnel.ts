@@ -70,7 +70,7 @@ export type PeriodFunnel = {
     staleInProgress: number
     /** The month's leads still "Not yet marked". */
     awaitingLeads: MonthLead[]
-    /** Leads up to the month's end still in progress, with no status change for 30 days. */
+    /** Leads up to the month's end still in progress, with no status change for STALE_AFTER_DAYS (lib/alerts.ts). */
     staleLeads: MonthLead[]
   } | null
 }
