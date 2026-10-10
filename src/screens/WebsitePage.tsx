@@ -457,7 +457,7 @@ function BlogPerformanceCard({
                 header: 'Entrances',
                 headerTitle: 'Visits that started on this post, e.g. from search, email or LinkedIn',
                 align: 'right',
-                mobile: 'hidden',
+                mobile: 'more',
                 cell: (post) => formatNumber(post.entrances),
               },
             ]}
@@ -500,6 +500,9 @@ export default function WebsitePage() {
   // either side is still the last range's); a failed one just drops badges.
   const previousMetrics = comparableFigures(metrics, priorQuery.data)
   const comparisonPending = priorRange != null && priorQuery.isFetching
+  // Said on a card only once the earlier period has definitively failed
+  // (not while it loads, and not where there's no period to compare with).
+  const noComparison = priorRange != null && !comparisonPending && priorQuery.isError ? 'Previous period unavailable' : null
   const status = pageStatus(metricsQuery)
   const errorMessage = metricsQuery.error ? errorText(metricsQuery.error, 'Unable to load metrics') : null
   // A new range (or a reload) is loading behind the figures on screen.
@@ -686,6 +689,7 @@ export default function WebsitePage() {
               value={formatNumber(metrics.summary.activeUsers)}
               tone="positive"
               comparedWith={compareLabel}
+              noComparison={noComparison}
               change={compareMetric(
                 metrics.summary.activeUsers,
                 previousMetrics?.summary.activeUsers ?? null,
@@ -698,6 +702,7 @@ export default function WebsitePage() {
               value={formatNumber(metrics.summary.newUsers)}
               tone="positive"
               comparedWith={compareLabel}
+              noComparison={noComparison}
               change={compareMetric(
                 metrics.summary.newUsers,
                 previousMetrics?.summary.newUsers ?? null,
@@ -723,6 +728,7 @@ export default function WebsitePage() {
               tone={metrics.contactForm.unavailableReason ? 'neutral' : 'positive'}
               suppressed={Boolean(metrics.contactForm.unavailableReason)}
               comparedWith={compareLabel}
+              noComparison={metrics.contactForm.unavailableReason ? null : noComparison}
               change={compareMetric(
                 metrics.contactForm.unavailableReason ? null : metrics.contactForm.totalSubmissions,
                 !previousMetrics || previousMetrics.contactForm.unavailableReason

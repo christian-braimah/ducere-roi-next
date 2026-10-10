@@ -19,12 +19,15 @@ type StatCardProps = {
    * suppression reason (e.g. "Not yet available") and `value` is ignored.
    */
   suppressed?: boolean
-  /**
-   * Change against the previous period. Omit it for figures that are never
-   * compared; null (a comparison was expected but there isn't one) shows a
-   * quiet "No comparison" line, so a missing badge isn't a mystery.
-   */
+  /** Change against the previous period. Omitted when there is nothing to compare. */
   change?: MetricChange | null
+  /**
+   * Why there's no change badge, shown quietly in its place. Pass it only
+   * when a comparison was expected and definitively isn't available (e.g.
+   * the previous period failed to load), never while it's still loading or
+   * where the comparison is left out on purpose.
+   */
+  noComparison?: string | null
   /** What `change` is measured against, shown beside it, e.g. "vs Q2 2026". */
   comparedWith?: string | null
   /** An icon tile beside the label (see IconTile), saying what the figure is about. */
@@ -55,6 +58,7 @@ export default function StatCard({
   iconTone = 'neutral',
   variant = 'card',
   textValue = false,
+  noComparison,
 }: StatCardProps) {
   // A flat tile (after Remote): white with a faint border on the page, or a
   // soft fill inside a section card, never a bordered card inside a card. Label, value, then the note and change: always in that order from
@@ -81,15 +85,15 @@ export default function StatCard({
       >
         {suppressed ? '—' : value}
       </p>
-      {helper || change !== undefined ? (
+      {helper || change || (noComparison && !change) ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           {change ? (
             <span className="flex items-center gap-1.5">
               <ChangeBadge change={change} />
               {comparedWith ? <span className="whitespace-nowrap text-muted-foreground">{comparedWith}</span> : null}
             </span>
-          ) : change === null ? (
-            <span className="text-muted-foreground">No comparison</span>
+          ) : noComparison ? (
+            <span className="text-muted-foreground">{noComparison}</span>
           ) : null}
           {helper ? <span className={cn(suppressed ? 'text-muted-foreground' : toneClass[tone])}>{helper}</span> : null}
         </div>

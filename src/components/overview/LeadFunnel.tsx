@@ -89,6 +89,8 @@ function sourceColumns(clientsLabel: string): ResponsiveColumn<SourceRow>[] {
 export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
   const { current, prior, period } = funnel
   const versus = comparedWith(funnel)
+  // Qualified and clients compare only between periods with advisor review.
+  const notReviewedNote = prior && !funnel.reviewedComparison ? 'Not compared: review began Sep 2026' : null
   const share = current.leads > 0 ? Math.round((current.qualified / current.leads) * 100) : null
   const change = (now: number, before: number | undefined) =>
     before == null ? null : compareMetric(now, before, 'count', 'upIsGood')
@@ -143,6 +145,7 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
             helper={share == null ? 'No leads yet' : `${share}% of leads`}
             change={funnel.reviewedComparison ? change(current.qualified, prior?.qualified) : null}
             comparedWith={versus}
+            noComparison={notReviewedNote}
           />
           <StatCard
             variant="filled"
@@ -153,6 +156,7 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
             helper="Signing usually takes months"
             change={funnel.reviewedComparison ? change(current.becameClient, prior?.becameClient) : null}
             comparedWith={versus}
+            noComparison={notReviewedNote}
           />
         </section>
 

@@ -252,6 +252,9 @@ export default function AdsPage() {
   // Either can be chosen from the chart's ⋯ menu.
   const [spendView, setSpendView] = useState<SpendChartView | null>(null)
   const [trendMetric, setTrendMetric] = useState<SpendChartMetric>('spend')
+  // The Campaigns table lists the ones that ran in the period (spend or
+  // impressions), as before; the rest of the export is one tap away.
+  const [showAllCampaigns, setShowAllCampaigns] = useState(false)
   // The picker's dates. Apply, or a quick period, puts them in the URL.
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
 
@@ -270,6 +273,9 @@ export default function AdsPage() {
   // either side is still the last range's); a failed one just drops badges.
   const previousInsights = comparableFigures(insights, priorQuery.data)
   const comparisonPending = priorRange != null && priorQuery.isFetching
+  // Said on a card only once the earlier period has definitively failed
+  // (not while it loads, and not where there's no period to compare with).
+  const noComparison = priorRange != null && !comparisonPending && priorQuery.isError ? 'Previous period unavailable' : null
   const status = pageStatus(insightsQuery)
   const errorMessage = insightsQuery.error ? errorText(insightsQuery.error, 'Unable to load advertising data') : null
   // A new range (or a reload) is loading behind the figures on screen.
@@ -448,6 +454,7 @@ export default function AdsPage() {
                   helper={totals?.spendComplete === false ? 'Some months have no figure' : undefined}
                   tone="neutral"
                   comparedWith={compareLabel}
+                  noComparison={noComparison}
                   change={change('spend', (t) => t.spendComplete, 'usd', 'neutral')}
                 />
                 <StatCard
@@ -457,6 +464,7 @@ export default function AdsPage() {
                   helper={totals?.clicksComplete === false ? 'Some months have no figure' : undefined}
                   tone="neutral"
                   comparedWith={compareLabel}
+                  noComparison={noComparison}
                   change={change('clicks', (t) => t.clicksComplete, 'count', 'upIsGood')}
                 />
                 <StatCard
@@ -465,6 +473,7 @@ export default function AdsPage() {
                   value={formatOrDash(totals?.costPerClick ?? null, formatPreciseCurrency)}
                   tone="neutral"
                   comparedWith={compareLabel}
+                  noComparison={noComparison}
                   change={change('costPerClick', (t) => t.spendComplete && t.clicksComplete, 'usd', 'downIsGood')}
                 />
                 <StatCard
@@ -474,6 +483,7 @@ export default function AdsPage() {
                   helper={totals?.impressions != null ? `${formatNumber(totals.impressions)} impressions` : undefined}
                   tone="neutral"
                   comparedWith={compareLabel}
+                  noComparison={noComparison}
                   change={change('clickThroughRate', (t) => t.clicksComplete && t.impressionsComplete, 'percent', 'upIsGood')}
                 />
               </section>
@@ -520,19 +530,29 @@ export default function AdsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Campaigns</CardTitle>
+              {insights.campaignInventory.rows.length > insights.campaigns.length ? (
+                <CardAction>
+                  <Button variant="outline" size="sm" aria-pressed={showAllCampaigns} onClick={() => setShowAllCampaigns((all) => !all)}>
+                    {showAllCampaigns ? 'Only those that ran' : `Show all ${insights.campaignInventory.rows.length}`}
+                  </Button>
+                </CardAction>
+              ) : null}
               <CardDescription>
-                Every campaign in the Google Ads export for this period, by spend
+                {showAllCampaigns ? 'Every campaign in the Google Ads export' : 'Campaigns that ran in this period'}, by spend
                 {rangeBeforeData && coverageStart ? `, from ${formatDate(coverageStart)}` : ''}
-                {compareLabel && previousSpendInsights ? `. Changes ${compareLabel}` : ''}.
+                {compareLabel && previousSpendInsights ? `. Changes ${compareLabel}` : ''}
+                {!showAllCampaigns && insights.campaignInventory.rows.length > insights.campaigns.length ? '. The total covers every campaign in the export' : ''}.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              {insights.campaigns.length === 0 ? (
+              {insights.campaigns.length === 0 && !showAllCampaigns ? (
                 <p className="text-sm text-muted-foreground">No campaigns ran in this date range.</p>
-              ) : null}
+              ) : (
               <ResponsiveTable
                 ariaLabel="Campaigns"
-                rows={[...insights.campaignInventory.rows].sort((a, b) => b.cost - a.cost)}
+                rows={[...insights.campaignInventory.rows]
+                  .filter((row) => showAllCampaigns || row.cost > 0 || row.impressions > 0)
+                  .sort((a, b) => b.cost - a.cost)}
                 rowKey={(row) => row.campaignId}
                 rowProps={(row) => (row.cost > 0 || row.impressions > 0 ? {} : { className: 'text-muted-foreground' })}
                 footer={insights.campaignInventory.total}
@@ -550,7 +570,7 @@ export default function AdsPage() {
                       </span>
                     ),
                   },
-                  { key: 'impressions', header: 'Impressions', align: 'right', mobile: 'hidden', cell: (row) => formatNumber(row.impressions) },
+                  { key: 'impressions', header: 'Impressions', align: 'right', mobile: 'more', cell: (row) => formatNumber(row.impressions) },
                   {
                     key: 'clicks',
                     header: 'Clicks',
@@ -563,10 +583,11 @@ export default function AdsPage() {
                     ),
                   },
                   { key: 'cpc', header: 'Cost / click', label: 'CPC', align: 'right', cell: (row) => formatOrDash(row.costPerClick, formatPreciseCurrency) },
-                  { key: 'conversions', header: 'Conversions', align: 'right', mobile: 'hidden', cell: (row) => formatNumber(row.conversions) },
-                  { key: 'sessions', header: 'Sessions', align: 'right', mobile: 'hidden', cell: (row) => (row.sessions === null ? '—' : formatNumber(row.sessions)) },
+                  { key: 'conversions', header: 'Conversions', align: 'right', mobile: 'more', cell: (row) => formatNumber(row.conversions) },
+                  { key: 'sessions', header: 'Sessions', align: 'right', mobile: 'more', cell: (row) => (row.sessions === null ? '—' : formatNumber(row.sessions)) },
                 ]}
               />
+              )}
             </CardContent>
           </Card>
 

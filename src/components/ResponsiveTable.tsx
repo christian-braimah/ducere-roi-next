@@ -9,8 +9,8 @@ import { cn } from '@/lib/utils'
 // - meta:   small text under the title (a date, a source)
 // - metric: a label/value pair in the card's figures grid
 // - action: full width at the bottom of the card (e.g. status buttons)
-// - hidden: left out on a phone
-export type MobileSlot = 'title' | 'meta' | 'metric' | 'action' | 'hidden'
+// - more:   secondary figures, behind a "More details" disclosure in the card
+export type MobileSlot = 'title' | 'meta' | 'metric' | 'action' | 'more'
 
 export type ResponsiveColumn<T> = {
   key: string
@@ -36,7 +36,12 @@ type RowProps = HTMLAttributes<HTMLElement> & {
 // put while the rest scroll sideways (with a fade at the edge while there's
 // more to see). Below 640px each row is a card: its name, a line of meta,
 // the figures as a small label/value grid, and any action at full width, so
-// nothing important ends up off-screen.
+// nothing important ends up off-screen, and secondary figures are a tap away.
+//
+// Which layout shows is decided by CSS (the `sm` breakpoint), so the first
+// frame is already right on a phone. Both are rendered, one display:none, so
+// neither is announced twice; row ids (scroll targets) go only on the layout
+// that matches the screen.
 export function ResponsiveTable<T>({
   columns,
   rows,
@@ -56,29 +61,35 @@ export function ResponsiveTable<T>({
   className?: string
 }) {
   const isPhone = useIsPhone()
-  if (isPhone) {
-    return (
+  // Ids must be unique: only the visible layout carries them.
+  const withoutId = rowProps
+    ? (row: T) => {
+        const { id: _id, ...rest } = rowProps(row)
+        void _id
+        return rest
+      }
+    : undefined
+  return (
+    <>
       <ResponsiveCards
         columns={columns}
         rows={rows}
         rowKey={rowKey}
-        rowProps={rowProps}
+        rowProps={isPhone ? rowProps : withoutId}
         footer={footer}
         ariaLabel={ariaLabel}
-        className={className}
+        className={cn('sm:hidden', className)}
       />
-    )
-  }
-  return (
-    <StickyTable
-      columns={columns}
-      rows={rows}
-      rowKey={rowKey}
-      rowProps={rowProps}
-      footer={footer}
-      ariaLabel={ariaLabel}
-      className={className}
-    />
+      <StickyTable
+        columns={columns}
+        rows={rows}
+        rowKey={rowKey}
+        rowProps={isPhone ? withoutId : rowProps}
+        footer={footer}
+        ariaLabel={ariaLabel}
+        className={cn('hidden sm:block', className)}
+      />
+    </>
   )
 }
 
@@ -124,8 +135,17 @@ function StickyTable<T>({
 
   return (
     <div className={cn('relative w-full', className)}>
-      <div ref={scroller} data-slot="table-container" className="w-full overflow-x-auto" tabIndex={more.right || more.left ? 0 : undefined} aria-label={ariaLabel} role={more.right || more.left ? 'region' : undefined}>
-        <table data-slot="table" className="w-full caption-bottom text-sm" aria-label={ariaLabel}>
+      {/* Named once: a scrollable table is a focusable region carrying the
+          name (so keyboard users can scroll it); otherwise the table does. */}
+      <div
+        ref={scroller}
+        data-slot="table-container"
+        className="w-full overflow-x-auto"
+        tabIndex={more.right || more.left ? 0 : undefined}
+        aria-label={more.right || more.left ? ariaLabel : undefined}
+        role={more.right || more.left ? 'region' : undefined}
+      >
+        <table data-slot="table" className="w-full caption-bottom text-sm" aria-label={more.right || more.left ? undefined : ariaLabel}>
           <thead data-slot="table-header" className="[&_tr]:border-b">
             <tr className="border-b">
               {columns.map((column, index) => (
@@ -217,6 +237,20 @@ function ResponsiveCards<T>({ columns, rows, rowKey, rowProps, footer, ariaLabel
   const metas = columns.filter((c, i) => slot(c, i) === 'meta')
   const metrics = columns.filter((c, i) => slot(c, i) === 'metric')
   const actions = columns.filter((c, i) => slot(c, i) === 'action')
+  const extras = columns.filter((c, i) => slot(c, i) === 'more')
+
+  const figures = (list: ResponsiveColumn<T>[], row: T, isFooter: boolean) => (
+    <dl className={cn('grid gap-x-3 gap-y-2', list.length === 1 ? 'grid-cols-1' : list.length === 2 || list.length === 4 ? 'grid-cols-2' : 'grid-cols-3')}>
+      {list.map((column) => (
+        <div key={column.key} className="flex min-w-0 flex-col gap-0.5">
+          <dt className="truncate text-xs text-muted-foreground">{columnLabel(column)}</dt>
+          <dd className={cn('min-w-0 text-sm font-medium tabular-nums break-words', isFooter && 'font-semibold')}>
+            {column.cell(row)}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
 
   const card = (row: T, isFooter: boolean) => (
     <>
@@ -238,17 +272,18 @@ function ResponsiveCards<T>({ columns, rows, rowKey, rowProps, footer, ariaLabel
           ))}
         </div>
       ) : null}
-      {metrics.length > 0 ? (
-        <dl className={cn('grid gap-x-3 gap-y-2', metrics.length === 1 ? 'grid-cols-1' : metrics.length === 2 || metrics.length === 4 ? 'grid-cols-2' : 'grid-cols-3')}>
-          {metrics.map((column) => (
-            <div key={column.key} className="flex min-w-0 flex-col gap-0.5">
-              <dt className="truncate text-xs text-muted-foreground">{columnLabel(column)}</dt>
-              <dd className={cn('min-w-0 text-sm font-medium tabular-nums break-words', isFooter && 'font-semibold')}>
-                {column.cell(row)}
-              </dd>
-            </div>
-          ))}
-        </dl>
+      {metrics.length > 0 ? figures(metrics, row, isFooter) : null}
+      {extras.length > 0 ? (
+        <details className="group -mx-1 rounded-md">
+          <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-1 rounded-md px-1 text-xs font-medium text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+            <span className="group-open:hidden">More details</span>
+            <span className="hidden group-open:inline">Fewer details</span>
+            <svg aria-hidden viewBox="0 0 16 16" className="size-3.5 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="1.75">
+              <path d="m4 6 4 4 4-4" />
+            </svg>
+          </summary>
+          <div className="px-1 pt-1 pb-1">{figures(extras, row, isFooter)}</div>
+        </details>
       ) : null}
       {actions.length > 0 && !isFooter ? (
         <div className="flex flex-col gap-2 border-t pt-3">
