@@ -35,8 +35,15 @@ function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
-// HubSpot's CRM Search API max page size for /crm/v3/objects/{type}/search.
-const SEARCH_PAGE_LIMIT = 100
+// HubSpot's CRM Search API max page size for /crm/v3/objects/{type}/search:
+// "The maximum number of supported objects per page is 200"
+// (developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm).
+// The full lead lists page through every result, so the largest page means
+// the fewest sequential requests. (Each query still stops at 10,000 results.)
+const SEARCH_PAGE_LIMIT = 200
+// The social contacts summary reads a single page and lists it in full, so
+// it keeps its page of 100: the breakdown and the response stay as they were.
+const SOCIAL_PAGE_LIMIT = 100
 
 // Fallback grouping label for contacts where HubSpot has no network name on
 // file (hs_analytics_source_data_1 is free text and can be empty/null even
@@ -260,7 +267,7 @@ export async function getSocialContacts({ from, to }: { from?: string; to?: stri
     ],
     properties: ['email', 'firstname', 'lastname', 'hs_analytics_source_data_1', 'createdate', 'lifecyclestage'],
     sorts: [{ propertyName: 'createdate', direction: 'DESCENDING' }],
-    limit: SEARCH_PAGE_LIMIT,
+    limit: SOCIAL_PAGE_LIMIT,
   })
 
   // `total` is HubSpot's true count of ALL matching contacts, independent of
