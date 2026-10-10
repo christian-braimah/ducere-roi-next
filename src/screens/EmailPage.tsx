@@ -9,8 +9,7 @@ import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import GrowthChart from '../components/GrowthChart'
-import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
-import { PeriodSelect } from '@/components/PeriodSelect'
+import { PeriodChip, PeriodPicker, rangeText } from '@/components/PeriodPicker'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { queryKeys, useEmailImport } from '@/hooks/useApiQueries'
@@ -34,18 +33,6 @@ function formatNumber(value: number) {
 
 function formatRate(value: number | null) {
   return value == null ? '—' : `${value.toFixed(1)}%`
-}
-
-function toDateInputValue(date: Date) {
-  return date.toISOString().slice(0, 10)
-}
-
-// Parses 'yyyy-mm-dd' as a local calendar date (not UTC midnight) for the
-// shadcn DateRangePicker's Date-based API.
-function fromDateInputValue(value: string | undefined, fallback: Date): Date {
-  if (!value) return fallback
-  const [year, month, day] = value.split('-').map(Number)
-  return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
 // The trend chart's metric choices.
@@ -137,37 +124,18 @@ export default function EmailPage() {
     }
   }
 
-  const dateRangePickerValue: DateRangeValue = useMemo(
-    () => ({
-      from: fromDateInputValue(dateRange.from, new Date()),
-      to: fromDateInputValue(dateRange.to, new Date()),
-    }),
-    [dateRange.from, dateRange.to],
-  )
-
-  function handlePeriodSelect(range: MonthRange) {
-    setDateRange(range)
-    setUrlRange(range)
+  // Quick periods and calendar ranges apply as soon as they're chosen.
+  function handlePeriodChange(next: MonthRange) {
+    setDateRange(next)
+    setUrlRange(next)
   }
 
   usePageHeader(
     'Email',
     currentProject ? (
-      <>
-        <PeriodSelect from={dateRange.from ?? ''} to={dateRange.to ?? ''} onSelect={handlePeriodSelect} />
-        <DateRangePicker
-          range={dateRangePickerValue}
-          onRangeChange={(next) => setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })}
-        />
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => setUrlRange({ from: dateRange.from ?? '', to: dateRange.to ?? '' })}
-        >
-          Apply
-        </Button>
-      </>
+      <PeriodPicker range={{ from: dateRange.from ?? urlRange.from, to: dateRange.to ?? urlRange.to }} onChange={handlePeriodChange} />
     ) : undefined,
+    currentProject ? <PeriodChip>{rangeText(urlRange)}</PeriodChip> : undefined,
   )
 
   // Emails sent in the applied period, newest first (the export is sorted).

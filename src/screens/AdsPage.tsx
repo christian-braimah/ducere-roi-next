@@ -3,13 +3,12 @@
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { CircleAlert, Info } from 'lucide-react'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
-import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
-import { PeriodSelect } from '@/components/PeriodSelect'
+import { PeriodChip, PeriodPicker, rangeText } from '@/components/PeriodPicker'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { CHANNEL_STALE_TIME_MS, useAdvertisingInsights, useSyncStatus } from '@/hooks/useApiQueries'
 import { Updating } from '@/components/Updating'
@@ -87,16 +86,6 @@ function AdvertisingInsightsSkeleton() {
       </Card>
     </>
   )
-}
-
-function toDateInputValue(date: Date) {
-  return date.toISOString().slice(0, 10)
-}
-
-function fromDateInputValue(value: string | undefined, fallback: Date): Date {
-  if (!value) return fallback
-  const [year, month, day] = value.split('-').map(Number)
-  return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
 const numberFormatter = new Intl.NumberFormat('en-US')
@@ -297,35 +286,17 @@ export default function AdsPage() {
     if (resolvedRange) setDateRange({ from: resolvedRange.from, to: resolvedRange.to })
   }, [resolvedRange])
 
-  function handleApplyRange() {
-    const next = { from: dateRange.from ?? '', to: dateRange.to ?? '' }
+  // Quick periods and calendar ranges apply as soon as they're chosen.
+  function handleApplyRange(next: MonthRange) {
+    setDateRange(next)
     if (next.from !== urlRange.from || next.to !== urlRange.to) {
       setUrlRange(next)
       return
     }
-    // Same range as the URL (e.g. Apply right after a quick period, which
-    // already loaded it): ask again only what failed or has gone stale.
+    // The range already shown: ask again only what failed or has gone stale.
     const now = Date.now()
     if (needsReload(insightsQuery, now, CHANNEL_STALE_TIME_MS)) void insightsQuery.refetch()
     if (priorRange && needsReload(priorQuery, now, CHANNEL_STALE_TIME_MS)) void priorQuery.refetch()
-  }
-
-  const dateRangePickerValue: DateRangeValue = useMemo(
-    () => ({
-      from: fromDateInputValue(dateRange.from, new Date()),
-      to: fromDateInputValue(dateRange.to, new Date()),
-    }),
-    [dateRange.from, dateRange.to],
-  )
-
-  // A quick period loads at once; dates picked in the calendar wait for Apply.
-  function handlePeriodSelect(range: MonthRange) {
-    setDateRange(range)
-    setUrlRange(range)
-  }
-
-  function handleRangeChange(next: DateRangeValue) {
-    setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
   }
 
   async function handleCreateProject(event: FormEvent) {
@@ -371,19 +342,13 @@ export default function AdsPage() {
   usePageHeader(
     'Advertising',
     showDateRangeControls ? (
-      <>
-        <PeriodSelect
-          from={dateRange.from ?? ''}
-          to={dateRange.to ?? ''}
-          onSelect={handlePeriodSelect}
-          disabled={status === 'loading' || insightsQuery.isFetching}
-        />
-        <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
-        <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading' || insightsQuery.isFetching}>
-          Apply
-        </Button>
-      </>
+      <PeriodPicker
+        range={{ from: dateRange.from ?? urlRange.from, to: dateRange.to ?? urlRange.to }}
+        onChange={handleApplyRange}
+        disabled={status === 'loading' || insightsQuery.isFetching}
+      />
     ) : undefined,
+    showDateRangeControls ? <PeriodChip comparedWith={compareLabel}>{rangeText(urlRange)}</PeriodChip> : undefined,
   )
 
   if (projectLoading) {

@@ -1,5 +1,6 @@
 'use client'
 
+import { PeriodChip } from '@/components/PeriodPicker'
 import { Updating } from '@/components/Updating'
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
@@ -297,6 +298,7 @@ export default function LeadsPage() {
         ))}
       </SelectContent>
     </Select>,
+    month ? <PeriodChip>{formatMonth(month)}</PeriodChip> : undefined,
   )
 
   if (projectLoading) {

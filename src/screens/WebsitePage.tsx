@@ -3,15 +3,14 @@
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import GrowthChart, { type TrendSeries } from '../components/GrowthChart'
-import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
-import { PeriodSelect } from '@/components/PeriodSelect'
+import { PeriodChip, PeriodPicker, rangeText } from '@/components/PeriodPicker'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { CHANNEL_STALE_TIME_MS, queryKeys, useSyncStatus, useWebsiteMetrics } from '@/hooks/useApiQueries'
 import { Updating } from '@/components/Updating'
@@ -125,20 +124,6 @@ function TableCollapsible({ label, children }: { label: string; children: ReactN
       <CollapsibleContent className="mt-2 overflow-x-auto">{children}</CollapsibleContent>
     </Collapsible>
   )
-}
-
-function toDateInputValue(date: Date) {
-  return date.toISOString().slice(0, 10)
-}
-
-// Inverse of `toDateInputValue`: parses a `yyyy-mm-dd` string as a local
-// calendar date (not UTC midnight, which `new Date(string)` would give us
-// and which can shift a day off in negative-UTC-offset timezones) for
-// handing to the shadcn `DateRangePicker`'s `Date`-based API.
-function fromDateInputValue(value: string | undefined, fallback: Date): Date {
-  if (!value) return fallback
-  const [year, month, day] = value.split('-').map(Number)
-  return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
 // Heading for the first column of a chart's "View as table".
@@ -529,38 +514,17 @@ export default function WebsitePage() {
     if (resolvedRange) setDateRange({ from: resolvedRange.from, to: resolvedRange.to })
   }, [resolvedRange])
 
-  function handleApplyRange() {
-    const next = { from: dateRange.from ?? '', to: dateRange.to ?? '' }
+  // Quick periods and calendar ranges apply as soon as they're chosen.
+  function handleApplyRange(next: MonthRange) {
+    setDateRange(next)
     if (next.from !== urlRange.from || next.to !== urlRange.to) {
       setUrlRange(next)
       return
     }
-    // Same range as the URL (e.g. Apply right after a quick period, which
-    // already loaded it): ask again only what failed or has gone stale.
+    // The range already shown: ask again only what failed or has gone stale.
     const now = Date.now()
     if (needsReload(metricsQuery, now, CHANNEL_STALE_TIME_MS)) void metricsQuery.refetch()
     if (priorRange && needsReload(priorQuery, now, CHANNEL_STALE_TIME_MS)) void priorQuery.refetch()
-  }
-
-  // `DateRangePicker` works in terms of `Date`s; `dateRange` itself (and the
-  // `getWebsiteMetrics` call it feeds) stays string-based to match the
-  // backend's `from`/`to` query params.
-  const dateRangePickerValue: DateRangeValue = useMemo(
-    () => ({
-      from: fromDateInputValue(dateRange.from, new Date()),
-      to: fromDateInputValue(dateRange.to, new Date()),
-    }),
-    [dateRange.from, dateRange.to],
-  )
-
-  // A quick period loads at once; dates picked in the calendar wait for Apply.
-  function handlePeriodSelect(range: MonthRange) {
-    setDateRange(range)
-    setUrlRange(range)
-  }
-
-  function handleRangeChange(next: DateRangeValue) {
-    setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
   }
 
   // Connect Google Analytics
@@ -608,19 +572,13 @@ export default function WebsitePage() {
   usePageHeader(
     'Website',
     showDateRangeControls ? (
-      <>
-        <PeriodSelect
-          from={dateRange.from ?? ''}
-          to={dateRange.to ?? ''}
-          onSelect={handlePeriodSelect}
-          disabled={status === 'loading' || metricsQuery.isFetching}
-        />
-        <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
-        <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading' || metricsQuery.isFetching}>
-          Apply
-        </Button>
-      </>
+      <PeriodPicker
+        range={{ from: dateRange.from ?? urlRange.from, to: dateRange.to ?? urlRange.to }}
+        onChange={handleApplyRange}
+        disabled={status === 'loading' || metricsQuery.isFetching}
+      />
     ) : undefined,
+    showDateRangeControls ? <PeriodChip comparedWith={compareLabel}>{rangeText(urlRange)}</PeriodChip> : undefined,
   )
 
   if (projectLoading) {

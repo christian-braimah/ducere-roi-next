@@ -42,24 +42,33 @@ function isAllTime(range: DateRangeValue): boolean {
 // API's `from`/`to` query params) convert at the edge.
 export function DateRangePicker({ range, onRangeChange, className }: DateRangePickerProps) {
   const [open, setOpen] = useState(false)
+  // The first day clicked since opening; the second click completes the
+  // range, which is passed on (and the popover closes). Until then the
+  // range already chosen stays as it is.
+  const [start, setStart] = useState<Date | null>(null)
 
-  function handleSelect(next: DayPickerRange | undefined) {
-    if (!next?.from) return
-    const from = next.from
-    const to = next.to ?? next.from
-    onRangeChange({ from, to })
-    if (next.from && next.to) {
-      setOpen(false)
+  function handleOpenChange(next: boolean) {
+    setOpen(next)
+    setStart(null)
+  }
+
+  function handleSelect(_next: DayPickerRange | undefined, day: Date) {
+    if (!start) {
+      setStart(day)
+      return
     }
+    const [from, to] = day < start ? [day, start] : [start, day]
+    onRangeChange({ from, to })
+    handleOpenChange(false)
   }
 
   function handleAllTime() {
     onRangeChange({ from: ALL_TIME_START, to: new Date() })
-    setOpen(false)
+    handleOpenChange(false)
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         render={
           <Button
@@ -74,7 +83,9 @@ export function DateRangePicker({ range, onRangeChange, className }: DateRangePi
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="end">
         <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-          <span className="text-xs text-muted-foreground">Presets</span>
+          <span className="text-xs text-muted-foreground" aria-live="polite">
+            {start ? `From ${formatDate(start)}: now pick the end date` : 'Pick a start date, then an end date'}
+          </span>
           <Button
             type="button"
             variant={isAllTime(range) ? 'default' : 'outline'}
@@ -88,7 +99,7 @@ export function DateRangePicker({ range, onRangeChange, className }: DateRangePi
           mode="range"
           numberOfMonths={2}
           defaultMonth={range.from}
-          selected={{ from: range.from, to: range.to }}
+          selected={start ? { from: start, to: undefined } : { from: range.from, to: range.to }}
           onSelect={handleSelect}
         />
       </PopoverContent>

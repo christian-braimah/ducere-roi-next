@@ -13,11 +13,13 @@ import {
 type PageHeaderState = {
   title: string
   actions: ReactNode | null
+  /** Shown under the title, e.g. the selected period as a chip. */
+  meta: ReactNode | null
 }
 
 // No title until a page publishes one; TopBar falls back to the route's
 // own name meanwhile, so nothing generic flashes up on load or navigation.
-const DEFAULT_STATE: PageHeaderState = { title: '', actions: null }
+const DEFAULT_STATE: PageHeaderState = { title: '', actions: null, meta: null }
 
 // State and dispatch are split into two contexts, not one combined
 // `{ state, setState }` value. `usePageHeader` (the writer, called by every
@@ -69,14 +71,15 @@ function usePageHeaderDispatch() {
 // into the shared TopBar. Resets to the default state on unmount so
 // navigating away doesn't leave a stale title/actions behind before the
 // next page has had a chance to call this itself.
-export function usePageHeader(title: string, actions?: ReactNode) {
+export function usePageHeader(title: string, actions?: ReactNode, meta?: ReactNode) {
   const setState = usePageHeaderDispatch()
   const resolvedActions = actions ?? null
+  const resolvedMeta = meta ?? null
 
   useEffect(() => {
-    setState({ title, actions: resolvedActions })
+    setState({ title, actions: resolvedActions, meta: resolvedMeta })
     return () => {
       setState(DEFAULT_STATE)
     }
-  }, [title, resolvedActions, setState])
+  }, [title, resolvedActions, resolvedMeta, setState])
 }

@@ -8,8 +8,7 @@ import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
-import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
-import { PeriodSelect } from '@/components/PeriodSelect'
+import { PeriodChip, PeriodPicker, rangeText } from '@/components/PeriodPicker'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { queryKeys, useLinkedInImports } from '@/hooks/useApiQueries'
 import { CursorPreviewCard } from '@/components/CursorPreviewCard'
@@ -38,20 +37,6 @@ import { compareMetric } from '@/lib/compare'
 import { comparisonNote, rangeSoFar, reportingToday, type MonthRange } from '@/lib/monthRange'
 import { dailyFigure, linkedinTrend, postFigures, type PeriodFigure } from '@/lib/linkedinStats'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-
-function toDateInputValue(date: Date) {
-  return date.toISOString().slice(0, 10)
-}
-
-// Inverse of `toDateInputValue`: parses a `yyyy-mm-dd` string as a local
-// calendar date (not UTC midnight, which `new Date(string)` would give us
-// and which can shift a day off in negative-UTC-offset timezones) for
-// handing to the shadcn `DateRangePicker`'s `Date`-based API.
-function fromDateInputValue(value: string | undefined, fallback: Date): Date {
-  if (!value) return fallback
-  const [year, month, day] = value.split('-').map(Number)
-  return new Date(year, (month ?? 1) - 1, day ?? 1)
-}
 
 const numberFormatter = new Intl.NumberFormat('en-US')
 
@@ -226,28 +211,10 @@ export default function SocialPage() {
     setDateRange(urlRange)
   }, [urlRange])
 
-  function handleApplyRange() {
-    setUrlRange({ from: dateRange.from ?? '', to: dateRange.to ?? '' })
-  }
-
-  // `DateRangePicker` works in terms of `Date`s; `dateRange` itself stays
-  // ISO-string based, like the URL.
-  const dateRangePickerValue: DateRangeValue = useMemo(
-    () => ({
-      from: fromDateInputValue(dateRange.from, new Date()),
-      to: fromDateInputValue(dateRange.to, new Date()),
-    }),
-    [dateRange.from, dateRange.to],
-  )
-
-  // A quick period loads at once; dates picked in the calendar wait for Apply.
-  function handlePeriodSelect(range: MonthRange) {
-    setDateRange(range)
-    setUrlRange(range)
-  }
-
-  function handleRangeChange(next: DateRangeValue) {
-    setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
+  // Quick periods and calendar ranges apply as soon as they're chosen.
+  function handleApplyRange(next: MonthRange) {
+    setDateRange(next)
+    setUrlRange(next)
   }
 
   // LinkedIn content posts within the current date range, sorted by
@@ -286,18 +253,9 @@ export default function SocialPage() {
   usePageHeader(
     'Social',
     showDateRangeControls ? (
-      <>
-        <PeriodSelect
-          from={dateRange.from ?? ''}
-          to={dateRange.to ?? ''}
-          onSelect={handlePeriodSelect}
-        />
-        <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
-        <Button type="button" size="sm" onClick={handleApplyRange}>
-          Apply
-        </Button>
-      </>
+      <PeriodPicker range={{ from: dateRange.from ?? urlRange.from, to: dateRange.to ?? urlRange.to }} onChange={handleApplyRange} />
     ) : undefined,
+    showDateRangeControls ? <PeriodChip>{rangeText(urlRange)}</PeriodChip> : undefined,
   )
 
   if (projectLoading) {

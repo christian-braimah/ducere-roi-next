@@ -5,8 +5,7 @@ import { CircleAlert, ImageOff } from 'lucide-react'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import WebinarBarChart, { type WebinarBarPoint } from '../components/WebinarBarChart'
-import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
-import { PeriodSelect } from '@/components/PeriodSelect'
+import { PeriodChip, PeriodPicker, rangeText } from '@/components/PeriodPicker'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { useWebinars } from '@/hooks/useApiQueries'
@@ -18,7 +17,6 @@ import { format, parseISO } from 'date-fns'
 import { formatDate } from '@/lib/formatDate'
 import { comparisonNote, rangeSoFar, reportingToday, type MonthRange } from '@/lib/monthRange'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 
@@ -31,18 +29,6 @@ function formatNumber(value: number | null) {
 
 function formatMinutes(value: number | null) {
   return value == null ? '—' : `${decimalFormatter.format(value)} min`
-}
-
-function toDateInputValue(date: Date) {
-  return date.toISOString().slice(0, 10)
-}
-
-// Parses 'yyyy-mm-dd' as a local calendar date (not UTC midnight) for the
-// shadcn DateRangePicker's Date-based API.
-function fromDateInputValue(value: string | undefined, fallback: Date): Date {
-  if (!value) return fallback
-  const [year, month, day] = value.split('-').map(Number)
-  return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
 // The comparison charts show the latest webinars, whatever the date range.
@@ -209,36 +195,20 @@ export default function WebinarsPage() {
     setDateRange(urlRange)
   }, [urlRange])
 
-  const dateRangePickerValue: DateRangeValue = useMemo(
-    () => ({
-      from: fromDateInputValue(dateRange.from, new Date()),
-      to: fromDateInputValue(dateRange.to, new Date()),
-    }),
-    [dateRange.from, dateRange.to],
-  )
-
-  function handlePeriodSelect(range: MonthRange) {
-    setDateRange(range)
-    setUrlRange(range)
+  // Quick periods and calendar ranges apply as soon as they're chosen.
+  function handlePeriodChange(next: MonthRange) {
+    setDateRange(next)
+    setUrlRange(next)
   }
 
   usePageHeader(
     'Webinars',
-    <>
-      <PeriodSelect from={dateRange.from ?? ''} to={dateRange.to ?? ''} onSelect={handlePeriodSelect} disabled={loading} />
-      <DateRangePicker
-        range={dateRangePickerValue}
-        onRangeChange={(next) => setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })}
-      />
-      <Button
-        type="button"
-        size="sm"
-        disabled={loading}
-        onClick={() => setUrlRange({ from: dateRange.from ?? '', to: dateRange.to ?? '' })}
-      >
-        Apply
-      </Button>
-    </>,
+    <PeriodPicker
+      range={{ from: dateRange.from ?? urlRange.from, to: dateRange.to ?? urlRange.to }}
+      onChange={handlePeriodChange}
+      disabled={loading}
+    />,
+    <PeriodChip>{rangeText(urlRange)}</PeriodChip>,
   )
 
   const webinarsInRange = useMemo(
