@@ -3,7 +3,8 @@
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
@@ -12,19 +13,19 @@ import GrowthChart, { type TrendSeries } from '../components/GrowthChart'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
+import { queryKeys, useSyncStatus, useWebsiteMetrics } from '@/hooks/useApiQueries'
+import { Updating } from '@/components/Updating'
+import { errorText, pageStatus } from '@/lib/pageStatus'
 import { PagePreviewLink } from '@/components/PagePreviewLink'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { ChangeBadge } from '@/components/overview/ChangeBadge'
 import {
   connectGoogleAnalytics,
-  getSyncStatus,
-  getWebsiteMetrics,
   type BlogPost,
   type CityTraffic,
   type ChartGranularity,
   type DateRange,
   type SyncStatus,
-  type WebsiteMetrics,
 } from '../services/metricsService'
 import { ChevronDown, CircleAlert, TriangleAlert } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -54,10 +55,16 @@ import {
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
-import { bucketLabel, comparablePreviousRange, comparisonLabel, comparisonNote, rangeSoFar, type MonthRange } from '@/lib/monthRange'
+import {
+  bucketLabel,
+  comparableFigures,
+  comparablePreviousRange,
+  comparisonLabel,
+  comparisonNote,
+  rangeSoFar,
+  type MonthRange,
+} from '@/lib/monthRange'
 
-
-type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
 
 // Mirrors the real "loaded" layout below (4 stat cards + the top-pages
 // table) so the loading state reserves the same shape/space instead of
@@ -462,17 +469,13 @@ export default function WebsitePage() {
   const { idToken } = useAuth()
   const { currentProject, loading: projectLoading, createProject } = useProject()
 
-  const [status, setStatus] = useState<PageStatus>('loading')
-  const [metrics, setMetrics] = useState<WebsiteMetrics | null>(null)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
+  const queryClient = useQueryClient()
 
-  // Seeded with the current calendar month, the same window Overview uses,
+  // Seeded with the URL's range (the last two complete quarters by default),
   // then kept in sync with the range the backend actually used.
   const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
   // The picker's dates. Apply, or a quick period, puts them in the URL.
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
-  const [previousMetrics, setPreviousMetrics] = useState<WebsiteMetrics | null>(null)
 
   const [propertyId, setPropertyId] = useState('')
   const [connecting, setConnecting] = useState(false)
@@ -481,57 +484,39 @@ export default function WebsitePage() {
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
 
-  const fetchMetrics = useCallback(
-    async (range: DateRange) => {
-      if (!idToken || !currentProject) return
-      setStatus('loading')
-      setErrorMessage(null)
-      setPreviousMetrics(null)
-
-      const requested = { from: range.from ?? '', to: range.to ?? '' }
-      const prior = comparablePreviousRange(requested.from, requested.to)
-
-      try {
-        const [response, priorResponse] = await Promise.all([
-          getWebsiteMetrics(idToken, currentProject.id, range),
-          prior
-            ? getWebsiteMetrics(idToken, currentProject.id, prior).catch(() => null)
-            : Promise.resolve(null),
-        ])
-        setMetrics(response.metrics)
-        const resolved = response.metrics.range
-        setPreviousMetrics(
-          prior && resolved.from === requested.from && resolved.to === requested.to
-            ? (priorResponse?.metrics ?? null)
-            : null,
-        )
-        setDateRange({ from: resolved.from, to: resolved.to })
-        setStatus('loaded')
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unable to load metrics'
-        if (message.toLowerCase().includes('not connected')) {
-          setStatus('not-connected')
-        } else {
-          setErrorMessage(message)
-          setStatus('error')
-        }
-      }
-    },
-    [idToken, currentProject],
-  )
-
   // The URL's range decides what's loaded, so Back/Forward and moving
-  // between pages keep the period.
+  // between pages keep the period. Cached for 5 minutes (see
+  // hooks/useApiQueries.ts), and asked separately from the earlier period
+  // it's compared with, so the figures show without waiting for that.
+  const metricsQuery = useWebsiteMetrics(urlRange)
+  const priorRange = comparablePreviousRange(urlRange.from, urlRange.to)
+  const priorQuery = useWebsiteMetrics(priorRange)
+  const metrics = metricsQuery.data ?? null
+  // Only the earlier period that matches the figures on screen (none while
+  // either side is still the last range's); a failed one just drops badges.
+  const previousMetrics = comparableFigures(metrics, priorQuery.data)
+  const comparisonPending = priorRange != null && priorQuery.isFetching
+  const status = pageStatus(metricsQuery)
+  const errorMessage = metricsQuery.error ? errorText(metricsQuery.error, 'Unable to load metrics') : null
+  // A new range (or a reload) is loading behind the figures on screen.
+  const updating = status === 'loaded' && metricsQuery.isFetching
+  const syncStatus = useSyncStatus('google-analytics').data ?? null
+
+  const resolvedRange = metricsQuery.isPlaceholderData ? null : metrics?.range
   useEffect(() => {
     setDateRange(urlRange)
-    fetchMetrics(urlRange)
-  }, [fetchMetrics, urlRange])
+  }, [urlRange])
+  useEffect(() => {
+    if (resolvedRange) setDateRange({ from: resolvedRange.from, to: resolvedRange.to })
+  }, [resolvedRange])
 
   function handleApplyRange() {
     const next = { from: dateRange.from ?? '', to: dateRange.to ?? '' }
     // Same range as the URL: just reload it.
-    if (next.from === urlRange.from && next.to === urlRange.to) fetchMetrics(urlRange)
-    else setUrlRange(next)
+    if (next.from === urlRange.from && next.to === urlRange.to) {
+      void metricsQuery.refetch()
+      if (priorRange) void priorQuery.refetch()
+    } else setUrlRange(next)
   }
 
   // `DateRangePicker` works in terms of `Date`s; `dateRange` itself (and the
@@ -555,13 +540,6 @@ export default function WebsitePage() {
     setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
   }
 
-  useEffect(() => {
-    if (!idToken) return
-    getSyncStatus(idToken, 'google-analytics')
-      .then(setSyncStatus)
-      .catch(() => setSyncStatus(null))
-  }, [idToken, status])
-
   // Connect Google Analytics
   async function handleConnect(event: FormEvent) {
     event.preventDefault()
@@ -570,7 +548,12 @@ export default function WebsitePage() {
     setConnectError(null)
     try {
       await connectGoogleAnalytics(idToken, propertyId.trim())
-      await fetchMetrics(dateRange)
+      // Ask again, now connected: every range of this project's figures, and
+      // the "last synced" note.
+      await Promise.all([
+        currentProject ? queryClient.invalidateQueries({ queryKey: queryKeys.websiteMetricsAll(currentProject.id) }) : null,
+        queryClient.invalidateQueries({ queryKey: queryKeys.syncStatus('google-analytics') }),
+      ])
     } catch (err) {
       setConnectError(err instanceof Error ? err.message : 'Unable to connect Google Analytics')
     } finally {
@@ -607,10 +590,10 @@ export default function WebsitePage() {
           from={dateRange.from ?? ''}
           to={dateRange.to ?? ''}
           onSelect={handlePeriodSelect}
-          disabled={status === 'loading'}
+          disabled={status === 'loading' || metricsQuery.isFetching}
         />
         <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
-        <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading'}>
+        <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading' || metricsQuery.isFetching}>
           Apply
         </Button>
       </>
@@ -707,11 +690,11 @@ export default function WebsitePage() {
       ) : null}
 
       {status === 'loaded' && metrics ? (
-        <>
+        <Updating active={updating} className="flex flex-col gap-8">
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">Data note:</span>
             <span>
-              {rangeSoFar(metrics.range)}. {comparisonNote(metrics.range, previousMetrics != null)}
+              {rangeSoFar(metrics.range)}. {comparisonNote(metrics.range, previousMetrics != null || comparisonPending)}
             </span>
             <SyncStatusIndicator status={syncStatus} />
           </div>
@@ -992,7 +975,7 @@ export default function WebsitePage() {
               </Card>
             </section>
           ) : null}
-        </>
+        </Updating>
       ) : null}
     </main>
   )
