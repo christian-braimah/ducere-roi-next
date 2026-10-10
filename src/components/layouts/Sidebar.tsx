@@ -49,6 +49,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarSeparator,
+  useSidebar,
 } from '@/components/ui/sidebar'
 
 type NavEntry = {
@@ -105,6 +106,10 @@ function NavItems({
   range: MonthRange
   intent: HoverIntent
 }) {
+  // On phones the nav is a drawer: following a link closes it (the drawer
+  // hands focus back to its menu button), so the page isn't left covered.
+  const { isMobile, setOpenMobile } = useSidebar()
+  const closeDrawer = isMobile ? () => setOpenMobile(false) : undefined
   return items.map((item) => {
     const isActive = item.end ? pathname === item.to : pathname.startsWith(item.to)
     const prefetch = item.prefetch
@@ -120,6 +125,7 @@ function NavItems({
               onMouseEnter={run ? () => intent.schedule(run) : undefined}
               onMouseLeave={run ? intent.cancel : undefined}
               onFocus={run ? () => intent.now(run) : undefined}
+              onClick={closeDrawer}
             >
               {item.icon}
               <span>{item.label}</span>
