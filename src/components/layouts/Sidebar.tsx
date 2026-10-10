@@ -49,6 +49,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarSeparator,
+  useSidebar,
 } from '@/components/ui/sidebar'
 
 type NavEntry = {
@@ -105,6 +106,10 @@ function NavItems({
   range: MonthRange
   intent: HoverIntent
 }) {
+  // On phones the nav is a drawer: following a link closes it (the drawer
+  // hands focus back to its menu button), so the page isn't left covered.
+  const { isMobile, setOpenMobile } = useSidebar()
+  const closeDrawer = isMobile ? () => setOpenMobile(false) : undefined
   return items.map((item) => {
     const isActive = item.end ? pathname === item.to : pathname.startsWith(item.to)
     const prefetch = item.prefetch
@@ -113,13 +118,14 @@ function NavItems({
       <SidebarMenuItem key={item.to}>
         <SidebarMenuButton
           isActive={isActive}
-          className="h-9 rounded-lg px-2.5 text-sidebar-foreground/80 hover:text-sidebar-foreground data-active:bg-[#edf7ff] data-active:font-semibold data-active:text-primary data-active:hover:bg-[#edf7ff] data-active:hover:text-primary [&_svg]:text-muted-foreground data-active:[&_svg]:text-primary"
+          className="h-9 rounded-lg px-2.5 text-sidebar-foreground/80 hover:text-sidebar-foreground data-active:bg-[#edf7ff] data-active:font-semibold data-active:text-primary data-active:hover:bg-[#edf7ff] data-active:hover:text-primary dark:data-active:bg-primary/15 dark:data-active:hover:bg-primary/15 [&_svg]:text-muted-foreground data-active:[&_svg]:text-primary"
           render={
             <Link
               href={item.sharesPeriod && query ? `${item.to}?${query}` : item.to}
               onMouseEnter={run ? () => intent.schedule(run) : undefined}
               onMouseLeave={run ? intent.cancel : undefined}
               onFocus={run ? () => intent.now(run) : undefined}
+              onClick={closeDrawer}
             >
               {item.icon}
               <span>{item.label}</span>
@@ -129,7 +135,7 @@ function NavItems({
         {item.badge ? (
           <SidebarMenuBadge
             aria-label={`${item.badge} ${item.badgeLabel ?? ''}`.trim()}
-            className="top-2 right-2 rounded-full bg-caution px-1.5 text-white peer-data-active/menu-button:text-white"
+            className="top-2 right-2 rounded-full bg-caution px-1.5 text-caution-foreground peer-data-active/menu-button:text-caution-foreground"
           >
             {item.badge}
           </SidebarMenuBadge>
@@ -242,6 +248,10 @@ export default function Sidebar() {
   // Only things someone needs to do are counted, so data notices don't keep it lit.
   const actionCount = useAlerts().data?.actionCount ?? 0
 
+  // On phones, the logo link (to the Overview) closes the drawer too.
+  const { isMobile, setOpenMobile } = useSidebar()
+  const closeMobileDrawer = isMobile ? () => setOpenMobile(false) : undefined
+
   async function handleLogout() {
     await signOut()
     router.push('/login')
@@ -253,6 +263,7 @@ export default function Sidebar() {
         <Link
           href="/"
           aria-label="Ducere"
+          onClick={closeMobileDrawer}
           className="inline-flex rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           <DucereLogo className="h-8" />

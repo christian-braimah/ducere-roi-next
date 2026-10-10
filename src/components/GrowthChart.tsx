@@ -7,7 +7,6 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Legend,
   Line,
   LineChart,
   XAxis,
@@ -15,6 +14,8 @@ import {
 } from 'recharts'
 import {
   ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
@@ -51,11 +52,17 @@ function numberAt(point: TrendPoint, key: string): number | null {
 // layer. `series` must be a fixed, pre-validated categorical set (see
 // GrowthChart usages for how each caller picked its colors) — this
 // component doesn't generate or reorder hues itself.
+//
+// Monthly figures are discrete totals, so a 'line' chart by month is drawn
+// as bars (`sparse` rates excepted, where a dot per month already reads as
+// discrete), and lines are straight between points: smoothing would invent
+// values between buckets. The legend uses the theme's foreground colours
+// (ChartLegendContent) so it stays readable.
 export default function GrowthChart({
   data,
   series,
   ariaLabel,
-  type = 'line',
+  type: requestedType = 'line',
   xKey = 'month',
   granularity = 'month',
   sparse = false,
@@ -93,6 +100,8 @@ export default function GrowthChart({
   if (data.length === 0) {
     return <p className="text-xs text-muted-foreground">No data for this range yet.</p>
   }
+  const type: TrendChartType = requestedType === 'line' && granularity === 'month' && !sparse ? 'bar' : requestedType
+  const legend = series.length > 1 ? <ChartLegend content={<ChartLegendContent className="flex-wrap gap-x-4 gap-y-1 text-foreground" />} /> : null
 
   const commonAxes = (
     <>
@@ -121,13 +130,13 @@ export default function GrowthChart({
           />
         }
       />
-      <Legend />
+      {legend}
     </>
   )
 
   if (type === 'area') {
     return (
-      <ChartContainer config={chartConfig} aria-label={ariaLabel} className="aspect-auto h-64 w-full">
+      <ChartContainer config={chartConfig} aria-label={ariaLabel} className="aspect-auto h-72 w-full">
         <AreaChart data={data} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
           {commonAxes}
           {series.map((item) => (
@@ -135,7 +144,7 @@ export default function GrowthChart({
               key={item.key}
               dataKey={item.key}
               name={item.label}
-              type="monotone"
+              type="linear"
               stackId="traffic"
               stroke={item.color}
               fill={item.color}
@@ -149,7 +158,7 @@ export default function GrowthChart({
 
   if (type === 'bar') {
     return (
-      <ChartContainer config={chartConfig} aria-label={ariaLabel} className="aspect-auto h-64 w-full">
+      <ChartContainer config={chartConfig} aria-label={ariaLabel} className="aspect-auto h-72 w-full">
         <BarChart data={data} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
           {commonAxes}
           {series.map((item) => (
@@ -167,7 +176,7 @@ export default function GrowthChart({
   }
 
   return (
-    <ChartContainer config={chartConfig} aria-label={ariaLabel} className="aspect-auto h-64 w-full">
+    <ChartContainer config={chartConfig} aria-label={ariaLabel} className="aspect-auto h-72 w-full">
       <LineChart data={data} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
         {commonAxes}
         {series.map((item) => (
@@ -175,7 +184,7 @@ export default function GrowthChart({
             key={item.key}
             dataKey={item.key}
             name={item.label}
-            type="monotone"
+            type="linear"
             stroke={item.color}
             strokeWidth={2}
             dot={sparse ? { r: 3, fill: item.color } : data.length === 1}

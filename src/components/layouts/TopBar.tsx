@@ -10,9 +10,12 @@ const ROUTE_TITLES: { prefix: string; title: string }[] = [
   { prefix: '/social', title: 'Social' },
   { prefix: '/email', title: 'Email' },
   { prefix: '/ads', title: 'Advertising' },
+  { prefix: '/leads', title: 'Leads' },
+  { prefix: '/webinars', title: 'Webinars' },
+  { prefix: '/alerts', title: 'Alerts' },
 ]
 
-function routeTitle(pathname: string): string {
+export function routeTitle(pathname: string): string {
   if (pathname === '/') return 'Overview'
   return ROUTE_TITLES.find((route) => pathname.startsWith(route.prefix))?.title ?? ''
 }
@@ -32,9 +35,11 @@ export default function TopBar() {
   const title = publishedTitle || routeTitle(pathname)
 
   return (
-    <header className="bg-background pt-8">
+    <header className="bg-background pt-4 md:pt-8">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 md:px-6">
-        <h1 className="text-[2rem] leading-none font-bold tracking-tight">{title}</h1>
+        {/* On phones the sticky top bar already shows the title, so the h1
+            stays for screen readers but isn't drawn twice. */}
+        <h1 className="text-[1.75rem] leading-none font-semibold tracking-tight max-md:sr-only md:text-[2rem]">{title}</h1>
         {actions ? (
           <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-end gap-2 md:w-auto">
             {actions}

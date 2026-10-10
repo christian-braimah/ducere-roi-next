@@ -19,7 +19,7 @@ export function PageLoading({ children }: { children?: ReactNode }) {
 // A row of stat cards, as on the Social, Email and Webinars pages.
 export function StatCardsSkeleton() {
   return (
-    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
       {Array.from({ length: 4 }).map((_, index) => (
         <Card key={index} size="sm">
           <CardHeader>

@@ -5,8 +5,7 @@ import { CircleAlert, ImageOff } from 'lucide-react'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import WebinarBarChart, { type WebinarBarPoint } from '../components/WebinarBarChart'
-import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
-import { PeriodSelect } from '@/components/PeriodSelect'
+import { PeriodPicker } from '@/components/PeriodPicker'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { useWebinars } from '@/hooks/useApiQueries'
@@ -18,7 +17,6 @@ import { format, parseISO } from 'date-fns'
 import { formatDate } from '@/lib/formatDate'
 import { comparisonNote, rangeSoFar, reportingToday, type MonthRange } from '@/lib/monthRange'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 
@@ -31,18 +29,6 @@ function formatNumber(value: number | null) {
 
 function formatMinutes(value: number | null) {
   return value == null ? '—' : `${decimalFormatter.format(value)} min`
-}
-
-function toDateInputValue(date: Date) {
-  return date.toISOString().slice(0, 10)
-}
-
-// Parses 'yyyy-mm-dd' as a local calendar date (not UTC midnight) for the
-// shadcn DateRangePicker's Date-based API.
-function fromDateInputValue(value: string | undefined, fallback: Date): Date {
-  if (!value) return fallback
-  const [year, month, day] = value.split('-').map(Number)
-  return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
 // The comparison charts show the latest webinars, whatever the date range.
@@ -209,36 +195,19 @@ export default function WebinarsPage() {
     setDateRange(urlRange)
   }, [urlRange])
 
-  const dateRangePickerValue: DateRangeValue = useMemo(
-    () => ({
-      from: fromDateInputValue(dateRange.from, new Date()),
-      to: fromDateInputValue(dateRange.to, new Date()),
-    }),
-    [dateRange.from, dateRange.to],
-  )
-
-  function handlePeriodSelect(range: MonthRange) {
-    setDateRange(range)
-    setUrlRange(range)
+  // Quick periods and calendar ranges apply as soon as they're chosen.
+  function handlePeriodChange(next: MonthRange) {
+    setDateRange(next)
+    setUrlRange(next)
   }
 
   usePageHeader(
     'Webinars',
-    <>
-      <PeriodSelect from={dateRange.from ?? ''} to={dateRange.to ?? ''} onSelect={handlePeriodSelect} disabled={loading} />
-      <DateRangePicker
-        range={dateRangePickerValue}
-        onRangeChange={(next) => setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })}
-      />
-      <Button
-        type="button"
-        size="sm"
-        disabled={loading}
-        onClick={() => setUrlRange({ from: dateRange.from ?? '', to: dateRange.to ?? '' })}
-      >
-        Apply
-      </Button>
-    </>,
+    <PeriodPicker
+      range={{ from: dateRange.from ?? urlRange.from, to: dateRange.to ?? urlRange.to }}
+      onChange={handlePeriodChange}
+      disabled={loading}
+    />,
   )
 
   const webinarsInRange = useMemo(
@@ -272,9 +241,6 @@ export default function WebinarsPage() {
           <span className="font-medium text-foreground">Data note:</span>
           <span>
             {rangeSoFar(urlRange)}. {comparisonNote(urlRange, period?.previous != null)}
-            {period && period.current.missingAttendance > 0
-              ? ' Zoom attendance is missing for webinars older than about six months or hosted on another Zoom account.'
-              : ''}
           </span>
         </div>
       ) : null}
@@ -284,6 +250,18 @@ export default function WebinarsPage() {
           <CircleAlert />
           <AlertTitle>Unable to load webinars</AlertTitle>
           <AlertDescription>{errorMessage}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* Missing Zoom data, said once for the page rather than under each figure it affects. */}
+      {currentNote ? (
+        <Alert className="border-caution/40">
+          <CircleAlert className="text-caution" />
+          <AlertTitle>{currentNote}</AlertTitle>
+          <AlertDescription>
+            Attendee and watch-time figures leave {period?.current.missingAttendance === 1 ? 'it' : 'them'} out. Zoom attendance is missing for
+            webinars older than about six months or hosted on another Zoom account.
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -304,7 +282,7 @@ export default function WebinarsPage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-6">
           {loading ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, index) => (
                 <Card key={index} size="sm">
                   <CardHeader>
@@ -317,7 +295,7 @@ export default function WebinarsPage() {
           ) : !period ? (
             <p className="text-muted-foreground">Webinar data isn&apos;t available right now.</p>
           ) : (
-            <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Webinar summary">
+            <section className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4" aria-label="Webinar summary">
               <StatCard
                 label="Webinars held"
                 value={formatNumber(period.current.webinars)}
@@ -328,24 +306,21 @@ export default function WebinarsPage() {
               <StatCard
                 label="Attendees"
                 value={formatNumber(period.current.attendees)}
-                helper={currentNote ?? 'Across all webinars'}
-                tone={currentNote ? 'warning' : 'neutral'}
+                helper={'Across all webinars'}
                 comparedWith={period.comparedWith}
                 change={compareMetric(period.current.attendees, previousAttendance?.attendees ?? null, 'count', 'upIsGood')}
               />
               <StatCard
                 label="Avg. attendees"
                 value={period.current.avgAttendees == null ? '—' : decimalFormatter.format(period.current.avgAttendees)}
-                helper={currentNote ?? 'Per webinar'}
-                tone={currentNote ? 'warning' : 'neutral'}
+                helper={'Per webinar'}
                 comparedWith={period.comparedWith}
                 change={compareMetric(period.current.avgAttendees, previousAttendance?.avgAttendees ?? null, 'ratio', 'upIsGood')}
               />
               <StatCard
                 label="Avg. watched"
                 value={formatMinutes(period.current.avgMinutesWatched)}
-                helper={currentNote ?? 'Per attendee'}
-                tone={currentNote ? 'warning' : 'neutral'}
+                helper={'Per attendee'}
                 comparedWith={period.comparedWith}
                 change={compareMetric(
                   period.current.avgMinutesWatched,

@@ -9,8 +9,7 @@ import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
-import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
-import { PeriodSelect } from '@/components/PeriodSelect'
+import { PeriodPicker } from '@/components/PeriodPicker'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { queryKeys, useLinkedInImports } from '@/hooks/useApiQueries'
 import { CursorPreviewCard } from '@/components/CursorPreviewCard'
@@ -31,33 +30,12 @@ import {
 } from '@/components/ui/card'
 import { ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { ResponsiveTable } from '@/components/ResponsiveTable'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
 import { comparisonNote, rangeSoFar, reportingToday, type MonthRange } from '@/lib/monthRange'
 import { dailyFigure, linkedinTrend, postFigures, type PeriodFigure } from '@/lib/linkedinStats'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-
-function toDateInputValue(date: Date) {
-  return date.toISOString().slice(0, 10)
-}
-
-// Inverse of `toDateInputValue`: parses a `yyyy-mm-dd` string as a local
-// calendar date (not UTC midnight, which `new Date(string)` would give us
-// and which can shift a day off in negative-UTC-offset timezones) for
-// handing to the shadcn `DateRangePicker`'s `Date`-based API.
-function fromDateInputValue(value: string | undefined, fallback: Date): Date {
-  if (!value) return fallback
-  const [year, month, day] = value.split('-').map(Number)
-  return new Date(year, (month ?? 1) - 1, day ?? 1)
-}
 
 const numberFormatter = new Intl.NumberFormat('en-US')
 
@@ -230,28 +208,10 @@ export default function SocialPage() {
     setDateRange(urlRange)
   }, [urlRange])
 
-  function handleApplyRange() {
-    setUrlRange({ from: dateRange.from ?? '', to: dateRange.to ?? '' })
-  }
-
-  // `DateRangePicker` works in terms of `Date`s; `dateRange` itself stays
-  // ISO-string based, like the URL.
-  const dateRangePickerValue: DateRangeValue = useMemo(
-    () => ({
-      from: fromDateInputValue(dateRange.from, new Date()),
-      to: fromDateInputValue(dateRange.to, new Date()),
-    }),
-    [dateRange.from, dateRange.to],
-  )
-
-  // A quick period loads at once; dates picked in the calendar wait for Apply.
-  function handlePeriodSelect(range: MonthRange) {
-    setDateRange(range)
-    setUrlRange(range)
-  }
-
-  function handleRangeChange(next: DateRangeValue) {
-    setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
+  // Quick periods and calendar ranges apply as soon as they're chosen.
+  function handleApplyRange(next: MonthRange) {
+    setDateRange(next)
+    setUrlRange(next)
   }
 
   // LinkedIn content posts within the current date range, sorted by
@@ -277,17 +237,7 @@ export default function SocialPage() {
   usePageHeader(
     'Social',
     showDateRangeControls ? (
-      <>
-        <PeriodSelect
-          from={dateRange.from ?? ''}
-          to={dateRange.to ?? ''}
-          onSelect={handlePeriodSelect}
-        />
-        <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
-        <Button type="button" size="sm" onClick={handleApplyRange}>
-          Apply
-        </Button>
-      </>
+      <PeriodPicker range={{ from: dateRange.from ?? urlRange.from, to: dateRange.to ?? urlRange.to }} onChange={handleApplyRange} />
     ) : undefined,
   )
 
@@ -380,7 +330,7 @@ export default function SocialPage() {
 
         <CardContent className="flex flex-col gap-6">
           {linkedinLoading ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, index) => (
                 <Card key={index} size="sm">
                   <CardHeader>
@@ -398,7 +348,7 @@ export default function SocialPage() {
             </p>
           ) : (
             <>
-              <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-label="LinkedIn summary">
+              <section className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3" aria-label="LinkedIn summary">
                 <StatCard
                   label="New followers"
                   value={formatFigure(followers, formatNumber)}
@@ -455,6 +405,7 @@ export default function SocialPage() {
                 <StatCard
                   label="Top follower location"
                   value={topLocation ? topLocation.label : '—'}
+                  textValue
                   suppressed={!topLocation}
                   helper={topLocation ? `${formatNumber(topLocation.count)} followers · as of last import` : undefined}
                   tone="neutral"
@@ -472,30 +423,24 @@ export default function SocialPage() {
                 <div className="flex flex-col gap-2">
                   <p className="font-medium">Top posts in this date range</p>
                   {topLinkedInPosts.length > 0 ? (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Post</TableHead>
-                          <TableHead>Posted</TableHead>
-                          <TableHead>Impressions</TableHead>
-                          <TableHead>Likes</TableHead>
-                          <TableHead>Comments</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {topLinkedInPosts.map((post) => (
-                          <TableRow key={String(post.id)}>
-                            <TableCell className="max-w-80 truncate font-medium">
-                              <PostTitle post={post} />
-                            </TableCell>
-                            <TableCell>{formatDate(post.createdDate as string | undefined)}</TableCell>
-                            <TableCell>{formatNumber(Number(post.impressions) || 0)}</TableCell>
-                            <TableCell>{formatNumber(Number(post.likes) || 0)}</TableCell>
-                            <TableCell>{formatNumber(Number(post.comments) || 0)}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
+                    <ResponsiveTable
+                      ariaLabel="Top posts in this date range"
+                      rows={topLinkedInPosts}
+                      rowKey={(post) => String(post.id)}
+                      columns={[
+                        {
+                          key: 'post',
+                          header: 'Post',
+                          mobile: 'title',
+                          className: 'max-w-80 font-medium',
+                          cell: (post) => <PostTitle post={post} />,
+                        },
+                        { key: 'posted', header: 'Posted', mobile: 'meta', cell: (post) => formatDate(post.createdDate as string | undefined) },
+                        { key: 'impressions', header: 'Impressions', align: 'right', cell: (post) => formatNumber(Number(post.impressions) || 0) },
+                        { key: 'likes', header: 'Likes', align: 'right', cell: (post) => formatNumber(Number(post.likes) || 0) },
+                        { key: 'comments', header: 'Comments', align: 'right', cell: (post) => formatNumber(Number(post.comments) || 0) },
+                      ]}
+                    />
                   ) : (
                     <p className="text-muted-foreground">No posts in this date range.</p>
                   )}
