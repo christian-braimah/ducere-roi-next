@@ -77,7 +77,7 @@ function WebsiteMetricsSkeleton() {
     <>
       <Skeleton className="h-4 w-64" />
 
-      <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Loading website summary">
+      <section className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4" aria-label="Loading website summary">
         {Array.from({ length: 4 }).map((_, index) => (
           <Card key={index} size="sm">
             <CardHeader>
@@ -722,7 +722,7 @@ export default function WebsitePage() {
             <SyncStatusIndicator status={syncStatus} />
           </div>
 
-          <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Website summary">
+          <section className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4" aria-label="Website summary">
             <StatCard
               label="Active users"
               value={formatNumber(metrics.summary.activeUsers)}

@@ -91,7 +91,7 @@ const PERIOD_INTROS: Record<PeriodKind, string> = {
 function OverviewSkeleton() {
   return (
     <>
-      <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Loading overview">
+      <section className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4" aria-label="Loading overview">
         {Array.from({ length: 4 }).map((_, index) => (
           <Card key={index} size="sm">
             <CardHeader>

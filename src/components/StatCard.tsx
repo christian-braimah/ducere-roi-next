@@ -30,6 +30,8 @@ type StatCardProps = {
   /** An icon tile beside the label (see IconTile), saying what the figure is about. */
   icon?: LucideIcon
   iconTone?: Tone
+  /** A word, not a figure (e.g. a city): set smaller, so it doesn't wrap and stretch its row. */
+  textValue?: boolean
   /** 'filled' inside a section card (a soft fill, no border); 'card' on the page background. */
   variant?: 'card' | 'filled'
 }
@@ -52,6 +54,7 @@ export default function StatCard({
   icon,
   iconTone = 'neutral',
   variant = 'card',
+  textValue = false,
 }: StatCardProps) {
   // A flat tile (after Remote): white with a faint border on the page, or a
   // soft fill inside a section card, never a bordered card inside a card. Label, value, then the note and change: always in that order from
@@ -69,7 +72,13 @@ export default function StatCard({
         {status ? <StatusPill className="ml-auto">{status}</StatusPill> : null}
       </div>
       {/* The figure is the point of the tile. */}
-      <p className={cn('text-xl font-semibold tracking-tight tabular-nums break-words sm:text-2xl', suppressed && 'text-muted-foreground')}>
+      <p
+        className={cn(
+          textValue ? 'truncate text-base font-semibold sm:text-lg' : 'text-xl font-semibold tracking-tight tabular-nums break-words sm:text-2xl',
+          suppressed && 'text-muted-foreground',
+        )}
+        title={textValue && !suppressed ? value : undefined}
+      >
         {suppressed ? '—' : value}
       </p>
       {helper || change !== undefined ? (

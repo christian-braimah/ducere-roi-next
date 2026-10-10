@@ -237,7 +237,7 @@ export default function EmailPage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-6">
           {loading ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, index) => (
                 <Card key={index} size="sm">
                   <CardHeader>
@@ -253,7 +253,7 @@ export default function EmailPage() {
               and import it above.
             </p>
           ) : (
-            <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Email summary">
+            <section className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4" aria-label="Email summary">
               <StatCard
                 label="Emails sent"
                 value={formatNumber(period.current.sent)}

@@ -56,7 +56,7 @@ function AdvertisingInsightsSkeleton() {
           <Skeleton className="h-4 w-72" />
         </CardHeader>
         <CardContent>
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
             {Array.from({ length: 4 }).map((_, index) => (
               <Card key={index}>
                 <CardHeader>
@@ -207,7 +207,7 @@ function CampaignChange({
   previous,
   field,
 }: {
-  campaign: AdvertisingInsights['campaigns'][number]
+  campaign: Pick<AdvertisingInsights['campaigns'][number], 'campaignId' | 'cost' | 'clicks'>
   previous: AdvertisingInsights | null
   field: 'cost' | 'clicks'
 }) {
@@ -475,7 +475,7 @@ export default function AdsPage() {
               <CardDescription>Spend and clicks across all Google Ads campaigns.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-6">
-              <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Advertising summary">
+              <section className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4" aria-label="Advertising summary">
                 <StatCard
                 variant="filled"
                   label="Total spend"
@@ -548,82 +548,55 @@ export default function AdsPage() {
             </CardContent>
           </Card>
 
-          {/* Campaigns run in the selected range */}
+          {/* Campaigns: one table (it was a card grid of the active ones plus an
+              inventory table of all of them, the same rows twice). By spend,
+              with changes against the previous period; campaigns with no
+              spend or impressions this period are listed last, dimmed. */}
           <Card>
             <CardHeader>
               <CardTitle>Campaigns</CardTitle>
               <CardDescription>
-                Campaigns that ran in this period, by spend
+                Every campaign in the Google Ads export for this period, by spend
                 {rangeBeforeData && coverageStart ? `, from ${formatDate(coverageStart)}` : ''}
                 {compareLabel && previousSpendInsights ? `. Changes ${compareLabel}` : ''}.
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              {insights.campaigns.length > 0 ? (
-                <div className="grid gap-6 md:grid-cols-3">
-                  {insights.campaigns.map((campaign) => (
-                    <Card key={campaign.campaignId} size="sm">
-                      <CardHeader>
-                        <CardTitle>{campaign.campaignName}</CardTitle>
-                        <CardAction>
-                          <StatusPill>{campaign.channelType}</StatusPill>
-                        </CardAction>
-                      </CardHeader>
-                      <CardContent className="flex flex-col gap-1 text-muted-foreground">
-                        <div className="flex items-center justify-between gap-2">
-                          <span>Spend</span>
-                          <span className="flex items-center gap-2">
-                            <CampaignChange campaign={campaign} previous={previousSpendInsights} field="cost" />
-                            <span className="font-medium text-foreground">{formatCurrency(campaign.cost)}</span>
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span>Clicks</span>
-                          <span className="flex items-center gap-2">
-                            <CampaignChange campaign={campaign} previous={previousSpendInsights} field="clicks" />
-                            <span className="font-medium text-foreground">{formatNumber(campaign.clicks)}</span>
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Cost per click</span>
-                          <span className="font-medium text-foreground">
-                            {formatOrDash(campaign.costPerClick, formatPreciseCurrency)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Sessions</span>
-                          <span className="font-medium text-foreground">
-                            {campaign.sessions === null ? '—' : formatNumber(campaign.sessions)}
-                          </span>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-muted-foreground">No campaigns ran in this date range.</p>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Campaign Inventory */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Campaign inventory</CardTitle>
-              <CardDescription>Every campaign in the Google Ads export for this period.</CardDescription>
-            </CardHeader>
-            <CardContent>
+            <CardContent className="flex flex-col gap-3">
+              {insights.campaigns.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No campaigns ran in this date range.</p>
+              ) : null}
               <ResponsiveTable
-                ariaLabel="Campaign inventory"
-                rows={insights.campaignInventory.rows}
+                ariaLabel="Campaigns"
+                rows={[...insights.campaignInventory.rows].sort((a, b) => b.cost - a.cost)}
                 rowKey={(row) => row.campaignId}
+                rowProps={(row) => (row.cost > 0 || row.impressions > 0 ? {} : { className: 'text-muted-foreground' })}
                 footer={insights.campaignInventory.total}
                 columns={[
                   { key: 'campaign', header: 'Campaign', mobile: 'title', className: 'font-medium', cell: (row) => row.campaignName },
                   { key: 'channel', header: 'Channel', mobile: 'meta', cell: (row) => row.channelType },
-                  { key: 'spend', header: 'Spend', align: 'right', cell: (row) => formatCurrency(row.cost) },
+                  {
+                    key: 'spend',
+                    header: 'Spend',
+                    align: 'right',
+                    cell: (row) => (
+                      <span className="inline-flex items-center justify-end gap-2">
+                        {row.campaignId !== 'total' ? <CampaignChange campaign={row} previous={previousSpendInsights} field="cost" /> : null}
+                        {formatCurrency(row.cost)}
+                      </span>
+                    ),
+                  },
                   { key: 'impressions', header: 'Impressions', align: 'right', mobile: 'hidden', cell: (row) => formatNumber(row.impressions) },
-                  { key: 'clicks', header: 'Clicks', align: 'right', cell: (row) => formatNumber(row.clicks) },
+                  {
+                    key: 'clicks',
+                    header: 'Clicks',
+                    align: 'right',
+                    cell: (row) => (
+                      <span className="inline-flex items-center justify-end gap-2">
+                        {row.campaignId !== 'total' ? <CampaignChange campaign={row} previous={previousSpendInsights} field="clicks" /> : null}
+                        {formatNumber(row.clicks)}
+                      </span>
+                    ),
+                  },
                   { key: 'cpc', header: 'Cost / click', label: 'CPC', align: 'right', cell: (row) => formatOrDash(row.costPerClick, formatPreciseCurrency) },
                   { key: 'conversions', header: 'Conversions', align: 'right', mobile: 'hidden', cell: (row) => formatNumber(row.conversions) },
                   { key: 'sessions', header: 'Sessions', align: 'right', mobile: 'hidden', cell: (row) => (row.sessions === null ? '—' : formatNumber(row.sessions)) },
