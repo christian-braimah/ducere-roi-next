@@ -3,26 +3,22 @@
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ChartColumn, ChartLine, CircleAlert, Info } from 'lucide-react'
-import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
+import { useAdvertisingInsights, useSyncStatus } from '@/hooks/useApiQueries'
+import { Updating } from '@/components/Updating'
+import { errorText, pageStatus } from '@/lib/pageStatus'
 import { SpendChart, type SpendChartMetric, type SpendChartView } from '@/components/advertising/SpendChart'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { ChangeBadge } from '@/components/overview/ChangeBadge'
-import {
-  getAdvertisingInsights,
-  getSyncStatus,
-  type AdvertisingInsights,
-  type DateRange,
-  type SyncStatus,
-} from '../services/metricsService'
+import { type AdvertisingInsights, type DateRange, type SyncStatus } from '../services/metricsService'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -45,9 +41,14 @@ import {
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
-import { comparablePreviousRange, comparisonLabel, comparisonNote, rangeSoFar, type MonthRange } from '@/lib/monthRange'
-
-type PageStatus = 'loading' | 'not-connected' | 'loaded' | 'error'
+import {
+  comparableFigures,
+  comparablePreviousRange,
+  comparisonLabel,
+  comparisonNote,
+  rangeSoFar,
+  type MonthRange,
+} from '@/lib/monthRange'
 
 // Mirrors the real "loaded" layout below so the loading state reserves the
 // same shape/space instead of jumping the page around — same rationale as
@@ -256,75 +257,52 @@ function SearchTermsTable({ terms }: { terms: AdvertisingInsights['searchTerms']
 }
 
 export default function AdsPage() {
-  const { idToken } = useAuth()
   const { currentProject, loading: projectLoading, createProject } = useProject()
-
-  const [status, setStatus] = useState<PageStatus>('loading')
-  const [insights, setInsights] = useState<AdvertisingInsights | null>(null)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
 
   const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
   const [spendView, setSpendView] = useState<SpendChartView>('line')
   const [trendMetric, setTrendMetric] = useState<SpendChartMetric>('spend')
   // The picker's dates. Apply, or a quick period, puts them in the URL.
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
-  const [previousInsights, setPreviousInsights] = useState<AdvertisingInsights | null>(null)
 
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
 
-  const fetchInsights = useCallback(
-    async (range: DateRange) => {
-      if (!idToken || !currentProject) return
-      setStatus('loading')
-      setErrorMessage(null)
-      setPreviousInsights(null)
-
-      const requested = { from: range.from ?? '', to: range.to ?? '' }
-      const prior = comparablePreviousRange(requested.from, requested.to)
-
-      try {
-        const [response, priorResponse] = await Promise.all([
-          getAdvertisingInsights(idToken, currentProject.id, range),
-          prior
-            ? getAdvertisingInsights(idToken, currentProject.id, prior).catch(() => null)
-            : Promise.resolve(null),
-        ])
-        setInsights(response.insights)
-        const resolved = response.insights.range
-        setPreviousInsights(
-          prior && resolved.from === requested.from && resolved.to === requested.to
-            ? (priorResponse?.insights ?? null)
-            : null,
-        )
-        setDateRange({ from: resolved.from, to: resolved.to })
-        setStatus('loaded')
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unable to load advertising data'
-        if (message.toLowerCase().includes('not connected')) {
-          setStatus('not-connected')
-        } else {
-          setErrorMessage(message)
-          setStatus('error')
-        }
-      }
-    },
-    [idToken, currentProject],
-  )
-
   // The URL's range decides what's loaded, so Back/Forward and moving
-  // between pages keep the period.
+  // between pages keep the period. Cached for 5 minutes (see
+  // hooks/useApiQueries.ts), and asked separately from the earlier period
+  // it's compared with, so the figures show without waiting for that.
+  const insightsQuery = useAdvertisingInsights(urlRange)
+  const priorRange = comparablePreviousRange(urlRange.from, urlRange.to)
+  const priorQuery = useAdvertisingInsights(priorRange)
+  const insights: AdvertisingInsights | null = insightsQuery.data ?? null
+  // Only the earlier period that matches the figures on screen (none while
+  // either side is still the last range's); a failed one just drops badges.
+  const previousInsights = comparableFigures(insights, priorQuery.data)
+  const comparisonPending = priorRange != null && priorQuery.isFetching
+  const status = pageStatus(insightsQuery)
+  const errorMessage = insightsQuery.error ? errorText(insightsQuery.error, 'Unable to load advertising data') : null
+  // A new range (or a reload) is loading behind the figures on screen.
+  const updating = status === 'loaded' && insightsQuery.isFetching
+  // Loading the insights doesn't change it (only the Google Ads sync route
+  // records a sync), so it's cached like the Overview's badges.
+  const syncStatus: SyncStatus | null = useSyncStatus('google-ads').data ?? null
+
+  const resolvedRange = insightsQuery.isPlaceholderData ? null : insights?.range
   useEffect(() => {
     setDateRange(urlRange)
-    fetchInsights(urlRange)
-  }, [fetchInsights, urlRange])
+  }, [urlRange])
+  useEffect(() => {
+    if (resolvedRange) setDateRange({ from: resolvedRange.from, to: resolvedRange.to })
+  }, [resolvedRange])
 
   function handleApplyRange() {
     const next = { from: dateRange.from ?? '', to: dateRange.to ?? '' }
     // Same range as the URL: just reload it.
-    if (next.from === urlRange.from && next.to === urlRange.to) fetchInsights(urlRange)
-    else setUrlRange(next)
+    if (next.from === urlRange.from && next.to === urlRange.to) {
+      void insightsQuery.refetch()
+      if (priorRange) void priorQuery.refetch()
+    } else setUrlRange(next)
   }
 
   const dateRangePickerValue: DateRangeValue = useMemo(
@@ -344,16 +322,6 @@ export default function AdsPage() {
   function handleRangeChange(next: DateRangeValue) {
     setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
   }
-
-  // Read once per visit: loading the insights doesn't change it (only the
-  // Google Ads sync route records a sync), so it isn't re-asked on every
-  // status change (twice per date range before).
-  useEffect(() => {
-    if (!idToken) return
-    getSyncStatus(idToken, 'google-ads')
-      .then(setSyncStatus)
-      .catch(() => setSyncStatus(null))
-  }, [idToken])
 
   async function handleCreateProject(event: FormEvent) {
     event.preventDefault()
@@ -402,10 +370,10 @@ export default function AdsPage() {
           from={dateRange.from ?? ''}
           to={dateRange.to ?? ''}
           onSelect={handlePeriodSelect}
-          disabled={status === 'loading'}
+          disabled={status === 'loading' || insightsQuery.isFetching}
         />
         <DateRangePicker range={dateRangePickerValue} onRangeChange={handleRangeChange} />
-        <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading'}>
+        <Button type="button" size="sm" onClick={handleApplyRange} disabled={status === 'loading' || insightsQuery.isFetching}>
           Apply
         </Button>
       </>
@@ -485,11 +453,11 @@ export default function AdsPage() {
       ) : null}
 
       {status === 'loaded' && insights ? (
-        <>
+        <Updating active={updating} className="flex flex-col gap-8">
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">Data note:</span>
             <span>
-              {rangeSoFar(insights.range)}. {comparisonNote(insights.range, previousInsights != null)}
+              {rangeSoFar(insights.range)}. {comparisonNote(insights.range, previousInsights != null || comparisonPending)}
             </span>
             <SyncStatusIndicator status={syncStatus} />
           </div>
@@ -728,7 +696,7 @@ export default function AdsPage() {
               </Alert>
             </CardContent>
           </Card>
-        </>
+        </Updating>
       ) : null}
 
     </main>
