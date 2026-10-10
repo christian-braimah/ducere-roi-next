@@ -13,7 +13,7 @@ import { useWebinars } from '@/hooks/useApiQueries'
 import { type Webinar } from '@/services/webinarsService'
 import type { DateRange } from '@/services/metricsService'
 import { compareMetric } from '@/lib/compare'
-import { webinarPeriod, webinarsBetween, type WebinarTotals } from '@/lib/webinarStats'
+import { webinarPeriod, webinarsBetween } from '@/lib/webinarStats'
 import { format, parseISO } from 'date-fns'
 import { formatDate } from '@/lib/formatDate'
 import { comparisonNote, rangeSoFar, reportingToday, type MonthRange } from '@/lib/monthRange'
@@ -80,14 +80,6 @@ function chartPoints(
           : [['Zoom data', 'Not available']],
       }
     })
-}
-
-// "1 webinar has no Zoom attendance", for under a figure that leaves some out.
-function missingNote(totals: WebinarTotals): string | undefined {
-  if (totals.missingAttendance === 0) return undefined
-  return totals.missingAttendance === 1
-    ? '1 webinar without Zoom data'
-    : `${totals.missingAttendance} webinars without Zoom data`
 }
 
 // The website's cover image, or a placeholder for a webinar not on the website.
@@ -257,7 +249,6 @@ export default function WebinarsPage() {
   const attendanceComparable =
     period?.previous != null && period.current.missingAttendance === 0 && period.previous.missingAttendance === 0
   const previousAttendance = attendanceComparable ? period?.previous ?? null : null
-  const currentNote = period ? missingNote(period.current) : undefined
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
@@ -281,18 +272,6 @@ export default function WebinarsPage() {
           <CircleAlert />
           <AlertTitle>Unable to load webinars</AlertTitle>
           <AlertDescription>{errorMessage}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {/* Missing Zoom data, said once for the page rather than under each figure it affects. */}
-      {currentNote ? (
-        <Alert className="border-caution/40">
-          <CircleAlert className="text-caution" />
-          <AlertTitle>{currentNote}</AlertTitle>
-          <AlertDescription>
-            Attendee and watch-time figures leave {period?.current.missingAttendance === 1 ? 'it' : 'them'} out. Zoom attendance is missing for
-            webinars older than about six months or hosted on another Zoom account.
-          </AlertDescription>
         </Alert>
       ) : null}
 
