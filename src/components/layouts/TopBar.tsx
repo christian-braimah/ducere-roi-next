@@ -10,6 +10,9 @@ const ROUTE_TITLES: { prefix: string; title: string }[] = [
   { prefix: '/social', title: 'Social' },
   { prefix: '/email', title: 'Email' },
   { prefix: '/ads', title: 'Advertising' },
+  { prefix: '/leads', title: 'Leads' },
+  { prefix: '/webinars', title: 'Webinars' },
+  { prefix: '/alerts', title: 'Alerts' },
 ]
 
 export function routeTitle(pathname: string): string {
