@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import { AppError } from '@/lib/server/AppError'
 import * as costsRepo from '@/lib/server/firestore/costs.repo'
 import { createMoneyRecordSchema, formatZodError, serializeMoneyRecord } from '@/lib/server/moneyRecord'
@@ -10,9 +10,9 @@ type Context = { params: Promise<{ projectId: string }> }
 
 // GET /api/projects/:projectId/costs
 export const GET = withApi<Context>(async (request, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  const project = await requireProjectOwnership(uid, projectId)
+  const project = await requireWorkspace(auth, projectId)
 
   const costs = await costsRepo.list(project.id)
   return NextResponse.json(costs.map(serializeMoneyRecord))
@@ -20,9 +20,9 @@ export const GET = withApi<Context>(async (request, { params }) => {
 
 // POST /api/projects/:projectId/costs
 export const POST = withApi<Context>(async (request, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  const project = await requireProjectOwnership(uid, projectId)
+  const project = await requireWorkspace(auth, projectId)
 
   const parsed = createMoneyRecordSchema.safeParse(await request.json())
   if (!parsed.success) {

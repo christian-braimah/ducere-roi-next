@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import { AppError } from '@/lib/server/AppError'
 import * as aiOverviewService from '@/lib/server/aiOverview/service'
 import { todayIso } from '@/lib/server/quarters'
@@ -37,12 +37,11 @@ function parseFocus(request: NextRequest, granularity: 'quarter' | 'month'): str
 // unless its inputs changed or a new day's live data is due (see
 // aiOverview/service.ts).
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
 
   const overview = await aiOverviewService.getAiOverview({
-    uid,
     projectId,
     year: parseYear(request),
     granularity: parseGranularity(request),
@@ -54,12 +53,11 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
 // POST /api/projects/:projectId/overview/ai?year=YYYY — force a fresh
 // overview (the card's Regenerate button). Rate-limited in the service.
 export const POST = withApi<Context>(async (request: NextRequest, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
 
   const overview = await aiOverviewService.getAiOverview({
-    uid,
     projectId,
     year: parseYear(request),
     granularity: parseGranularity(request),

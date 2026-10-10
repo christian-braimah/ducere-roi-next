@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import { AppError } from '@/lib/server/AppError'
 import * as periodsService from '@/lib/server/periods.service'
 
@@ -15,9 +15,9 @@ const restateSchema = z.object({ reason: z.string().min(1) })
 // "Requires a written reason, which then displays on the page beside a
 // restated badge"), and relocks the period.
 export const POST = withApi<Context>(async (request: NextRequest, { params }) => {
-  const { uid, firebaseUser } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId, periodId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
 
   const parsed = restateSchema.safeParse(await request.json())
   if (!parsed.success) {
@@ -28,7 +28,7 @@ export const POST = withApi<Context>(async (request: NextRequest, { params }) =>
     projectId,
     periodId,
     parsed.data.reason,
-    firebaseUser.email || uid,
+    auth.firebaseUser.email || auth.uid,
   )
   return NextResponse.json({ period })
 })

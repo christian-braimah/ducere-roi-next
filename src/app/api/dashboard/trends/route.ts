@@ -1,13 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
+import { workspaceProjectId } from '@/lib/server/workspace'
 import { loadAllCostsAndReturns } from '@/lib/server/dashboardAggregation'
 import { VALID_INTERVALS, bucketByInterval, roiFromTotals, type Interval } from '@/lib/server/roi.service'
 
 // GET /api/dashboard/trends?from=&to=&interval=day|week|month — same data
 // as /summary but bucketed into a time series instead of one total.
 export const GET = withApi(async (request: NextRequest) => {
-  const { uid } = await requireAuth(request)
+  await requireAuth(request)
+  const projectId = workspaceProjectId()
   const { searchParams } = new URL(request.url)
 
   const from = searchParams.get('from') ?? undefined
@@ -21,7 +23,7 @@ export const GET = withApi(async (request: NextRequest) => {
     ? (requestedInterval as Interval)
     : 'day'
 
-  const { costs, returns } = await loadAllCostsAndReturns(uid, { from, to })
+  const { costs, returns } = await loadAllCostsAndReturns(projectId, { from, to })
 
   const costBuckets = bucketByInterval(costs, interval)
   const returnBuckets = bucketByInterval(returns, interval)

@@ -1,7 +1,8 @@
 // Role recorded on each user's profile (users/{uid}) at first sign-in from
-// the CEO_EMAILS allowlist. Not used for access control: the app currently
-// has one shared view, and every signed-in project owner can see and edit
-// everything. Kept so the split can be reintroduced without a migration.
+// the CEO_EMAILS allowlist. Not used for access control: the app has one
+// shared workspace (see workspace.ts), and every signed-in user can see and
+// edit everything in it. Kept so role-based access can be added later (in
+// requireAuth or requireWorkspace) without a migration.
 import { getEnv } from './env'
 
 export type Role = 'ceo' | 'staff'

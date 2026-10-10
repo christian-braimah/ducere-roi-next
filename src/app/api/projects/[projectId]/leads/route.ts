@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import { AppError } from '@/lib/server/AppError'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
 import * as leadOutcomesRepo from '@/lib/server/firestore/leadOutcomes.repo'
@@ -16,9 +16,9 @@ type Context = { params: Promise<{ projectId: string }> }
 // the Ducere Portal that month (see getPortalLeads), and earlier leads still
 // in conversation. Display only for now; outcomes are still set on the Overview.
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
 
   const month = new URL(request.url).searchParams.get('month') ?? ''
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new AppError(400, 'month must look like 2026-09')
@@ -61,9 +61,9 @@ const newLeadSchema = z
 // contact, then records what HubSpot has no field for yet alongside the
 // lead's outcome.
 export const POST = withApi<Context>(async (request: NextRequest, { params }) => {
-  const { uid, firebaseUser } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
   if (!hubspotService.isConfigured()) throw new AppError(503, 'HubSpot is not connected')
 
   const parsed = newLeadSchema.safeParse(await request.json())
@@ -78,7 +78,7 @@ export const POST = withApi<Context>(async (request: NextRequest, { params }) =>
     phone: lead.phone || null,
     advisor: lead.advisor,
   })
-  const addedBy = firebaseUser.email || uid
+  const addedBy = auth.firebaseUser.email || auth.uid
   await leadOutcomesRepo.setLeadDetails(
     id,
     {

@@ -8,15 +8,15 @@ import * as integrationsRepo from '@/lib/server/firestore/integrations.repo'
 // request blocks until it finishes). hubspotService.sync() is currently a
 // STUB returning `{ synced: 0, source: 'hubspot' }`; real campaign/deal/
 // ad-spend syncing into costs/returns is a follow-up task. Records the
-// result + timestamp on the integration doc regardless, so
+// result + timestamp on the workspace's integrations doc regardless, so
 // GET /:provider/sync-status has something to report even against the
 // stub.
 export const POST = withApi(async (request: NextRequest) => {
-  const { uid } = await requireAuth(request)
+  await requireAuth(request)
 
   const result = await hubspotService.sync()
-  await integrationsRepo.setIntegration(uid, 'hubspot', {
-    ...(await integrationsRepo.getIntegration(uid, 'hubspot')),
+  await integrationsRepo.setIntegration('hubspot', {
+    ...(await integrationsRepo.getIntegration('hubspot')),
     lastSyncedAt: new Date().toISOString(),
     lastSyncResult: result,
   })

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import { AppError } from '@/lib/server/AppError'
 import * as leadOutcomesRepo from '@/lib/server/firestore/leadOutcomes.repo'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
@@ -46,9 +46,9 @@ const outcomeSchema = z
 // write-back. With `revert`, it undoes a change instead: the previous
 // status goes back with its original "last updated" time.
 export const PATCH = withApi<Context>(async (request: NextRequest, { params }) => {
-  const { uid, firebaseUser } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId, leadId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
 
   const parsed = outcomeSchema.safeParse(await request.json())
   if (!parsed.success) {
@@ -59,7 +59,7 @@ export const PATCH = withApi<Context>(async (request: NextRequest, { params }) =
   const synced = await hubspotService.warehouseStatusFor(leadId)
   if (synced) throw new AppError(409, `This lead's status (${synced}) comes from the Ducere Portal and can't be changed here.`)
 
-  const caller = firebaseUser.email || uid
+  const caller = auth.firebaseUser.email || auth.uid
   const { revert } = parsed.data
   const outcome = revert
     ? await leadOutcomesRepo.revertOutcome(

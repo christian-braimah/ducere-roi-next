@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import { AppError } from '@/lib/server/AppError'
 import * as overviewNotesRepo from '@/lib/server/firestore/overviewNotes.repo'
 
@@ -20,9 +20,9 @@ const putSchema = z.object({
 // notes for one quarter (or month). The next GET of the overview regenerates its
 // narrative with them (notes are part of its inputs key).
 export const PUT = withApi<Context>(async (request: NextRequest, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
 
   const parsed = putSchema.safeParse(await request.json())
   if (!parsed.success) throw new AppError(400, parsed.error.issues[0]?.message ?? 'Invalid notes')

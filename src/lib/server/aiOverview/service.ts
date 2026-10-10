@@ -27,14 +27,12 @@ function sha1(value: unknown): string {
 }
 
 export async function getAiOverview({
-  uid,
   projectId,
   year: requestedYear,
   granularity = 'quarter',
   focus: chosen,
   force = false,
 }: {
-  uid: string
   projectId: string
   year: number
   granularity?: OverviewGranularity
@@ -46,13 +44,13 @@ export async function getAiOverview({
   if (granularity === 'month') {
     // The latest month keeps its usual document; another gets its own.
     const latest = monthFocus(today).focus.key
-    return getMonthOverview({ uid, projectId, force, focusKey: chosen && chosen !== latest ? chosen : undefined })
+    return getMonthOverview({ projectId, force, focusKey: chosen && chosen !== latest ? chosen : undefined })
   }
   if (chosen) {
     const chosenYear = Number(chosen.slice(0, 4))
     const quarter = Number(chosen.slice(-1))
     const latest = await latestQuarterKey(chosenYear, today)
-    if (chosen !== latest) return getChosenQuarterOverview({ uid, projectId, year: chosenYear, quarter, force })
+    if (chosen !== latest) return getChosenQuarterOverview({ projectId, year: chosenYear, quarter, force })
     requestedYear = chosenYear
   }
   if (quarterRange(requestedYear, 1).from > today) throw new AppError(400, `${requestedYear} hasn't started yet`)
@@ -101,7 +99,6 @@ export async function getAiOverview({
   }
 
   const { facts, rawCache } = await buildQuarterFacts({
-    uid,
     year,
     periods: relevantPeriods,
     linkedinImports,
@@ -127,12 +124,10 @@ export async function getAiOverview({
 // one before (see monthFocus). Same caching rules as the quarterly one, kept
 // in its own document; it always has live data, so it refreshes daily.
 async function getMonthOverview({
-  uid,
   projectId,
   force,
   focusKey,
 }: {
-  uid: string
   projectId: string
   force: boolean
   focusKey?: string
@@ -172,7 +167,6 @@ async function getMonthOverview({
 
   const { facts, rawCache } = await buildMonthFacts(
     {
-      uid,
       periods: relevantPeriods,
       linkedinImports,
       inputsVersion,
@@ -208,13 +202,11 @@ async function latestQuarterKey(year: number, today: string): Promise<string> {
 // A quarter other than the latest, in its own document ('2026-Q2'). Same
 // caching as the year's overview.
 async function getChosenQuarterOverview({
-  uid,
   projectId,
   year,
   quarter,
   force,
 }: {
-  uid: string
   projectId: string
   year: number
   quarter: number
@@ -248,7 +240,6 @@ async function getChosenQuarterOverview({
   }
 
   const { facts, rawCache } = await buildQuarterFacts({
-    uid,
     year,
     focusQuarter: quarter,
     periods: relevantPeriods,

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import * as periodsService from '@/lib/server/periods.service'
 import * as periodsRepo from '@/lib/server/firestore/periods.repo'
 import { countLeads } from '@/lib/server/leadFunnel.service'
@@ -43,9 +43,9 @@ function mediaFor(period: Record<string, unknown> | null, bigQueryGoogleAds: num
 // figures (leads, BigQuery spend) are compared with the same elapsed days of
 // the previous month, not all of it; monthly entries compare month for month. Modelled revenue is not part of this response.
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
 
   const { searchParams } = new URL(request.url)
   const periodId = searchParams.get('period') || undefined

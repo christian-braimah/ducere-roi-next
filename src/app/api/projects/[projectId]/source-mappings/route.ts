@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import { AppError } from '@/lib/server/AppError'
 import * as sourceMappingsRepo from '@/lib/server/firestore/sourceMappings.repo'
 
@@ -16,9 +16,9 @@ const createSchema = z.object({
 
 // GET /api/projects/:projectId/source-mappings
 export const GET = withApi<Context>(async (request, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  const project = await requireProjectOwnership(uid, projectId)
+  const project = await requireWorkspace(auth, projectId)
 
   const mappings = await sourceMappingsRepo.listSourceMappings(project.id)
   return NextResponse.json({ mappings })
@@ -29,9 +29,9 @@ export const GET = withApi<Context>(async (request, { params }) => {
 // provider name never ends up stored and later silently ignored by sync
 // code.
 export const POST = withApi<Context>(async (request, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  const project = await requireProjectOwnership(uid, projectId)
+  const project = await requireWorkspace(auth, projectId)
 
   const parsed = createSchema.safeParse(await request.json())
   if (!parsed.success) {

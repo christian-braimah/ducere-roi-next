@@ -9,18 +9,17 @@ import * as integrationsRepo from '@/lib/server/firestore/integrations.repo'
 // stub sync, this is a real freshness/health check: GA4 has no
 // campaigns/deals/ad-spend of its own to copy into costs/returns the way
 // HubSpot/LinkedIn sync does — website metrics are instead queried live on
-// every GET /metrics request.
+// every GET /metrics request. Checks the property in GA4_PROPERTY_ID and
+// records the result on the workspace's integrations doc.
 export const POST = withApi(async (request: NextRequest) => {
-  const { uid } = await requireAuth(request)
+  await requireAuth(request)
 
-  const integration = await integrationsRepo.getIntegration(uid, 'googleAnalytics')
-  if (!integration || !integration.connected) {
-    throw new AppError(400, 'Google Analytics is not connected yet')
-  }
+  const propertyId = googleAnalyticsService.gaPropertyId()
+  if (!propertyId) throw new AppError(400, googleAnalyticsService.GA_NOT_SET_UP)
 
-  const result = await googleAnalyticsService.sync(uid, integration.propertyId as string)
-  await integrationsRepo.setIntegration(uid, 'googleAnalytics', {
-    ...integration,
+  const result = await googleAnalyticsService.sync(propertyId)
+  await integrationsRepo.setIntegration('googleAnalytics', {
+    ...(await integrationsRepo.getIntegration('googleAnalytics')),
     lastSyncedAt: new Date().toISOString(),
     lastSyncResult: result,
   })

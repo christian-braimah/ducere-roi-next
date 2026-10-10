@@ -1,6 +1,6 @@
 // Firestore CRUD helpers for projects/{projectId}/returns/{returnId} — the
 // "benefit/revenue" side of ROI, mirroring costs.repo.ts exactly. No
-// ownership checks here either — callers arrive via requireProjectOwnership.
+// access checks here either — callers arrive via requireWorkspace.
 //
 // Document shape:
 //   { amount: number, currency: string, occurredAt: Timestamp,

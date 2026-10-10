@@ -14,7 +14,6 @@ import type {
   QuarterValue,
 } from '@/lib/aiOverview/types'
 import type { PeriodRecord } from '../firestore/periods.repo'
-import * as integrationsRepo from '../firestore/integrations.repo'
 import * as hubspotService from '../hubspot/hubspot.service'
 import * as googleAnalyticsService from '../google-analytics/googleAnalytics.service'
 import * as googleAdsService from '../google-ads/googleAds.service'
@@ -120,7 +119,7 @@ const METRIC_DEFS: MetricDef[] = [
   { key: 'adsClickThroughRate', label: 'Google Ads click-through rate', unit: 'percent', kind: 'live', polarity: 'upIsGood', source: 'ads' },
 ]
 
-async function resolveSources(uid: string, linkedinImports: Record<string, LinkedInImport>): Promise<Sources> {
+async function resolveSources(linkedinImports: Record<string, LinkedInImport>): Promise<Sources> {
   const unavailable: string[] = []
 
   const dailyOf = (kind: 'followers' | 'visitors' | 'content') => {
@@ -138,9 +137,8 @@ async function resolveSources(uid: string, linkedinImports: Record<string, Linke
     unavailable.push('No LinkedIn exports have been imported, so LinkedIn figures are left out.')
   }
 
-  const ga = await integrationsRepo.getIntegration(uid, 'googleAnalytics')
-  const gaPropertyId = ga?.connected && ga.propertyId ? String(ga.propertyId) : null
-  if (!gaPropertyId) unavailable.push('Google Analytics is not connected, so website figures are left out.')
+  const gaPropertyId = googleAnalyticsService.gaPropertyId()
+  if (!gaPropertyId) unavailable.push('Google Analytics is not set up (GA4_PROPERTY_ID), so website figures are left out.')
 
   const hubspot = hubspotService.isConfigured()
   if (!hubspot) unavailable.push('HubSpot is not connected, so lead, form and social figures are left out.')
@@ -538,7 +536,6 @@ function hashInputs(periodsById: Map<string, PeriodRecord>, months: string[], in
 }
 
 type BuildArgs = {
-  uid: string
   periods: PeriodRecord[]
   linkedinImports: Record<string, LinkedInImport>
   /** Changes whenever a lead outcome changes or a LinkedIn export is re-uploaded (see service.ts). */
@@ -633,11 +630,11 @@ export async function buildMonthFacts(args: BuildArgs, focusKey?: string) {
 
 async function buildFacts(
   window: FactsWindow,
-  { uid, periods, linkedinImports, inputsVersion, cache }: BuildArgs,
+  { periods, linkedinImports, inputsVersion, cache }: BuildArgs,
 ): Promise<{ facts: QuarterFacts; rawCache: RawQuarterCache }> {
   const today = todayIso()
   const periodsById = new Map(periods.map((p) => [p.id, p]))
-  const sources = await resolveSources(uid, linkedinImports)
+  const sources = await resolveSources(linkedinImports)
   const defs = METRIC_DEFS.filter(
     (d) => (d.source !== 'hubspot' || sources.hubspot) && (d.source !== 'ga' || sources.gaPropertyId) && (d.source !== 'ads' || sources.ads) &&
       (d.source !== 'linkedinFollowers' || sources.linkedin.followers) &&

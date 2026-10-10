@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import { AppError } from '@/lib/server/AppError'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
 import { getPeriodFunnel } from '@/lib/server/leadFunnel.service'
@@ -16,9 +16,9 @@ const KINDS: PeriodKind[] = ['month', 'quarter', 'year', 'all']
 // Overview's "From lead to client" and "What it cost" for a period (see
 // leadFunnel.service.ts). Without a key, the kind's default period.
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
   if (!hubspotService.isConfigured()) throw new AppError(503, 'HubSpot is not connected')
 
   const searchParams = new URL(request.url).searchParams
