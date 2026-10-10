@@ -113,7 +113,7 @@ function NavItems({
       <SidebarMenuItem key={item.to}>
         <SidebarMenuButton
           isActive={isActive}
-          className="h-9 rounded-lg px-2.5 text-sidebar-foreground/80 hover:text-sidebar-foreground data-active:bg-[#edf7ff] data-active:font-semibold data-active:text-primary data-active:hover:bg-[#edf7ff] data-active:hover:text-primary [&_svg]:text-muted-foreground data-active:[&_svg]:text-primary"
+          className="h-9 rounded-lg px-2.5 text-sidebar-foreground/80 hover:text-sidebar-foreground data-active:bg-[#edf7ff] data-active:font-semibold data-active:text-primary data-active:hover:bg-[#edf7ff] data-active:hover:text-primary dark:data-active:bg-primary/15 dark:data-active:hover:bg-primary/15 [&_svg]:text-muted-foreground data-active:[&_svg]:text-primary"
           render={
             <Link
               href={item.sharesPeriod && query ? `${item.to}?${query}` : item.to}
