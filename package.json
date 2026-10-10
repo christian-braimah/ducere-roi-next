@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test"
+    "test": "node --experimental-strip-types --test",
+    "inventory:workspace": "node --experimental-strip-types --env-file=.env.local scripts/workspace-inventory.ts"
   },
   "engines": {
     "node": ">=22.6"
