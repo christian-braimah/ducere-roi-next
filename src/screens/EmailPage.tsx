@@ -1,7 +1,8 @@
 'use client'
 
 import { PageLoading } from '@/components/PageSkeletons'
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
@@ -12,7 +13,8 @@ import { DateRangePicker, type DateRangeValue } from '../components/DateRangePic
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
-import { getEmailImport, uploadEmailExport, type EmailCampaign, type EmailImport } from '@/services/emailImportService'
+import { queryKeys, useEmailImport } from '@/hooks/useApiQueries'
+import { uploadEmailExport, type EmailCampaign, type EmailImport } from '@/services/emailImportService'
 import type { DateRange } from '@/services/metricsService'
 import { compareMetric } from '@/lib/compare'
 import { emailPeriod, emailTrend } from '@/lib/emailStats'
@@ -100,26 +102,14 @@ export default function EmailPage() {
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
   const [trendMetric, setTrendMetric] = useState<TrendMetric>('openRate')
 
-  const [emailImport, setEmailImport] = useState<EmailImport | null>(null)
-  const [loading, setLoading] = useState(true)
+  // Cached for 5 minutes (see hooks/useApiQueries.ts), so coming back to
+  // the page shows it at once. A failed read shows the import prompt.
+  const queryClient = useQueryClient()
+  const importQuery = useEmailImport()
+  const emailImport: EmailImport | null = importQuery.isError ? null : (importQuery.data ?? null)
+  const loading = importQuery.isPending
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-
-  const fetchImport = useCallback(async () => {
-    if (!idToken || !currentProject) return
-    setLoading(true)
-    try {
-      setEmailImport(await getEmailImport(idToken, currentProject.id))
-    } catch {
-      setEmailImport(null)
-    } finally {
-      setLoading(false)
-    }
-  }, [idToken, currentProject])
-
-  useEffect(() => {
-    fetchImport()
-  }, [fetchImport])
 
   // The picker follows the URL's range, so Back/Forward and moving between
   // pages keep the period.
@@ -135,7 +125,8 @@ export default function EmailPage() {
     try {
       const imported = await uploadEmailExport(idToken, currentProject.id, file)
       toast.success(`Imported ${imported.emails.length} emails from "${file.name}".`)
-      setEmailImport(imported)
+      // The upload answers with the stored import: no need to ask again.
+      queryClient.setQueryData(queryKeys.emailImport(currentProject.id), imported)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to import this file')
     } finally {
