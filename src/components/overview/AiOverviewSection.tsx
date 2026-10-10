@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { Updating } from '@/components/Updating'
 import { QuarterComparison } from './QuarterComparison'
 import { IconTile } from '@/components/IconTile'
 import { shownInOverview } from '@/lib/aiOverview/groups'
@@ -87,6 +88,7 @@ export function AiOverviewSection({
   const query = useAiOverviewQuery(year, granularity, focus)
   const overview = query.data ?? null
   const error = query.error ? query.error.message || 'Unable to load the AI overview' : null
+  const updating = query.isPlaceholderData
   const [regenerating, setRegenerating] = useState(false)
 
   const handleRegenerate = useCallback(async () => {
@@ -144,13 +146,16 @@ export function AiOverviewSection({
       {asideAlone}
     </>
   ) : (
-    <AiOverviewCard
-      overview={overview}
-      regenerating={regenerating}
-      onRegenerate={handleRegenerate}
-      onSaveNotes={handleSaveNotes}
-      aside={aside}
-    />
+    // The previous period's overview, dimmed and inert, until this one's arrives.
+    <Updating active={updating}>
+      <AiOverviewCard
+        overview={overview}
+        regenerating={regenerating}
+        onRegenerate={handleRegenerate}
+        onSaveNotes={handleSaveNotes}
+        aside={aside}
+      />
+    </Updating>
   )
 
   // The sections in between never wait on the AI.
@@ -158,7 +163,11 @@ export function AiOverviewSection({
     <>
       {show === 'all' ? card : null}
       {children}
-      {granularity === 'quarter' && overview ? <QuarterComparison facts={overview.facts} /> : null}
+      {granularity === 'quarter' && overview ? (
+        <Updating active={updating}>
+          <QuarterComparison facts={overview.facts} />
+        </Updating>
+      ) : null}
     </>
   )
 }

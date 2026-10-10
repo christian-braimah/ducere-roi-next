@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import { AiOverviewSection } from '@/components/overview/AiOverviewSection'
+import { Updating } from '@/components/Updating'
 import { ReviewLeadsDialog, type ReviewKind } from '@/components/overview/ReviewLeadsDialog'
 import {
   CloseChecklist,
@@ -160,6 +161,7 @@ export default function DashboardPage() {
   const periodChoices = useMemo(() => periodOptions(period.kind, today), [period.kind, today])
 
   function choosePeriod(next: OverviewPeriod) {
+    setReview(null)
     const params = new URLSearchParams(searchParams.toString())
     params.set('view', next.kind)
     if (next.kind === 'all') params.delete('period')
@@ -176,6 +178,10 @@ export default function DashboardPage() {
   const overviewQuery = useOverview(monthId)
   const overview = overviewQuery.data ?? null
   const errorMessage = overviewQuery.error ? overviewQuery.error.message || 'Unable to load overview' : null
+  // After a period switch, the previous period's figures stay on screen,
+  // dimmed and inert, until the new ones arrive (see components/Updating.tsx).
+  const funnelUpdating = funnelQuery.isPlaceholderData
+  const overviewUpdating = overviewQuery.isPlaceholderData
   const queryClient = useQueryClient()
 
   // Links from the Alerts page: ?review=awaiting|stale opens the review modal
@@ -184,8 +190,8 @@ export default function DashboardPage() {
   const reviewParam = searchParams.get('review')
   const costsParam = searchParams.get('costs')
   const checklist = funnel?.checklist ?? null
-  const checklistReady = Boolean(checklist)
-  const overviewLoaded = Boolean(overview)
+  const checklistReady = Boolean(checklist) && !funnelUpdating
+  const overviewLoaded = Boolean(overview) && !overviewUpdating
   useEffect(() => {
     if (!reviewParam && !costsParam) return
     if (reviewParam && !checklistReady) return
@@ -225,7 +231,10 @@ export default function DashboardPage() {
       <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5" aria-label="Data source status">
         <SourceBadge label="GA4" provider="google-analytics" />
         <SourceBadge label="HubSpot" provider="hubspot" />
-        <StatusPill tone={overview.inputs.investmentEntered ? 'neutral' : 'caution'}>
+        <StatusPill
+          tone={overview.inputs.investmentEntered ? 'neutral' : 'caution'}
+          className={overviewUpdating ? 'opacity-50' : undefined}
+        >
           {overview.inputs.investmentEntered ? 'Investment: entered' : 'Investment: not entered'}
         </StatusPill>
       </div>
@@ -245,7 +254,8 @@ export default function DashboardPage() {
   }
 
   async function saveField(action: () => Promise<unknown>) {
-    if (!idToken || !currentProject || !overview) return
+    // Never act on the previous period's figures shown while the new ones load.
+    if (!idToken || !currentProject || !overview || overviewUpdating) return
     try {
       await action()
       await refreshMonth(overview.period.id)
@@ -262,7 +272,7 @@ export default function DashboardPage() {
 
   // The checklist's Close button: closes the month, then refreshes.
   async function handleClose() {
-    if (!idToken || !currentProject || !overview) return
+    if (!idToken || !currentProject || !overview || overviewUpdating) return
     setClosing(true)
     try {
       await closePeriod(idToken, currentProject.id, overview.period.id)
@@ -327,11 +337,11 @@ export default function DashboardPage() {
   const funnelSections = funnelError ? (
     <FunnelError message={funnelError} />
   ) : funnel ? (
-    <>
+    <Updating active={funnelUpdating} className="flex flex-col gap-8">
       <FromLeadToClient funnel={funnel} />
       <WhatItCost funnel={funnel} />
       <LeadsByMonth funnel={funnel} />
-    </>
+    </Updating>
   ) : (
     <FunnelSkeleton />
   )
@@ -339,6 +349,7 @@ export default function DashboardPage() {
   // Cost entry and month close for the chosen month, tucked away: the
   // funnel's cost comes from Google Ads.
   const costPanel = overview ? (
+    <Updating active={overviewUpdating}>
     <Collapsible open={costsOpen} onOpenChange={setCostsOpen} id="enter-costs" className="scroll-mt-6">
       <CollapsibleTrigger render={<Button variant="outline" size="sm" className="group w-fit" />}>
         Enter costs for {overview.period.label}
@@ -569,6 +580,7 @@ export default function DashboardPage() {
       </Card>
       </CollapsibleContent>
     </Collapsible>
+    </Updating>
   ) : null
 
   return (
@@ -623,7 +635,7 @@ export default function DashboardPage() {
               <>
                 {/* An open month is the default, so only a closed or restated one is flagged. */}
                 {overview && (overview.period.status !== 'open' || overview.period.restated) ? (
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                  <Updating active={overviewUpdating} className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                     {overview.period.status !== 'open' ? <StatusPill>Closed {formatDate(overview.period.closedAt)}</StatusPill> : null}
                     {overview.period.restated ? <StatusPill tone="caution">Restated</StatusPill> : null}
                     {overview.period.restated && overview.period.restateReason ? (
@@ -631,7 +643,7 @@ export default function DashboardPage() {
                         Restated {formatDate(overview.period.restatedAt)} by {overview.period.restatedBy}: {overview.period.restateReason}
                       </span>
                     ) : null}
-                  </div>
+                  </Updating>
                 ) : null}
                 <AiOverviewSection
                   idToken={idToken}
@@ -641,15 +653,17 @@ export default function DashboardPage() {
                   focus={period.key}
                   aside={
                     funnel?.checklist && overview ? (
-                      <CloseChecklist
-                        funnel={funnel}
-                        costsEntered={overview.inputs.investmentEntered}
-                        status={overview.period.status}
-                        closing={closing}
-                        onClose={handleClose}
-                        onEnterCosts={openCosts}
-                        onReview={(kind) => setReview({ kind, nonce: Date.now() })}
-                      />
+                      <Updating active={funnelUpdating || overviewUpdating}>
+                        <CloseChecklist
+                          funnel={funnel}
+                          costsEntered={overview.inputs.investmentEntered}
+                          status={overview.period.status}
+                          closing={closing}
+                          onClose={handleClose}
+                          onEnterCosts={openCosts}
+                          onReview={(kind) => setReview({ kind, nonce: Date.now() })}
+                        />
+                      </Updating>
                     ) : null
                   }
                 />
@@ -662,7 +676,11 @@ export default function DashboardPage() {
               </AiOverviewSection>
             ) : (
               <>
-                {funnel ? <PeriodTotals funnel={funnel} /> : null}
+                {funnel ? (
+                  <Updating active={funnelUpdating}>
+                    <PeriodTotals funnel={funnel} />
+                  </Updating>
+                ) : null}
                 <AiOverviewSection
                   idToken={idToken}
                   projectId={currentProject.id}
@@ -675,7 +693,7 @@ export default function DashboardPage() {
               </>
             )}
             <FunnelDefinitions />
-            {review && funnel?.checklist ? (
+            {review && funnel?.checklist && !funnelUpdating ? (
               <ReviewLeadsDialog
                 key={review.nonce}
                 open

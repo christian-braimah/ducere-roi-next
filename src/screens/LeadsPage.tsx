@@ -1,5 +1,6 @@
 'use client'
 
+import { Updating } from '@/components/Updating'
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
@@ -431,7 +432,10 @@ export default function LeadsPage() {
           {overviewQuery.isPending ? (
             <Skeleton className="h-24 w-full" />
           ) : overview ? (
-            <MonthCosts overview={overview} />
+            // The previous month's costs, dimmed, until this month's arrive.
+            <Updating active={overviewQuery.isPlaceholderData}>
+              <MonthCosts overview={overview} />
+            </Updating>
           ) : (
             <p className="text-muted-foreground">Costs unavailable{costsError ? `: ${costsError}` : '.'}</p>
           )}

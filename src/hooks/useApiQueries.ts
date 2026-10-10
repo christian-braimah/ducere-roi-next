@@ -10,7 +10,7 @@
 // close changes that month's overview and the funnel. The AI overview is
 // left alone (the server regenerates it when its inputs change, and each
 // regeneration calls the model).
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/context/AuthContext'
 import { useProject } from '@/context/ProjectContext'
 import {
@@ -66,6 +66,9 @@ export function useOverview(periodId: string) {
     queryKey: queryKeys.overview(projectId, periodId),
     queryFn: () => getOverview(idToken, projectId, periodId),
     enabled: ready && Boolean(periodId),
+    // Switching period keeps the last one on screen (dimmed, see
+    // components/Updating.tsx) until the new one arrives, rather than a skeleton.
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -84,6 +87,7 @@ export function usePeriodFunnelQuery(period: OverviewPeriod) {
     queryKey: queryKeys.funnel(projectId, period),
     queryFn: () => getPeriodFunnel(idToken, projectId, period),
     enabled: ready,
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -110,6 +114,7 @@ export function useAiOverviewQuery(year: number, granularity: OverviewGranularit
     queryKey: queryKeys.aiOverview(projectId, granularity, year, focus),
     queryFn: () => getAiOverview(idToken, projectId, year, granularity, focus),
     enabled: ready,
+    placeholderData: keepPreviousData,
     // The server keeps it fresh for the day; no need to ask again on focus.
     staleTime: 10 * 60_000,
     refetchOnWindowFocus: false,
