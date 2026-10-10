@@ -54,11 +54,19 @@ export function useMonthLeads(month: string) {
 }
 
 // A month's overview (costs, inputs, lock state); `periodId` 'YYYY-MM'.
+// A read only (the server never creates the month on a GET), so the
+// sidebar prefetches it too.
+export function overviewOptions(idToken: string, projectId: string, periodId: string) {
+  return queryOptions({
+    queryKey: queryKeys.overview(projectId, periodId),
+    queryFn: () => getOverview(idToken, projectId, periodId),
+  })
+}
+
 export function useOverview(periodId: string) {
   const { idToken, projectId, ready } = useSession()
   return useQuery({
-    queryKey: queryKeys.overview(projectId, periodId),
-    queryFn: () => getOverview(idToken, projectId, periodId),
+    ...overviewOptions(idToken, projectId, periodId),
     enabled: ready && Boolean(periodId),
     // Switching period keeps the last one on screen (dimmed, see
     // components/Updating.tsx) until the new one arrives, rather than a skeleton.

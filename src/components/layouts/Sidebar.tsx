@@ -12,6 +12,7 @@ import {
   advertisingInsightsOptions,
   emailImportOptions,
   linkedinImportsOptions,
+  overviewOptions,
   periodFunnelOptions,
   queryKeys,
   useAlerts,
@@ -190,15 +191,17 @@ export default function Sidebar() {
     void queryClient.prefetchQuery(options)
   }
 
-  // Each page's first view, and only its main read: not the earlier
-  // period, the AI overview or other extras. The Overview's month figures
-  // aren't prefetched either: reading a month creates it on the server
-  // (periods.service getOrCreatePeriod), a side effect. Alerts needs
-  // nothing: the badge below already keeps them loaded.
+  // Each page's first view, and only its main reads: not the earlier
+  // period, the AI overview or other extras. All are reads without side
+  // effects (the month figures' GET no longer creates the month; see
+  // periods.service getPeriod). Alerts needs nothing: the badge below
+  // already keeps them loaded.
   const pagePrefetch: Record<string, NavEntry['prefetch']> = {
     '/': () => {
       if (!idToken || !currentProject) return
-      prefetch(periodFunnelOptions(idToken, currentProject.id, defaultPeriod('month')))
+      const month = defaultPeriod('month')
+      prefetch(periodFunnelOptions(idToken, currentProject.id, month))
+      prefetch(overviewOptions(idToken, currentProject.id, month.key))
     },
     '/leads': () => {
       if (!idToken || !currentProject) return
@@ -207,6 +210,8 @@ export default function Sidebar() {
         queryKey: queryKeys.monthLeads(currentProject.id, month),
         queryFn: () => getMonthLeads(idToken, currentProject.id, month),
       })
+      // The month's costs, shown beside its leads.
+      prefetch(overviewOptions(idToken, currentProject.id, month))
     },
     '/website': (range) => {
       if (!idToken || !currentProject) return
