@@ -1,5 +1,6 @@
 'use client'
 
+import { guardLowVolumeRates, MIN_RATE_DELIVERIES } from '@/lib/rateGuard'
 import { PageLoading } from '@/components/PageSkeletons'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -163,7 +164,10 @@ export default function EmailPage() {
   const firstSent = emailImport?.emails.at(-1)?.sentDate ?? null
   const period = emailImport ? emailPeriod(emailImport.emails, urlRange, today, exportedOn, firstSent) : null
   const trend = emailImport ? emailTrend(emailImport.emails, urlRange, today, exportedOn) : null
-  const chartPoints = (trend?.points ?? []).map((point) => ({
+  // Rates from fewer than MIN_RATE_DELIVERIES deliveries are left off the
+  // chart (display only: the KPI figures are weighted by deliveries already).
+  const guardedTrend = guardLowVolumeRates(trend?.points ?? [], ['openRate', 'clickRate'])
+  const chartPoints = guardedTrend.points.map((point) => ({
     ...point,
     // Rates to one decimal, so the tooltip reads "32.4", not "32.388…".
     openRate: point.openRate == null ? null : Math.round(Number(point.openRate) * 10) / 10,
@@ -283,6 +287,12 @@ export default function EmailPage() {
               sparse
               ariaLabel={`Email ${TREND_METRICS[trendMetric].tab.toLowerCase()} by ${trend.granularity}`}
             />
+            {trendMetric !== 'delivered' && guardedTrend.excluded > 0 ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {guardedTrend.excluded === 1 ? `1 ${trend.granularity} isn’t plotted` : `${guardedTrend.excluded} ${trend.granularity}s aren’t plotted`}: fewer
+                than {MIN_RATE_DELIVERIES} emails delivered, too few for a reliable rate.
+              </p>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}

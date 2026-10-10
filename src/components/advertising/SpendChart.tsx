@@ -108,7 +108,7 @@ export function SpendChart({
 
   return (
     <div className="flex flex-col gap-2">
-      <ChartContainer config={chartConfig} className="aspect-auto h-56 w-full" aria-label={`Google Ads ${METRIC_LABEL[metric].toLowerCase()} by ${granularity}`}>
+      <ChartContainer config={chartConfig} className="aspect-auto h-64 w-full" aria-label={`Google Ads ${METRIC_LABEL[metric].toLowerCase()} by ${granularity}`}>
         {view === 'bar' ? (
           <BarChart data={points} margin={{ top: 12, right: 18, left: 0, bottom: 0 }} accessibilityLayer>
             {axes}
@@ -121,7 +121,7 @@ export function SpendChart({
                 months); a month with no figure leaves a gap, not a zero. */}
             <Line
               dataKey="value"
-              type="monotone"
+              type="linear"
               stroke="var(--color-value)"
               strokeWidth={2}
               dot={points.length <= 12 ? { r: 3, fill: 'var(--color-value)' } : false}
