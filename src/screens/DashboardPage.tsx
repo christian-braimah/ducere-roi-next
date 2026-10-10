@@ -175,7 +175,6 @@ export default function DashboardPage() {
   const funnelError = funnelQuery.error ? funnelQuery.error.message || 'Unable to load leads' : null
   const overviewQuery = useOverview(monthId)
   const overview = overviewQuery.data ?? null
-  const status: 'loading' | 'loaded' | 'error' = overviewQuery.isPending ? 'loading' : overviewQuery.isError ? 'error' : 'loaded'
   const errorMessage = overviewQuery.error ? overviewQuery.error.message || 'Unable to load overview' : null
   const queryClient = useQueryClient()
 
@@ -606,9 +605,9 @@ export default function DashboardPage() {
           <p className="text-sm text-muted-foreground">{PERIOD_INTROS[period.kind]}</p>
         </header>
 
-        {status === 'loading' ? <OverviewSkeleton /> : null}
-
-        {status === 'error' ? (
+        {/* Only the month view uses the month's overview (its costs, lock state and
+            checklist); the other views don't wait for it. */}
+        {period.kind === 'month' && overviewQuery.isError ? (
           <Alert variant="destructive">
             <CircleAlert />
             <AlertTitle>Unable to load overview</AlertTitle>
@@ -616,12 +615,14 @@ export default function DashboardPage() {
           </Alert>
         ) : null}
 
-        {status === 'loaded' && overview && idToken ? (
+        {/* Each section shows as soon as its own data is in (the AI overview,
+            the funnel and the month's costs load in parallel). */}
+        {idToken ? (
           <div className="flex flex-col gap-8">
             {period.kind === 'month' ? (
               <>
                 {/* An open month is the default, so only a closed or restated one is flagged. */}
-                {overview.period.status !== 'open' || overview.period.restated ? (
+                {overview && (overview.period.status !== 'open' || overview.period.restated) ? (
                   <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                     {overview.period.status !== 'open' ? <StatusPill>Closed {formatDate(overview.period.closedAt)}</StatusPill> : null}
                     {overview.period.restated ? <StatusPill tone="caution">Restated</StatusPill> : null}
@@ -639,7 +640,7 @@ export default function DashboardPage() {
                   granularity="month"
                   focus={period.key}
                   aside={
-                    funnel?.checklist ? (
+                    funnel?.checklist && overview ? (
                       <CloseChecklist
                         funnel={funnel}
                         costsEntered={overview.inputs.investmentEntered}
