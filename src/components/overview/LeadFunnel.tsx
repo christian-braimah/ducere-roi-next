@@ -151,6 +151,8 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
             iconTone="positive"
             value={String(current.becameClient)}
             helper="Signing usually takes months"
+            change={funnel.reviewedComparison ? change(current.becameClient, prior?.becameClient) : null}
+            comparedWith={versus}
           />
         </section>
 

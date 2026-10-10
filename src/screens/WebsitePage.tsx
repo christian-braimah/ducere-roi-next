@@ -776,9 +776,9 @@ export default function WebsitePage() {
             />
           </section>
 
-          <section className="grid gap-6 min-[1201px]:grid-cols-3" aria-label="Website performance charts">
-            {/* User growth over the selected range */}
-            <Card>
+          <section className="grid gap-6 lg:grid-cols-2" aria-label="Website performance charts">
+            {/* User growth over the selected range: full width, the other two in a row below. */}
+            <Card className="lg:col-span-2">
               <CardHeader>
                 <CardTitle>User growth</CardTitle>
                 <CardDescription>
