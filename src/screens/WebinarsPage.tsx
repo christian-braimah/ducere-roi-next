@@ -242,9 +242,6 @@ export default function WebinarsPage() {
           <span className="font-medium text-foreground">Data note:</span>
           <span>
             {rangeSoFar(urlRange)}. {comparisonNote(urlRange, period?.previous != null)}
-            {period && period.current.missingAttendance > 0
-              ? ' Zoom attendance is missing for webinars older than about six months or hosted on another Zoom account.'
-              : ''}
           </span>
         </div>
       ) : null}
@@ -254,6 +251,18 @@ export default function WebinarsPage() {
           <CircleAlert />
           <AlertTitle>Unable to load webinars</AlertTitle>
           <AlertDescription>{errorMessage}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* Missing Zoom data, said once for the page rather than under each figure it affects. */}
+      {currentNote ? (
+        <Alert className="border-caution/40">
+          <CircleAlert className="text-caution" />
+          <AlertTitle>{currentNote}</AlertTitle>
+          <AlertDescription>
+            Attendee and watch-time figures leave {period?.current.missingAttendance === 1 ? 'it' : 'them'} out. Zoom attendance is missing for
+            webinars older than about six months or hosted on another Zoom account.
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -274,7 +283,7 @@ export default function WebinarsPage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-6">
           {loading ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, index) => (
                 <Card key={index} size="sm">
                   <CardHeader>
@@ -287,7 +296,7 @@ export default function WebinarsPage() {
           ) : !period ? (
             <p className="text-muted-foreground">Webinar data isn&apos;t available right now.</p>
           ) : (
-            <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Webinar summary">
+            <section className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4" aria-label="Webinar summary">
               <StatCard
                 label="Webinars held"
                 value={formatNumber(period.current.webinars)}
@@ -298,24 +307,21 @@ export default function WebinarsPage() {
               <StatCard
                 label="Attendees"
                 value={formatNumber(period.current.attendees)}
-                helper={currentNote ?? 'Across all webinars'}
-                tone={currentNote ? 'warning' : 'neutral'}
+                helper={'Across all webinars'}
                 comparedWith={period.comparedWith}
                 change={compareMetric(period.current.attendees, previousAttendance?.attendees ?? null, 'count', 'upIsGood')}
               />
               <StatCard
                 label="Avg. attendees"
                 value={period.current.avgAttendees == null ? '—' : decimalFormatter.format(period.current.avgAttendees)}
-                helper={currentNote ?? 'Per webinar'}
-                tone={currentNote ? 'warning' : 'neutral'}
+                helper={'Per webinar'}
                 comparedWith={period.comparedWith}
                 change={compareMetric(period.current.avgAttendees, previousAttendance?.avgAttendees ?? null, 'ratio', 'upIsGood')}
               />
               <StatCard
                 label="Avg. watched"
                 value={formatMinutes(period.current.avgMinutesWatched)}
-                helper={currentNote ?? 'Per attendee'}
-                tone={currentNote ? 'warning' : 'neutral'}
+                helper={'Per attendee'}
                 comparedWith={period.comparedWith}
                 change={compareMetric(
                   period.current.avgMinutesWatched,

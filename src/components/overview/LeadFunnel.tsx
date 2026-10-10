@@ -47,7 +47,7 @@ function comparedWith(funnel: PeriodFunnel): string | null {
 export function FunnelSkeleton() {
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {Array.from({ length: 4 }, (_, i) => (
           <Skeleton key={i} className="h-28" />
         ))}
@@ -114,7 +114,7 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Leads">
+        <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" aria-label="Leads">
           <StatCard
             variant="filled"
             label="Leads"
@@ -189,7 +189,7 @@ export function WhatItCost({ funnel }: { funnel: PeriodFunnel }) {
         <CardDescription>Google Ads spend, against the leads Google Ads brought in</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Google Ads cost">
+        <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" aria-label="Google Ads cost">
           <StatCard
             variant="filled"
             label="Google Ads spend"
@@ -499,9 +499,10 @@ export function CloseChecklist({
         </div>
       </div>
 
-      <ul className="flex flex-col divide-y rounded-lg border">
+      {/* Rows divided by rules, not a bordered box inside the card. */}
+      <ul className="flex flex-col divide-y border-y">
         {items.map((item) => (
-          <li key={item.key} className="flex items-center gap-3 px-4 py-3.5">
+          <li key={item.key} className="flex items-center gap-3 py-3.5">
             {item.done ? (
               <CircleCheck className="size-5 shrink-0 text-positive" aria-hidden />
             ) : item.count != null ? (

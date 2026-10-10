@@ -375,7 +375,7 @@ export default function SocialPage() {
 
         <CardContent className="flex flex-col gap-6">
           {linkedinLoading ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, index) => (
                 <Card key={index} size="sm">
                   <CardHeader>
@@ -393,7 +393,7 @@ export default function SocialPage() {
             </p>
           ) : (
             <>
-              <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-label="LinkedIn summary">
+              <section className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3" aria-label="LinkedIn summary">
                 <StatCard
                   label="New followers"
                   value={formatFigure(followers, formatNumber)}
@@ -450,6 +450,7 @@ export default function SocialPage() {
                 <StatCard
                   label="Top follower location"
                   value={topLocation ? topLocation.label : '—'}
+                  textValue
                   suppressed={!topLocation}
                   helper={topLocation ? `${formatNumber(topLocation.count)} followers · as of last import` : undefined}
                   tone="neutral"
