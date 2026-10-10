@@ -5,7 +5,8 @@ import { formatDate } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useQueryClient } from '@tanstack/react-query'
-import { invalidateMonthData, useOverview, usePeriodFunnelQuery } from '@/hooks/useApiQueries'
+import { invalidateMonthData, useOverview, usePeriodFunnelQuery, useSyncStatus } from '@/hooks/useApiQueries'
+import { sourceBadge } from '@/lib/sourceBadge'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
@@ -37,12 +38,6 @@ import {
   unlockPeriod,
   restatePeriod,
 } from '../services/overviewService'
-import {
-  getSocialMetrics,
-  getWebsiteMetrics,
-  type SocialMetrics,
-  type WebsiteMetrics,
-} from '../services/metricsService'
 import { CircleAlert, ChevronDown } from 'lucide-react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -71,15 +66,9 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import { monthRangeFromId, reportingToday } from '@/lib/monthRange'
+import { reportingToday } from '@/lib/monthRange'
 import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
-
-type SourceSnapshot<T> = { status: 'loading' | 'loaded' | 'unavailable'; data: T | null; message?: string }
-type ChannelSnapshot = {
-  website: SourceSnapshot<WebsiteMetrics>
-  social: SourceSnapshot<SocialMetrics>
-}
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -96,11 +85,6 @@ const PERIOD_INTROS: Record<PeriodKind, string> = {
   quarter: 'The quarter at a glance, its leads and cost, and every metric quarter by quarter this year.',
   year: 'The last 12 months or a calendar year: totals, leads by month, and every metric quarter by quarter.',
   all: 'Everything since the first lead in HubSpot (September 2025).',
-}
-
-const emptyChannelSnapshot: ChannelSnapshot = {
-  website: { status: 'loading', data: null },
-  social: { status: 'loading', data: null },
 }
 
 function OverviewSkeleton() {
@@ -130,20 +114,11 @@ function OverviewSkeleton() {
   )
 }
 
-function SourceBadge({ snapshot, label }: { snapshot: SourceSnapshot<unknown>; label: string }) {
-  if (snapshot.status === 'loading') {
-    return <StatusPill>{label}: loading</StatusPill>
-  }
-  if (snapshot.status === 'loaded') {
-    return (
-      <StatusPill tone="positive" dot>
-        {label}: live
-      </StatusPill>
-    )
-  }
+function SourceBadge({ label, provider }: { label: string; provider: 'google-analytics' | 'hubspot' }) {
+  const badge = sourceBadge(label, useSyncStatus(provider))
   return (
-    <StatusPill tone="caution" dot>
-      {label}: unavailable
+    <StatusPill tone={badge.tone} dot={badge.dot}>
+      {badge.text}
     </StatusPill>
   )
 }
@@ -151,8 +126,6 @@ function SourceBadge({ snapshot, label }: { snapshot: SourceSnapshot<unknown>; l
 export default function DashboardPage() {
   const { idToken } = useAuth()
   const { currentProject, loading: projectLoading, createProject } = useProject()
-
-  const [channelSnapshot, setChannelSnapshot] = useState<ChannelSnapshot>(emptyChannelSnapshot)
 
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
@@ -247,49 +220,12 @@ export default function DashboardPage() {
     setGoogleAdsInput(overview.inputs.googleAdsEntered && overview.inputs.googleAdsManual != null ? String(overview.inputs.googleAdsManual) : '')
   }, [overview])
 
-  useEffect(() => {
-    if (!idToken || !currentProject || !overview) return
-
-    let cancelled = false
-    const range = monthRangeFromId(overview.period.id)
-    setChannelSnapshot(emptyChannelSnapshot)
-
-    const settleWebsite = (result: PromiseSettledResult<Awaited<ReturnType<typeof getWebsiteMetrics>>>) =>
-      result.status === 'fulfilled'
-        ? { status: 'loaded' as const, data: result.value.metrics }
-        : {
-            status: 'unavailable' as const,
-            data: null,
-            message: result.reason instanceof Error ? result.reason.message : 'Website data unavailable',
-          }
-    const settleSocial = (result: PromiseSettledResult<Awaited<ReturnType<typeof getSocialMetrics>>>) =>
-      result.status === 'fulfilled'
-        ? { status: 'loaded' as const, data: result.value.metrics }
-        : {
-            status: 'unavailable' as const,
-            data: null,
-            message: result.reason instanceof Error ? result.reason.message : 'Social data unavailable',
-          }
-
-    Promise.allSettled([
-      getWebsiteMetrics(idToken, currentProject.id, range),
-      getSocialMetrics(idToken, currentProject.id, range),
-    ]).then(([websiteResult, socialResult]) => {
-      if (cancelled) return
-      setChannelSnapshot({ website: settleWebsite(websiteResult), social: settleSocial(socialResult) })
-    })
-
-    return () => {
-      cancelled = true
-    }
-  }, [idToken, currentProject, overview])
-
   usePageHeader(
     'Overview',
     overview ? (
       <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5" aria-label="Data source status">
-        <SourceBadge snapshot={channelSnapshot.website} label="GA4" />
-        <SourceBadge snapshot={channelSnapshot.social} label="HubSpot" />
+        <SourceBadge label="GA4" provider="google-analytics" />
+        <SourceBadge label="HubSpot" provider="hubspot" />
         <StatusPill tone={overview.inputs.investmentEntered ? 'neutral' : 'caution'}>
           {overview.inputs.investmentEntered ? 'Investment: entered' : 'Investment: not entered'}
         </StatusPill>

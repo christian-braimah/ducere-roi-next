@@ -26,6 +26,7 @@ import {
   type NewLead,
 } from '@/services/overviewService'
 import { getAiOverview, type OverviewGranularity } from '@/services/aiOverviewService'
+import { getSyncStatus } from '@/services/metricsService'
 import type { OverviewPeriod } from '@/lib/overviewPeriods'
 
 export const queryKeys = {
@@ -38,6 +39,7 @@ export const queryKeys = {
   alerts: (projectId: string) => ['alerts', projectId] as const,
   aiOverview: (projectId: string, granularity: OverviewGranularity, year: number, focus?: string) =>
     ['overview', projectId, 'ai', granularity, year, focus ?? 'latest'] as const,
+  syncStatus: (provider: string) => ['integrations', provider, 'sync-status'] as const,
 }
 
 // The signed-in user's token and project; queries wait until both exist.
@@ -110,6 +112,19 @@ export function useAiOverviewQuery(year: number, granularity: OverviewGranularit
     enabled: ready,
     // The server keeps it fresh for the day; no need to ask again on focus.
     staleTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+// Whether a source is connected (one Firestore read on the server, no call to
+// the source itself): the Overview's header badges. Connections rarely change.
+export function useSyncStatus(provider: 'google-analytics' | 'hubspot') {
+  const { idToken } = useAuth()
+  return useQuery({
+    queryKey: queryKeys.syncStatus(provider),
+    queryFn: () => getSyncStatus(idToken ?? '', provider),
+    enabled: Boolean(idToken),
+    staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
   })
 }
