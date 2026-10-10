@@ -36,7 +36,7 @@ function MobileTopBar() {
       >
         <Bell className="size-5" aria-hidden />
         {actionCount > 0 ? (
-          <span className="absolute top-1.5 right-1.5 min-w-4 rounded-full bg-caution px-1 text-center text-[10px] leading-4 font-semibold text-white">
+          <span className="absolute top-1.5 right-1.5 min-w-4 rounded-full bg-caution px-1 text-center text-[10px] leading-4 font-semibold text-caution-foreground">
             {actionCount > 99 ? '99+' : actionCount}
           </span>
         ) : null}

@@ -30,10 +30,12 @@
   --muted-foreground: #5b6573;
   --accent: oklch(0.955 0.008 255);
   --accent-foreground: oklch(0.24 0.03 260);
-  --destructive: oklch(0.6 0.21 25);
+  /* 5.4:1 on white, 5.0:1 on the page (error text must reach 4.5:1). */
+  --destructive: oklch(0.55 0.21 25);
   --border: oklch(0.92 0.008 255);
-  /* Field borders at 3:1 against white (WCAG non-text contrast). */
-  --input: #8a94a3;
+  /* Field borders at 3:1 or more on both cards (3.5:1) and the page
+     background (3.25:1), per WCAG non-text contrast. */
+  --input: #808a99;
   --ring: #0e6f96;
   /* Chart palette, in order (Ducere brand): cash blue, navy, light grey,
      plum, steel blue, slate, olive, maroon, amber, sage.
@@ -62,6 +64,8 @@
      Used for up/down deltas and stale/partial states. */
   --positive: oklch(0.527 0.154 150.069);
   --caution: oklch(0.555 0.163 48.998);
+  /* Text on a solid caution fill (count badges): 5.0:1. */
+  --caution-foreground: oklch(1 0 0);
 }
 
 .dark {
@@ -109,6 +113,8 @@
 
   --positive: oklch(0.723 0.219 149.579);
   --caution: oklch(0.769 0.188 70.08);
+  /* Navy on the bright dark-theme amber: 9.1:1 (white was 2.1:1). */
+  --caution-foreground: oklch(0.16 0.02 262);
 }
 
 @theme inline {
@@ -118,6 +124,7 @@
 
   --color-positive: var(--positive);
   --color-caution: var(--caution);
+  --color-caution-foreground: var(--caution-foreground);
 
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
