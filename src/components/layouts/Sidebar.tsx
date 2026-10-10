@@ -129,7 +129,7 @@ function NavItems({
         {item.badge ? (
           <SidebarMenuBadge
             aria-label={`${item.badge} ${item.badgeLabel ?? ''}`.trim()}
-            className="top-2 right-2 rounded-full bg-caution px-1.5 text-white peer-data-active/menu-button:text-white"
+            className="top-2 right-2 rounded-full bg-caution px-1.5 text-white peer-hover/menu-button:text-white peer-data-active/menu-button:text-white"
           >
             {item.badge}
           </SidebarMenuBadge>
