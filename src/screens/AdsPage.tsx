@@ -345,12 +345,15 @@ export default function AdsPage() {
     setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
   }
 
+  // Read once per visit: loading the insights doesn't change it (only the
+  // Google Ads sync route records a sync), so it isn't re-asked on every
+  // status change (twice per date range before).
   useEffect(() => {
     if (!idToken) return
     getSyncStatus(idToken, 'google-ads')
       .then(setSyncStatus)
       .catch(() => setSyncStatus(null))
-  }, [idToken, status])
+  }, [idToken])
 
   async function handleCreateProject(event: FormEvent) {
     event.preventDefault()
