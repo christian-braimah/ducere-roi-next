@@ -21,15 +21,16 @@ export const GET = withApi<Context>(async (request, { params }) => {
   await requireProjectOwnership(uid, projectId)
 
   const { searchParams } = new URL(request.url)
-  const insights = await adsInsightsService.getAdvertisingInsights(uid, {
-    from: searchParams.get('from') ?? undefined,
-    to: searchParams.get('to') ?? undefined,
-  })
-
   // Monthly Google Ads totals entered by hand (e.g. imported from a Google
   // Ads report: spend, and clicks/impressions where known) fill in months
-  // the BigQuery export doesn't cover.
-  const periods = await periodsRepo.list(projectId)
+  // the BigQuery export doesn't cover. Read alongside the insights.
+  const [insights, periods] = await Promise.all([
+    adsInsightsService.getAdvertisingInsights(uid, {
+      from: searchParams.get('from') ?? undefined,
+      to: searchParams.get('to') ?? undefined,
+    }),
+    periodsRepo.list(projectId),
+  ])
   const enteredByMonth = new Map<string, EnteredMonth>()
   const countOrNull = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
   for (const period of periods) {

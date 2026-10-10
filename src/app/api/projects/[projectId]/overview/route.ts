@@ -55,7 +55,7 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
   const comparison = comparableMonthRanges(period.id, todayIso())
   const previousRange = comparison.previous
 
-  const [allPeriods, leads, previousLeads, outcomes, trend, bigQuerySpend, previousBigQuerySpendResult] =
+  const [allPeriods, leads, previousLeads, outcomes, trend, bigQuerySpend, previousBigQuerySpendResult, previousPeriod] =
     await Promise.all([
       periodsService.listPeriods(projectId),
       // Counted like the Overview's lead funnel, from the shared HubSpot lists (see leadFunnel.service.ts).
@@ -71,9 +71,9 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
         return { amount: null, note: null }
       }),
       googleAdsService.getSpendForRange(previousRange).catch(() => ({ amount: null, note: null })),
+      periodsRepo.get(projectId, previousId),
     ])
 
-  const previousPeriod = await periodsRepo.get(projectId, previousId)
   // The export covering only part of a month (it began mid-month) is
   // incomplete, so a monthly figure entered by hand, e.g. from a Google Ads
   // report, takes priority; the Google Ads field stays editable for it.
