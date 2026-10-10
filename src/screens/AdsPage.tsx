@@ -4,7 +4,7 @@ import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ChartColumn, ChartLine, CircleAlert, Info } from 'lucide-react'
+import { CircleAlert, Info } from 'lucide-react'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
@@ -16,6 +16,7 @@ import { Updating } from '@/components/Updating'
 import { errorText, needsReload, pageStatus } from '@/lib/pageStatus'
 import { SpendChart, type SpendChartMetric, type SpendChartView } from '@/components/advertising/SpendChart'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ChartOptionsMenu } from '@/components/ChartOptionsMenu'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { ChangeBadge } from '@/components/overview/ChangeBadge'
 import { type AdvertisingInsights, type DateRange, type SyncStatus } from '../services/metricsService'
@@ -257,7 +258,10 @@ export default function AdsPage() {
   const { currentProject, loading: projectLoading, createProject } = useProject()
 
   const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
-  const [spendView, setSpendView] = useState<SpendChartView>('line')
+  // Bars by default when the figures are monthly totals (a line would
+  // suggest values between months); a line for daily or weekly figures.
+  // Either can be chosen from the chart's ⋯ menu.
+  const [spendView, setSpendView] = useState<SpendChartView | null>(null)
   const [trendMetric, setTrendMetric] = useState<SpendChartMetric>('spend')
   // The picker's dates. Apply, or a quick period, puts them in the URL.
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
@@ -348,6 +352,7 @@ export default function AdsPage() {
   // Card totals come from the spend series, which fills months before the
   // export with the Google Ads report's monthly totals. A change shows only
   // when both periods have a figure for every month.
+  const trendView: SpendChartView = spendView ?? (insights?.spendSeries.granularity === 'month' ? 'bar' : 'line')
   const totals = insights ? seriesTotals(insights.spendSeries) : null
   const previousTotals = previousInsights ? seriesTotals(previousInsights.spendSeries) : null
   const change = (
@@ -525,7 +530,7 @@ export default function AdsPage() {
               <CardDescription>
                 Google Ads {TREND_METRIC_LABEL[trendMetric].toLowerCase()}, by {insights.spendSeries.granularity}.
               </CardDescription>
-              <CardAction className="flex flex-wrap items-center justify-end gap-2">
+              <CardAction>
                 <Tabs value={trendMetric} onValueChange={(value) => setTrendMetric(value as SpendChartMetric)}>
                   <TabsList aria-label="Metric">
                     {(Object.keys(TREND_METRIC_LABEL) as SpendChartMetric[]).map((metric) => (
@@ -535,20 +540,11 @@ export default function AdsPage() {
                     ))}
                   </TabsList>
                 </Tabs>
-                <Tabs value={spendView} onValueChange={(value) => setSpendView(value as SpendChartView)}>
-                  <TabsList aria-label="Chart type">
-                    <TabsTrigger value="line" aria-label="Line chart" title="Line chart">
-                      <ChartLine />
-                    </TabsTrigger>
-                    <TabsTrigger value="bar" aria-label="Bar chart" title="Bar chart">
-                      <ChartColumn />
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
+                <ChartOptionsMenu view={trendView} onViewChange={setSpendView} label="Ad trends chart options" />
               </CardAction>
             </CardHeader>
             <CardContent>
-              <SpendChart series={insights.spendSeries} view={spendView} metric={trendMetric} />
+              <SpendChart series={insights.spendSeries} view={trendView} metric={trendMetric} />
             </CardContent>
           </Card>
 
