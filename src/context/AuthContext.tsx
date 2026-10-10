@@ -43,20 +43,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // since many effects depend on it and would all refetch. Each API
     // request gets a current token itself (services/apiClient.ts).
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
-      // A different person (or nobody) mustn't see the last person's cached data.
+      // A different person (or nobody) mustn't see the last person's cached
+      // data, nor have requests sent with the last person's token.
       const uid = nextUser?.uid ?? null
       if (uid !== cachedFor.current) {
         queryClient.clear()
         cachedFor.current = uid
+        setIdToken(null)
       }
       setUser(nextUser)
+      // Who is signed in is known now: the app's frame can render while the
+      // token is read (a network refresh when the saved one has expired).
+      // Queries and effects wait for `idToken`, so nothing loads before it.
+      setLoading(false)
       if (nextUser) {
         const token = await nextUser.getIdToken()
-        setIdToken(token)
+        // Only if they're still the one signed in (they may have signed out meanwhile).
+        if (auth.currentUser?.uid === nextUser.uid) setIdToken(token)
       } else {
         setIdToken(null)
       }
-      setLoading(false)
     })
 
     return unsubscribe
