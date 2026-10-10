@@ -44,7 +44,7 @@ export function StatusButtons({
           disabled={disabled}
           onClick={() => onSelect(status)}
           className={cn(
-            'min-h-11 rounded-md border px-2.5 py-1.5 text-sm whitespace-nowrap transition-colors focus-visible:relative focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:min-h-0 sm:rounded-none sm:border-0 sm:border-l sm:text-xs sm:first:border-l-0',
+            'min-h-[44px] rounded-md border px-2.5 py-1.5 text-sm whitespace-nowrap transition-colors focus-visible:relative focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:min-h-0 sm:rounded-none sm:border-0 sm:border-l sm:text-xs sm:first:border-l-0',
             selected === status
               ? 'border-primary bg-primary font-medium text-primary-foreground'
               : 'bg-card text-muted-foreground hover:bg-muted hover:text-foreground',

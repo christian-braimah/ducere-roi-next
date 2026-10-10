@@ -34,7 +34,7 @@ const RESET_HELP =
 
 // Phones zoom into any field under 16px when it's focused; the root font
 // size here is fluid (about 15px on a phone), so the size is set in px.
-const FIELD = 'h-11 text-[16px] md:text-sm'
+const FIELD = 'h-[44px] text-[16px] md:text-sm'
 
 function GoogleIcon(props: ComponentProps<'svg'>) {
   return (
@@ -101,7 +101,7 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
               {GOOGLE_LOGIN_ENABLED ? (
                 <>
                   <Field>
-                    <Button variant="outline" type="button" className="h-11">
+                    <Button variant="outline" type="button" className="h-[44px]">
                       <GoogleIcon />
                       Continue with Google
                     </Button>
@@ -166,7 +166,7 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
                   />
                   <button
                     type="button"
-                    className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    className="absolute inset-y-0 right-0 flex w-[44px] items-center justify-center rounded-r-lg text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     aria-pressed={showPassword}
                     aria-controls="password"
@@ -189,7 +189,7 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
                 ) : null}
               </Field>
               <Field>
-                <Button type="submit" className="h-11 text-[16px] md:text-sm" disabled={submitting}>
+                <Button type="submit" className="h-[44px] text-[16px] md:text-sm" disabled={submitting}>
                   {submitting ? <Spinner data-icon="inline-start" aria-hidden /> : null}
                   {submitting ? 'Signing in…' : 'Sign in'}
                 </Button>
