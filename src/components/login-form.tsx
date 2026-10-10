@@ -6,7 +6,6 @@ import { Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { signInErrorMessage, validateSignIn, type SignInFieldErrors } from '@/lib/signInError'
 import { cn } from '@/lib/utils'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import {
@@ -112,11 +111,6 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
                   </FieldSeparator>
                 </>
               ) : null}
-              {error ? (
-                <Alert variant="destructive" role="alert" aria-live="assertive">
-                  <AlertDescription className="text-destructive">{error}</AlertDescription>
-                </Alert>
-              ) : null}
               <Field data-invalid={fieldErrors.email ? true : undefined}>
                 <FieldLabel htmlFor="email">Email</FieldLabel>
                 <Input
@@ -182,6 +176,12 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
                   </button>
                 </div>
                 {fieldErrors.password ? <FieldError id="password-error">{fieldErrors.password}</FieldError> : null}
+                {/* A failed sign-in: plain text under the password, not a boxed alert. */}
+                {error ? (
+                  <p role="alert" aria-live="assertive" className="text-sm text-destructive">
+                    {error}
+                  </p>
+                ) : null}
                 {helpOpen ? (
                   <FieldDescription id="sign-in-help" className="rounded-lg bg-muted px-3 py-2 text-foreground">
                     {RESET_HELP}
