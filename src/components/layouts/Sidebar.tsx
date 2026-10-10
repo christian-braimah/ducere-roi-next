@@ -1,16 +1,28 @@
 'use client'
 
-import { Suspense, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
+import { useQueryClient, type FetchQueryOptions, type QueryKey } from '@tanstack/react-query'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { Bell, ChevronsUpDown, Globe, LayoutDashboard, LogOut, Mail, Megaphone, Share2, Users, Video } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { useProject } from '@/context/ProjectContext'
-import { queryKeys, useAlerts, useAwaitingCount } from '@/hooks/useApiQueries'
+import {
+  advertisingInsightsOptions,
+  emailImportOptions,
+  linkedinImportsOptions,
+  periodFunnelOptions,
+  queryKeys,
+  useAlerts,
+  useAwaitingCount,
+  webinarsOptions,
+  websiteMetricsOptions,
+} from '@/hooks/useApiQueries'
 import { getMonthLeads } from '@/services/overviewService'
-import { reportingToday } from '@/lib/monthRange'
+import { reportingToday, urlRangeOrDefault, type MonthRange } from '@/lib/monthRange'
+import { defaultPeriod } from '@/lib/overviewPeriods'
+import { createHoverIntent, failedRecently } from '@/lib/prefetch'
 import { DucereLogo } from '@/components/brand/DucereLogo'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -49,9 +61,15 @@ type NavEntry = {
   badge?: number
   /** What the count is, for screen readers, e.g. "awaiting review". */
   badgeLabel?: string
-  /** Starts loading the page's data on hover or focus, so it's often ready on click. */
-  prefetch?: () => void
+  /**
+   * Starts loading the page's main data on hover or focus, so it's often
+   * ready on click: what the page first shows for `range`, the period its
+   * link carries (or the default). Reads only, nothing with side effects.
+   */
+  prefetch?: (range: MonthRange) => void
 }
+
+type HoverIntent = ReturnType<typeof createHoverIntent>
 
 // The firm-wide pages, then each marketing channel under a "Channels" heading.
 const mainItems: NavEntry[] = [
@@ -73,9 +91,23 @@ const channelItems: NavEntry[] = [
 // The nav links. Website, Social and Advertising links keep the current
 // date range (`query`, e.g. "from=2026-07-01&to=2026-09-30") so moving
 // between them keeps the period; Overview has its own month picker.
-function NavItems({ items, pathname, query }: { items: NavEntry[]; pathname: string; query: string }) {
+function NavItems({
+  items,
+  pathname,
+  query,
+  range,
+  intent,
+}: {
+  items: NavEntry[]
+  pathname: string
+  query: string
+  range: MonthRange
+  intent: HoverIntent
+}) {
   return items.map((item) => {
     const isActive = item.end ? pathname === item.to : pathname.startsWith(item.to)
+    const prefetch = item.prefetch
+    const run = prefetch ? () => prefetch(range) : null
     return (
       <SidebarMenuItem key={item.to}>
         <SidebarMenuButton
@@ -84,8 +116,9 @@ function NavItems({ items, pathname, query }: { items: NavEntry[]; pathname: str
           render={
             <Link
               href={item.sharesPeriod && query ? `${item.to}?${query}` : item.to}
-              onMouseEnter={item.prefetch}
-              onFocus={item.prefetch}
+              onMouseEnter={run ? () => intent.schedule(run) : undefined}
+              onMouseLeave={run ? intent.cancel : undefined}
+              onFocus={run ? () => intent.now(run) : undefined}
             >
               {item.icon}
               <span>{item.label}</span>
@@ -108,23 +141,31 @@ function NavItems({ items, pathname, query }: { items: NavEntry[]; pathname: str
 
 // Reads the range from the URL. useSearchParams needs a Suspense boundary
 // when pages are prerendered; until it resolves, plain links are shown.
-function NavItemsWithPeriod({ items, pathname }: { items: NavEntry[]; pathname: string }) {
+// The range a link's page will load: the one it carries, read the same way
+// the page reads it (lib/monthRange.ts urlRangeOrDefault).
+function NavItemsWithPeriod({ items, pathname, intent }: { items: NavEntry[]; pathname: string; intent: HoverIntent }) {
   const searchParams = useSearchParams()
   const from = searchParams.get('from')
   const to = searchParams.get('to')
   const query = from && to ? new URLSearchParams({ from, to }).toString() : ''
-  return <NavItems items={items} pathname={pathname} query={query} />
+  return <NavItems items={items} pathname={pathname} query={query} range={urlRangeOrDefault(from, to)} intent={intent} />
 }
 
-function NavGroup({ items, pathname }: { items: NavEntry[]; pathname: string }) {
+function NavGroup({ items, pathname, intent }: { items: NavEntry[]; pathname: string; intent: HoverIntent }) {
   return (
     <SidebarMenu className="gap-1">
-      <Suspense fallback={<NavItems items={items} pathname={pathname} query="" />}>
-        <NavItemsWithPeriod items={items} pathname={pathname} />
+      <Suspense
+        fallback={<NavItems items={items} pathname={pathname} query="" range={urlRangeOrDefault(null, null)} intent={intent} />}
+      >
+        <NavItemsWithPeriod items={items} pathname={pathname} intent={intent} />
       </Suspense>
     </SidebarMenu>
   )
 }
+
+// After a failed read (e.g. a source that isn't connected), hovering its
+// link doesn't ask again for this long; the page itself still does.
+const FAILED_PREFETCH_PAUSE_MS = 5 * 60_000
 
 export default function Sidebar() {
   const { user, signOut } = useAuth()
@@ -138,16 +179,61 @@ export default function Sidebar() {
   const queryClient = useQueryClient()
   const { idToken } = useAuth()
   const { currentProject } = useProject()
-  function prefetchLeads() {
-    if (!idToken || !currentProject) return
-    const month = reportingToday().slice(0, 7)
-    // Skipped while the cached month is still fresh (staleTime).
-    queryClient.prefetchQuery({
-      queryKey: queryKeys.monthLeads(currentProject.id, month),
-      queryFn: () => getMonthLeads(idToken, currentProject.id, month),
-    })
+  // One pending hover at a time for the whole sidebar (lib/prefetch.ts).
+  const [intent] = useState(() => createHoverIntent())
+  useEffect(() => intent.cancel, [intent])
+
+  // A fresh answer (within the query's staleTime) isn't asked again, and a
+  // read already on its way is shared, both by prefetchQuery itself.
+  function prefetch<T, K extends QueryKey>(options: FetchQueryOptions<T, Error, T, K>) {
+    if (failedRecently(queryClient.getQueryState(options.queryKey), Date.now(), FAILED_PREFETCH_PAUSE_MS)) return
+    void queryClient.prefetchQuery(options)
   }
-  const navItems = mainItems.map((item) => (item.to === '/leads' ? { ...item, badge: awaiting, badgeLabel: 'awaiting review', prefetch: prefetchLeads } : item))
+
+  // Each page's first view, and only its main read: not the earlier
+  // period, the AI overview or other extras. The Overview's month figures
+  // aren't prefetched either: reading a month creates it on the server
+  // (periods.service getOrCreatePeriod), a side effect. Alerts needs
+  // nothing: the badge below already keeps them loaded.
+  const pagePrefetch: Record<string, NavEntry['prefetch']> = {
+    '/': () => {
+      if (!idToken || !currentProject) return
+      prefetch(periodFunnelOptions(idToken, currentProject.id, defaultPeriod('month')))
+    },
+    '/leads': () => {
+      if (!idToken || !currentProject) return
+      const month = reportingToday().slice(0, 7)
+      prefetch({
+        queryKey: queryKeys.monthLeads(currentProject.id, month),
+        queryFn: () => getMonthLeads(idToken, currentProject.id, month),
+      })
+    },
+    '/website': (range) => {
+      if (!idToken || !currentProject) return
+      prefetch(websiteMetricsOptions(idToken, currentProject.id, range))
+    },
+    '/social': () => {
+      if (!idToken || !currentProject) return
+      prefetch(linkedinImportsOptions(idToken, currentProject.id))
+    },
+    '/email': () => {
+      if (!idToken || !currentProject) return
+      prefetch(emailImportOptions(idToken, currentProject.id))
+    },
+    '/webinars': () => {
+      if (!idToken) return
+      prefetch(webinarsOptions(idToken))
+    },
+    '/ads': (range) => {
+      if (!idToken || !currentProject) return
+      prefetch(advertisingInsightsOptions(idToken, currentProject.id, range))
+    },
+  }
+  const withPrefetch = (item: NavEntry): NavEntry => ({ ...item, prefetch: pagePrefetch[item.to] })
+  const navItems = mainItems.map((item) =>
+    withPrefetch(item.to === '/leads' ? { ...item, badge: awaiting, badgeLabel: 'awaiting review' } : item),
+  )
+  const channelNavItems = channelItems.map(withPrefetch)
   // Only things someone needs to do are counted, so data notices don't keep it lit.
   const actionCount = useAlerts().data?.actionCount ?? 0
 
@@ -170,15 +256,15 @@ export default function Sidebar() {
 
       <SidebarContent>
         <SidebarGroup className="px-3 pt-5 pb-3">
-          <NavGroup items={navItems} pathname={pathname} />
+          <NavGroup items={navItems} pathname={pathname} intent={intent} />
         </SidebarGroup>
         <SidebarSeparator className="mx-3" />
         <SidebarGroup className="px-3 pt-3 pb-5">
           <SidebarGroupLabel className="px-2.5 text-xs font-medium tracking-widest uppercase">Channels</SidebarGroupLabel>
-          <NavGroup items={channelItems} pathname={pathname} />
+          <NavGroup items={channelNavItems} pathname={pathname} intent={intent} />
         </SidebarGroup>
         <SidebarGroup className="mt-auto px-3 pb-3">
-          <NavGroup items={[{ ...alertsItem, badge: actionCount, badgeLabel: 'need action' }]} pathname={pathname} />
+          <NavGroup items={[{ ...alertsItem, badge: actionCount, badgeLabel: 'need action' }]} pathname={pathname} intent={intent} />
         </SidebarGroup>
       </SidebarContent>
 
