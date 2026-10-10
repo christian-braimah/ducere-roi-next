@@ -43,15 +43,18 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
 }
 
-type TickProps = { x?: number | string; y?: number | string; payload?: { value: unknown } }
+type TickProps = { x?: number | string; y?: number | string; payload?: { value: unknown }; width?: number | string; visibleTicksCount?: number }
 
 // Most columns that fit side by side before titles would collide.
 const MAX_COLUMNS = 6
 
 // Date and short title (the full title on hover).
-function WebinarTick({ x = 0, y = 0, payload, byKey }: TickProps & { byKey: Map<string, WebinarBarPoint> }) {
+function WebinarTick({ x = 0, y = 0, payload, width, visibleTicksCount, byKey }: TickProps & { byKey: Map<string, WebinarBarPoint> }) {
   const point = payload ? byKey.get(String(payload.value)) : undefined
   if (!point) return null
+  // As much of the title as fits its column (about 6.5px a character at 11px).
+  const column = Number(width) > 0 && visibleTicksCount ? Number(width) / visibleTicksCount : 80
+  const chars = Math.max(10, Math.floor((column - 8) / 6.5))
   return (
     <g transform={`translate(${x},${y})`}>
       <title>{`${point.title} (${point.dateLabel})`}</title>
@@ -59,7 +62,7 @@ function WebinarTick({ x = 0, y = 0, payload, byKey }: TickProps & { byKey: Map<
         {point.dateLabel}
       </text>
       <text textAnchor="middle" className="fill-muted-foreground text-[11px]" dy={27}>
-        {truncate(point.title, 12)}
+        {truncate(point.title, chars)}
       </text>
     </g>
   )
@@ -70,12 +73,12 @@ function WebinarRowTick({ x = 0, y = 0, payload, byKey, width }: TickProps & { b
   const point = payload ? byKey.get(String(payload.value)) : undefined
   if (!point) return null
   return (
-    <g transform={`translate(${Number(x) - width + 4},${y})`}>
+    <g transform={`translate(${Number(x) - 6},${y})`}>
       <title>{`${point.title} (${point.dateLabel})`}</title>
-      <text textAnchor="start" dy={4} className="text-xs">
+      <text textAnchor="end" dy={4} className="text-xs">
         <tspan className="fill-foreground font-medium">{point.dateLabel}</tspan>
         <tspan className="fill-muted-foreground" dx={6}>
-          {truncate(point.title, 16)}
+          {truncate(point.title, width > 180 ? 20 : 16)}
         </tspan>
       </text>
     </g>
