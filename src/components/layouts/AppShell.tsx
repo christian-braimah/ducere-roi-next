@@ -21,7 +21,7 @@ function MobileTopBar() {
   const onAlerts = pathname.startsWith('/alerts')
   return (
     <div className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/95 px-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
-      <SidebarTrigger className="size-11 text-muted-foreground" aria-label="Open menu" />
+      <SidebarTrigger className="size-[44px] text-muted-foreground" aria-label="Open menu" />
       <span className="min-w-0 flex-1 truncate text-base font-semibold" aria-hidden>
         {title}
       </span>
@@ -30,7 +30,7 @@ function MobileTopBar() {
         aria-label={actionCount > 0 ? `Alerts: ${actionCount} need action` : 'Alerts'}
         aria-current={onAlerts ? 'page' : undefined}
         className={cn(
-          'relative inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+          'relative inline-flex size-[44px] items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
           onAlerts && 'text-primary',
         )}
       >
