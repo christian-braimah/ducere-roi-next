@@ -1,5 +1,6 @@
 'use client'
 
+import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { formatDate } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -67,7 +68,6 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { reportingToday } from '@/lib/monthRange'
-import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
@@ -287,9 +287,9 @@ export default function DashboardPage() {
 
   if (projectLoading) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <Spinner />
-      </main>
+      <PageLoading>
+        <OverviewSkeleton />
+      </PageLoading>
     )
   }
 

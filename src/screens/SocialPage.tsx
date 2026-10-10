@@ -1,5 +1,6 @@
 'use client'
 
+import { PageLoading } from '@/components/PageSkeletons'
 import { formatDate } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useAuth } from '../context/AuthContext'
@@ -38,7 +39,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
 import { comparisonNote, rangeSoFar, reportingToday, type MonthRange } from '@/lib/monthRange'
@@ -320,9 +320,7 @@ export default function SocialPage() {
 
   if (projectLoading) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <Spinner />
-      </main>
+      <PageLoading />
     )
   }
 

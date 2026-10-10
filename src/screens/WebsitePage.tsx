@@ -1,5 +1,6 @@
 'use client'
 
+import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
@@ -51,7 +52,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
 import { bucketLabel, comparablePreviousRange, comparisonLabel, comparisonNote, rangeSoFar, type MonthRange } from '@/lib/monthRange'
@@ -619,9 +619,9 @@ export default function WebsitePage() {
 
   if (projectLoading) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <Spinner />
-      </main>
+      <PageLoading>
+        <WebsiteMetricsSkeleton />
+      </PageLoading>
     )
   }
 

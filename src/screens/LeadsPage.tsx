@@ -1,5 +1,6 @@
 'use client'
 
+import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import Link from 'next/link'
@@ -28,7 +29,6 @@ import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader,
 import { AddLeadDialog } from '@/components/leads/AddLeadDialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { WarehouseStatus } from '@/components/leads/WarehouseStatus'
 import { asInProgress, LeadStatus, type SaveOutcome } from '@/components/leads/LeadStatus'
@@ -341,9 +341,9 @@ export default function LeadsPage() {
 
   if (projectLoading) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <Spinner />
-      </main>
+      <PageLoading>
+        <TableSkeleton />
+      </PageLoading>
     )
   }
 

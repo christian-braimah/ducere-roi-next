@@ -1,5 +1,6 @@
 'use client'
 
+import { PageLoading } from '@/components/PageSkeletons'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -107,9 +108,9 @@ export default function AlertsPage() {
 
   if (projectLoading) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <Spinner />
-      </main>
+      <PageLoading>
+        <AlertsSkeleton />
+      </PageLoading>
     )
   }
   if (!currentProject) {
