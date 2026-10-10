@@ -2,7 +2,8 @@
 
 import { PageLoading } from '@/components/PageSkeletons'
 import { formatDate } from '@/lib/formatDate'
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
@@ -10,11 +11,11 @@ import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
+import { queryKeys, useLinkedInImports } from '@/hooks/useApiQueries'
 import { CursorPreviewCard } from '@/components/CursorPreviewCard'
 import type { DateRange } from '../services/metricsService'
 import GrowthChart from '../components/GrowthChart'
 import {
-  getLinkedInImports,
   uploadLinkedInExport,
   type LinkedInImports,
 } from '../services/linkedinImportService'
@@ -198,28 +199,15 @@ export default function SocialPage() {
   // API app is still pending LinkedIn's review (see linkedinImportService.ts
   // / lib/server/linkedin/parseImport.ts). Everything on this page is
   // worked out from these imports in the browser.
-  const [linkedinImports, setLinkedinImports] = useState<LinkedInImports | null>(null)
-  const [linkedinLoading, setLinkedinLoading] = useState(true)
+  // Cached for 5 minutes (see hooks/useApiQueries.ts), so coming back to
+  // the page shows them at once. A failed read leaves the upload prompt
+  // showing rather than a hard page error.
+  const queryClient = useQueryClient()
+  const linkedinQuery = useLinkedInImports()
+  const linkedinImports: LinkedInImports | null = linkedinQuery.isError ? null : (linkedinQuery.data ?? null)
+  const linkedinLoading = linkedinQuery.isPending
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-
-  const fetchLinkedInImports = useCallback(async () => {
-    if (!idToken || !currentProject) return
-    setLinkedinLoading(true)
-    try {
-      const imports = await getLinkedInImports(idToken, currentProject.id)
-      setLinkedinImports(imports)
-    } catch {
-      // Leaves the upload prompt showing rather than a hard page error.
-      setLinkedinImports(null)
-    } finally {
-      setLinkedinLoading(false)
-    }
-  }, [idToken, currentProject])
-
-  useEffect(() => {
-    fetchLinkedInImports()
-  }, [fetchLinkedInImports])
 
   async function handleFileSelected(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -230,7 +218,8 @@ export default function SocialPage() {
     try {
       const imported = await uploadLinkedInExport(idToken, currentProject.id, file)
       toast.success(`Imported LinkedIn ${imported.kind} data from "${file.name}".`)
-      await fetchLinkedInImports()
+      // Read them again; the figures on screen stay until the new ones arrive.
+      await queryClient.invalidateQueries({ queryKey: queryKeys.linkedinImports(currentProject.id) })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to import this file')
     } finally {

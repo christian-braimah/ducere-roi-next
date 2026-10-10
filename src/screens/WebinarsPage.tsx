@@ -1,8 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CircleAlert, ImageOff } from 'lucide-react'
-import { useAuth } from '../context/AuthContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import WebinarBarChart, { type WebinarBarPoint } from '../components/WebinarBarChart'
@@ -10,7 +9,8 @@ import { DateRangePicker, type DateRangeValue } from '../components/DateRangePic
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
-import { getWebinars, type Webinar, type WebinarsResponse } from '@/services/webinarsService'
+import { useWebinars } from '@/hooks/useApiQueries'
+import { type Webinar } from '@/services/webinarsService'
 import type { DateRange } from '@/services/metricsService'
 import { compareMetric } from '@/lib/compare'
 import { webinarPeriod, webinarsBetween, type WebinarTotals } from '@/lib/webinarStats'
@@ -186,34 +186,22 @@ function WebinarCards({ webinars }: { webinars: Webinar[] }) {
 // with Zoom attendance. Both are account-wide, so unlike the Email and
 // Advertising pages this doesn't depend on the current project.
 export default function WebinarsPage() {
-  const { idToken } = useAuth()
-
   const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
   // The picker's dates. Apply, or a quick period, puts them in the URL.
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
 
-  const [data, setData] = useState<WebinarsResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
-
   // There are only a handful of webinars, so all of them are fetched once and
-  // the selected range is picked out in the browser.
-  const fetchWebinars = useCallback(async () => {
-    if (!idToken) return
-    setLoading(true)
-    setErrorMessage(null)
-    try {
-      setData(await getWebinars(idToken))
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to load webinars')
-    } finally {
-      setLoading(false)
-    }
-  }, [idToken])
-
-  useEffect(() => {
-    fetchWebinars()
-  }, [fetchWebinars])
+  // the selected range is picked out in the browser. Cached for 5 minutes
+  // (see hooks/useApiQueries.ts); a failed refresh keeps the last list
+  // beside its error, as before.
+  const webinarsQuery = useWebinars()
+  const data = webinarsQuery.data ?? null
+  const loading = webinarsQuery.isPending
+  const errorMessage = webinarsQuery.error
+    ? webinarsQuery.error instanceof Error
+      ? webinarsQuery.error.message
+      : 'Unable to load webinars'
+    : null
 
   // The picker follows the URL's range, so Back/Forward and moving between
   // pages keep the period.

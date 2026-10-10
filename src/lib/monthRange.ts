@@ -204,6 +204,29 @@ export function parseRangeParams(from: string | null, to: string | null): MonthR
   return { from, to }
 }
 
+// The range a page shows for the URL's `from`/`to`: those dates when they're
+// valid, else the default, the last two complete quarters. The pages
+// (hooks/useUrlDateRange.ts) and the sidebar's prefetch use it, so a
+// prefetched range is the one the page then asks for.
+export function urlRangeOrDefault(from: string | null, to: string | null, today = reportingToday()): MonthRange {
+  return parseRangeParams(from, to) ?? lastTwoQuartersRange(today)
+}
+
+// The earlier period's figures to set beside `current`, or null: only the
+// period comparablePreviousRange picks for `current`'s own range counts. So
+// while a page still shows the last range's figures (dimmed) or the earlier
+// period is still on its way, badges never compare figures of two
+// unrelated periods, and a range the server changed gets no badges.
+export function comparableFigures<T extends { range: MonthRange }>(
+  current: T | null | undefined,
+  previous: T | null | undefined,
+  today = reportingToday(),
+): T | null {
+  if (!current || !previous) return null
+  const expected = comparablePreviousRange(current.range.from, current.range.to, today)
+  return expected && previous.range.from === expected.from && previous.range.to === expected.to ? previous : null
+}
+
 // Same display format as formatDate() in formatDate.ts ("Apr-01-2026"),
 // repeated here so this file stays free of local imports (the tests load
 // it directly with Node).
