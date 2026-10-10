@@ -28,19 +28,9 @@ import {
 import { getAiOverview, type OverviewGranularity } from '@/services/aiOverviewService'
 import { getSyncStatus } from '@/services/metricsService'
 import type { OverviewPeriod } from '@/lib/overviewPeriods'
+import { queryKeys } from '@/lib/queryKeys'
 
-export const queryKeys = {
-  leads: (projectId: string) => ['leads', projectId] as const,
-  monthLeads: (projectId: string, month: string) => ['leads', projectId, 'month', month] as const,
-  awaiting: (projectId: string) => ['leads', projectId, 'awaiting'] as const,
-  overview: (projectId: string, periodId: string) => ['overview', projectId, 'period', periodId] as const,
-  funnels: (projectId: string) => ['overview', projectId, 'funnel'] as const,
-  funnel: (projectId: string, period: OverviewPeriod) => ['overview', projectId, 'funnel', period.kind, period.key] as const,
-  alerts: (projectId: string) => ['alerts', projectId] as const,
-  aiOverview: (projectId: string, granularity: OverviewGranularity, year: number, focus?: string) =>
-    ['overview', projectId, 'ai', granularity, year, focus ?? 'latest'] as const,
-  syncStatus: (provider: string) => ['integrations', provider, 'sync-status'] as const,
-}
+export { queryKeys }
 
 // The signed-in user's token and project; queries wait until both exist.
 function useSession() {
