@@ -1,11 +1,10 @@
 'use client'
 
+import WorkspaceUnavailable from '@/components/WorkspaceUnavailable'
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { useAuth } from '../context/AuthContext'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
@@ -13,14 +12,13 @@ import GrowthChart, { type TrendSeries } from '../components/GrowthChart'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
-import { CHANNEL_STALE_TIME_MS, queryKeys, useSyncStatus, useWebsiteMetrics } from '@/hooks/useApiQueries'
+import { CHANNEL_STALE_TIME_MS, useSyncStatus, useWebsiteMetrics } from '@/hooks/useApiQueries'
 import { Updating } from '@/components/Updating'
 import { errorText, needsReload, pageStatus } from '@/lib/pageStatus'
 import { PagePreviewLink } from '@/components/PagePreviewLink'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { ChangeBadge } from '@/components/overview/ChangeBadge'
 import {
-  connectGoogleAnalytics,
   type BlogPost,
   type CityTraffic,
   type ChartGranularity,
@@ -43,8 +41,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
-import { Field, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import {
   Table,
   TableBody,
@@ -466,10 +462,7 @@ function BlogPerformanceCard({
 }
 
 export default function WebsitePage() {
-  const { idToken } = useAuth()
-  const { currentProject, loading: projectLoading, createProject } = useProject()
-
-  const queryClient = useQueryClient()
+  const { currentProject, loading: projectLoading } = useProject()
 
   // Seeded with the URL's range (the last two complete quarters by default),
   // then kept in sync with the range the backend actually used.
@@ -477,12 +470,7 @@ export default function WebsitePage() {
   // The picker's dates. Apply, or a quick period, puts them in the URL.
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
 
-  const [propertyId, setPropertyId] = useState('')
-  const [connecting, setConnecting] = useState(false)
-  const [connectError, setConnectError] = useState<string | null>(null)
 
-  const [newProjectName, setNewProjectName] = useState('')
-  const [creatingProject, setCreatingProject] = useState(false)
 
   // The URL's range decides what's loaded, so Back/Forward and moving
   // between pages keep the period. Cached for 5 minutes (see
@@ -544,42 +532,8 @@ export default function WebsitePage() {
     setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
   }
 
-  // Connect Google Analytics
-  async function handleConnect(event: FormEvent) {
-    event.preventDefault()
-    if (!idToken || !propertyId.trim()) return
-    setConnecting(true)
-    setConnectError(null)
-    try {
-      await connectGoogleAnalytics(idToken, propertyId.trim())
-      // Ask again, now connected: every range of this project's figures, and
-      // the "last synced" note.
-      await Promise.all([
-        currentProject ? queryClient.invalidateQueries({ queryKey: queryKeys.websiteMetricsAll(currentProject.id) }) : null,
-        queryClient.invalidateQueries({ queryKey: queryKeys.syncStatus('google-analytics') }),
-      ])
-    } catch (err) {
-      setConnectError(err instanceof Error ? err.message : 'Unable to connect Google Analytics')
-    } finally {
-      setConnecting(false)
-    }
-  }
-
-  // Create a project in the database
-  async function handleCreateProject(event: FormEvent) {
-    event.preventDefault()
-    if (!newProjectName.trim()) return
-    setCreatingProject(true)
-    try {
-      await createProject(newProjectName.trim())
-      setNewProjectName('')
-    } finally {
-      setCreatingProject(false)
-    }
-  }
-
   // The date-range control only makes sense once there's a project and the
-  // page isn't showing the "connect Google Analytics" empty state — mirrors
+  // page isn't showing the "Google Analytics isn't set up" state — mirrors
   // the visibility the inline filter used to have, just relocated into the
   // shared TopBar via `usePageHeader`'s `actions` slot.
   // Shown beside each change badge, e.g. "vs Q2 2026".
@@ -613,35 +567,7 @@ export default function WebsitePage() {
   }
 
   if (!currentProject) {
-    return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Create a project to get started</CardTitle>
-            <CardDescription>
-              Website analytics are tracked per project. Create your first project below.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form className="flex flex-wrap items-end gap-3" onSubmit={handleCreateProject}>
-              <Field className="min-w-55 flex-1">
-                <FieldLabel htmlFor="project-name">Project name</FieldLabel>
-                <Input
-                  id="project-name"
-                  type="text"
-                  required
-                  value={newProjectName}
-                  onChange={(event) => setNewProjectName(event.target.value)}
-                />
-              </Field>
-              <Button type="submit" disabled={creatingProject}>
-                {creatingProject ? 'Creating...' : 'Create project'}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </main>
-    )
+    return <WorkspaceUnavailable />
   }
 
   return (
@@ -666,30 +592,12 @@ export default function WebsitePage() {
       {status === 'not-connected' ? (
         <Card>
           <CardHeader>
-            <CardTitle>Connect Google Analytics</CardTitle>
+            <CardTitle>Google Analytics isn’t set up</CardTitle>
             <CardDescription>
-              Enter your GA4 property ID to start pulling website metrics.
+              Website figures come from Ducere’s GA4 property, which is set once on the server
+              (GA4_PROPERTY_ID). Once it’s set and the app is redeployed, they show here.
             </CardDescription>
           </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <form className="flex flex-wrap items-end gap-3" onSubmit={handleConnect}>
-              <Field className="min-w-55 flex-1">
-                <FieldLabel htmlFor="property-id">GA4 property ID</FieldLabel>
-                <Input
-                  id="property-id"
-                  type="text"
-                  placeholder="e.g. 123456789"
-                  required
-                  value={propertyId}
-                  onChange={(event) => setPropertyId(event.target.value)}
-                />
-              </Field>
-              <Button type="submit" disabled={connecting}>
-                {connecting ? 'Connecting...' : 'Connect'}
-              </Button>
-            </form>
-            {connectError ? <p className="text-sm text-destructive">{connectError}</p> : null}
-          </CardContent>
         </Card>
       ) : null}
 

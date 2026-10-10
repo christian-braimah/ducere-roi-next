@@ -1,8 +1,9 @@
 'use client'
 
+import WorkspaceUnavailable from '@/components/WorkspaceUnavailable'
 import { PageLoading } from '@/components/PageSkeletons'
 import { formatDate } from '@/lib/formatDate'
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
@@ -28,8 +29,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { Field, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -183,7 +182,7 @@ function formatFigure(figure: PeriodFigure, format: (value: number) => string): 
 
 export default function SocialPage() {
   const { idToken } = useAuth()
-  const { currentProject, loading: projectLoading, createProject } = useProject()
+  const { currentProject, loading: projectLoading } = useProject()
 
   // The applied period lives in the URL (the last two complete quarters when there's none).
   const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
@@ -192,8 +191,6 @@ export default function SocialPage() {
   // Which LinkedIn metric the trend chart shows.
   const [trendMetric, setTrendMetric] = useState<TrendMetricKey>('followers')
 
-  const [newProjectName, setNewProjectName] = useState('')
-  const [creatingProject, setCreatingProject] = useState(false)
 
   // LinkedIn Page Analytics — manually-uploaded stopgap while the LinkedIn
   // API app is still pending LinkedIn's review (see linkedinImportService.ts
@@ -273,19 +270,6 @@ export default function SocialPage() {
       .slice(0, 5)
   }, [linkedinImports, urlRange])
 
-  // Create a project in the database
-  async function handleCreateProject(event: FormEvent) {
-    event.preventDefault()
-    if (!newProjectName.trim()) return
-    setCreatingProject(true)
-    try {
-      await createProject(newProjectName.trim())
-      setNewProjectName('')
-    } finally {
-      setCreatingProject(false)
-    }
-  }
-
   // The date-range control only makes sense once there's a project — the
   // Website page's convention of putting the filter into the shared TopBar
   // via `usePageHeader`'s `actions` slot.
@@ -314,35 +298,7 @@ export default function SocialPage() {
   }
 
   if (!currentProject) {
-    return (
-      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Create a project to get started</CardTitle>
-            <CardDescription>
-              Social analytics are tracked per project. Create your first project below.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form className="flex flex-wrap items-end gap-3" onSubmit={handleCreateProject}>
-              <Field className="min-w-55 flex-1">
-                <FieldLabel htmlFor="project-name">Project name</FieldLabel>
-                <Input
-                  id="project-name"
-                  type="text"
-                  required
-                  value={newProjectName}
-                  onChange={(event) => setNewProjectName(event.target.value)}
-                />
-              </Field>
-              <Button type="submit" disabled={creatingProject}>
-                {creatingProject ? 'Creating...' : 'Create project'}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </main>
-    )
+    return <WorkspaceUnavailable />
   }
 
   const hasAnyLinkedInImport = Boolean(

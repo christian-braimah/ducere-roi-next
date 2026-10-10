@@ -1,9 +1,10 @@
 'use client'
 
+import WorkspaceUnavailable from '@/components/WorkspaceUnavailable'
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChartColumn, ChartLine, CircleAlert, Info } from 'lucide-react'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
@@ -29,8 +30,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { Field, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import {
   Table,
   TableBody,
@@ -257,7 +256,7 @@ function SearchTermsTable({ terms }: { terms: AdvertisingInsights['searchTerms']
 }
 
 export default function AdsPage() {
-  const { currentProject, loading: projectLoading, createProject } = useProject()
+  const { currentProject, loading: projectLoading } = useProject()
 
   const { range: urlRange, setRange: setUrlRange } = useUrlDateRange()
   const [spendView, setSpendView] = useState<SpendChartView>('line')
@@ -265,8 +264,6 @@ export default function AdsPage() {
   // The picker's dates. Apply, or a quick period, puts them in the URL.
   const [dateRange, setDateRange] = useState<DateRange>(urlRange)
 
-  const [newProjectName, setNewProjectName] = useState('')
-  const [creatingProject, setCreatingProject] = useState(false)
 
   // The URL's range decides what's loaded, so Back/Forward and moving
   // between pages keep the period. Cached for 5 minutes (see
@@ -327,18 +324,6 @@ export default function AdsPage() {
     setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })
   }
 
-  async function handleCreateProject(event: FormEvent) {
-    event.preventDefault()
-    if (!newProjectName.trim()) return
-    setCreatingProject(true)
-    try {
-      await createProject(newProjectName.trim())
-      setNewProjectName('')
-    } finally {
-      setCreatingProject(false)
-    }
-  }
-
   // Shown beside each change badge, e.g. "vs Q2 2026".
   const compareLabel = insights && previousInsights ? comparisonLabel(insights.range) : null
   // Spend before the BigQuery export began is unknown, so spend-based
@@ -393,35 +378,7 @@ export default function AdsPage() {
   }
 
   if (!currentProject) {
-    return (
-      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Create a project to get started</CardTitle>
-            <CardDescription>
-              Advertising insights are tracked per project. Create your first project below.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form className="flex flex-wrap items-end gap-3" onSubmit={handleCreateProject}>
-              <Field className="min-w-55 flex-1">
-                <FieldLabel htmlFor="project-name">Project name</FieldLabel>
-                <Input
-                  id="project-name"
-                  type="text"
-                  required
-                  value={newProjectName}
-                  onChange={(event) => setNewProjectName(event.target.value)}
-                />
-              </Field>
-              <Button type="submit" disabled={creatingProject}>
-                {creatingProject ? 'Creating...' : 'Create project'}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </main>
-    )
+    return <WorkspaceUnavailable />
   }
 
   return (

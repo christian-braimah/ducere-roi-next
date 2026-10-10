@@ -1,5 +1,6 @@
 'use client'
 
+import WorkspaceUnavailable from '@/components/WorkspaceUnavailable'
 import { PageLoading } from '@/components/PageSkeletons'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -180,11 +181,7 @@ export default function EmailPage() {
   }
 
   if (!currentProject) {
-    return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <p className="text-muted-foreground">Create a project on the Overview page to get started.</p>
-      </main>
-    )
+    return <WorkspaceUnavailable />
   }
 
   const today = reportingToday()

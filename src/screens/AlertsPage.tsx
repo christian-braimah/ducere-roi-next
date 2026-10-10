@@ -1,5 +1,6 @@
 'use client'
 
+import WorkspaceUnavailable from '@/components/WorkspaceUnavailable'
 import { PageLoading } from '@/components/PageSkeletons'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -114,11 +115,7 @@ export default function AlertsPage() {
     )
   }
   if (!currentProject) {
-    return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <p className="text-muted-foreground">Create a project on the Overview page to get started.</p>
-      </main>
-    )
+    return <WorkspaceUnavailable />
   }
 
   const alerts = query.data?.alerts ?? []

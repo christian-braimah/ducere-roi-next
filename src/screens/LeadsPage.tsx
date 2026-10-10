@@ -1,5 +1,6 @@
 'use client'
 
+import WorkspaceUnavailable from '@/components/WorkspaceUnavailable'
 import { Updating } from '@/components/Updating'
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
@@ -349,11 +350,7 @@ export default function LeadsPage() {
   }
 
   if (!currentProject) {
-    return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <p className="text-muted-foreground">Create a project on the Overview page to get started.</p>
-      </main>
-    )
+    return <WorkspaceUnavailable />
   }
 
   return (
