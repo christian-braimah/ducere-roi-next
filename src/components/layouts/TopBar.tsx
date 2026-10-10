@@ -15,7 +15,7 @@ const ROUTE_TITLES: { prefix: string; title: string }[] = [
   { prefix: '/alerts', title: 'Alerts' },
 ]
 
-function routeTitle(pathname: string): string {
+export function routeTitle(pathname: string): string {
   if (pathname === '/') return 'Overview'
   return ROUTE_TITLES.find((route) => pathname.startsWith(route.prefix))?.title ?? ''
 }
