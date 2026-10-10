@@ -16,7 +16,7 @@ import {
   Users,
 } from 'lucide-react'
 import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from 'recharts'
-import type { FunnelMonth, PeriodFunnel } from '@/lib/leadFunnel'
+import type { FunnelMonth, FunnelSourceRow, PeriodFunnel } from '@/lib/leadFunnel'
 import { compareMetric } from '@/lib/compare'
 import { formatDate } from '@/lib/formatDate'
 import { cn } from '@/lib/utils'
@@ -30,7 +30,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ChartContainer, ChartTooltip, type ChartConfig } from '@/components/ui/chart'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { ResponsiveTable, type ResponsiveColumn } from '@/components/ResponsiveTable'
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 const money = (value: number | null) => (value == null ? '—' : usd.format(value))
@@ -67,13 +67,32 @@ export function FunnelError({ message }: { message: string }) {
   )
 }
 
+type SourceRow = Pick<FunnelSourceRow, 'leads' | 'qualified' | 'notQualified' | 'awaiting' | 'clients'> & { source: string }
+
+// A count that needs action: amber only when there's something to do, so a
+// row of zeros reads as calm.
+function ActionCount({ value }: { value: number }) {
+  return <span className={value > 0 ? 'font-medium text-caution' : 'text-muted-foreground'}>{value}</span>
+}
+
+function sourceColumns(clientsLabel: string): ResponsiveColumn<SourceRow>[] {
+  return [
+    { key: 'source', header: 'Source', cell: (row) => row.source, mobile: 'title' },
+    { key: 'leads', header: 'Leads', align: 'right', cell: (row) => row.leads },
+    { key: 'qualified', header: 'Qualified', align: 'right', cell: (row) => <span className="font-medium">{row.qualified}</span> },
+    { key: 'notQualified', header: 'Not qualified', align: 'right', cell: (row) => row.notQualified },
+    { key: 'awaiting', header: 'Awaiting review', label: 'Awaiting', align: 'right', cell: (row) => <ActionCount value={row.awaiting} /> },
+    { key: 'clients', header: clientsLabel, align: 'right', cell: (row) => row.clients },
+  ]
+}
+
 export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
   const { current, prior, period } = funnel
   const versus = comparedWith(funnel)
   const share = current.leads > 0 ? Math.round((current.qualified / current.leads) * 100) : null
   const change = (now: number, before: number | undefined) =>
     before == null ? null : compareMetric(now, before, 'count', 'upIsGood')
-  const totals = funnel.bySource.reduce(
+  const totals = funnel.bySource.reduce<Omit<SourceRow, 'source'>>(
     (sum, row) => ({
       leads: sum.leads + row.leads,
       qualified: sum.qualified + row.qualified,
@@ -140,40 +159,13 @@ export function FromLeadToClient({ funnel }: { funnel: PeriodFunnel }) {
             <span className="font-medium">By source</span>{' '}
             <span className="text-muted-foreground">The ad that brought them, otherwise how they got in touch</span>
           </p>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Source</TableHead>
-                <TableHead className="text-right">Leads</TableHead>
-                <TableHead className="text-right">Qualified</TableHead>
-                <TableHead className="text-right">Not qualified</TableHead>
-                <TableHead className="text-right">Awaiting review</TableHead>
-                <TableHead className="text-right">{funnel.clientsColumn.label}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {funnel.bySource.map((row) => (
-                <TableRow key={row.source}>
-                  <TableCell>{row.source}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.leads}</TableCell>
-                  <TableCell className="text-right font-medium tabular-nums">{row.qualified}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.notQualified}</TableCell>
-                  <TableCell className="text-right tabular-nums text-caution">{row.awaiting}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.clients}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-            <TableFooter>
-              <TableRow className="font-medium">
-                <TableCell>Total</TableCell>
-                <TableCell className="text-right tabular-nums">{totals.leads}</TableCell>
-                <TableCell className="text-right tabular-nums">{totals.qualified}</TableCell>
-                <TableCell className="text-right tabular-nums">{totals.notQualified}</TableCell>
-                <TableCell className="text-right tabular-nums text-caution">{totals.awaiting}</TableCell>
-                <TableCell className="text-right tabular-nums">{totals.clients}</TableCell>
-              </TableRow>
-            </TableFooter>
-          </Table>
+          <ResponsiveTable
+            ariaLabel="Leads by source"
+            columns={sourceColumns(funnel.clientsColumn.label)}
+            rows={funnel.bySource}
+            rowKey={(row) => row.source}
+            footer={{ ...totals, source: 'Total' } as SourceRow}
+          />
         </section>
       </CardContent>
     </Card>

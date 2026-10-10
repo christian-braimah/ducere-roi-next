@@ -23,7 +23,7 @@ import { comparisonNote, rangeSoFar, reportingToday, type MonthRange } from '@/l
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { ResponsiveTable } from '@/components/ResponsiveTable'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 const numberFormatter = new Intl.NumberFormat('en-US')
@@ -61,30 +61,33 @@ function EmailsTable({ emails }: { emails: EmailCampaign[] }) {
   const rows = useShowMore(emails)
   return (
     <div className="flex flex-col gap-3">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Email</TableHead>
-            <TableHead>Sent</TableHead>
-            <TableHead>Delivered</TableHead>
-            <TableHead>Open rate</TableHead>
-            <TableHead>Click rate</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.shown.map((email) => (
-            <TableRow key={`${email.sentAt}-${email.name}`}>
-              <TableCell className="max-w-96 truncate font-medium" title={email.name}>
+      <ResponsiveTable
+        ariaLabel="Emails sent"
+        rows={rows.shown}
+        rowKey={(email) => `${email.sentAt}-${email.name}`}
+        columns={[
+          {
+            key: 'email',
+            header: 'Email',
+            mobile: 'title',
+            className: 'max-w-96 font-medium',
+            cell: (email) => (
+              <span className="line-clamp-2 whitespace-normal sm:block sm:truncate" title={email.name}>
                 {email.name}
-              </TableCell>
-              <TableCell>{formatDate(email.sentDate)}</TableCell>
-              <TableCell>{email.delivered == null ? '—' : formatNumber(email.delivered)}</TableCell>
-              <TableCell>{formatRate(email.openRate)}</TableCell>
-              <TableCell>{formatRate(email.clickRate)}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+              </span>
+            ),
+          },
+          { key: 'sent', header: 'Sent', mobile: 'meta', cell: (email) => formatDate(email.sentDate) },
+          {
+            key: 'delivered',
+            header: 'Delivered',
+            align: 'right',
+            cell: (email) => (email.delivered == null ? '—' : formatNumber(email.delivered)),
+          },
+          { key: 'open', header: 'Open rate', label: 'Open', align: 'right', cell: (email) => formatRate(email.openRate) },
+          { key: 'click', header: 'Click rate', label: 'Click', align: 'right', cell: (email) => formatRate(email.clickRate) },
+        ]}
+      />
       <ShowMoreFooter {...rows} />
     </div>
   )
