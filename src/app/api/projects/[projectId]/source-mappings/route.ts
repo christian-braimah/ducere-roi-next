@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireProjectAccess } from '@/lib/server/projectOwnership'
 import { AppError } from '@/lib/server/AppError'
 import * as sourceMappingsRepo from '@/lib/server/firestore/sourceMappings.repo'
 
@@ -18,7 +18,7 @@ const createSchema = z.object({
 export const GET = withApi<Context>(async (request, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  const project = await requireProjectOwnership(uid, projectId)
+  const project = await requireProjectAccess(uid, projectId)
 
   const mappings = await sourceMappingsRepo.listSourceMappings(project.id)
   return NextResponse.json({ mappings })
@@ -31,7 +31,7 @@ export const GET = withApi<Context>(async (request, { params }) => {
 export const POST = withApi<Context>(async (request, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  const project = await requireProjectOwnership(uid, projectId)
+  const project = await requireProjectAccess(uid, projectId)
 
   const parsed = createSchema.safeParse(await request.json())
   if (!parsed.success) {

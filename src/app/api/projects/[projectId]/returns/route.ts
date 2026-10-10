@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireProjectAccess } from '@/lib/server/projectOwnership'
 import { AppError } from '@/lib/server/AppError'
 import * as returnsRepo from '@/lib/server/firestore/returns.repo'
 import { createMoneyRecordSchema, formatZodError, serializeMoneyRecord } from '@/lib/server/moneyRecord'
@@ -12,7 +12,7 @@ type Context = { params: Promise<{ projectId: string }> }
 export const GET = withApi<Context>(async (request, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  const project = await requireProjectOwnership(uid, projectId)
+  const project = await requireProjectAccess(uid, projectId)
 
   const returns = await returnsRepo.list(project.id)
   return NextResponse.json(returns.map(serializeMoneyRecord))
@@ -22,7 +22,7 @@ export const GET = withApi<Context>(async (request, { params }) => {
 export const POST = withApi<Context>(async (request, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  const project = await requireProjectOwnership(uid, projectId)
+  const project = await requireProjectAccess(uid, projectId)
 
   const parsed = createMoneyRecordSchema.safeParse(await request.json())
   if (!parsed.success) {

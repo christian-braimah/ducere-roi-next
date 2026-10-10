@@ -19,6 +19,8 @@ type Env = {
   zoomClientId: string
   zoomClientSecret: string
   webflowApiToken: string
+  workspaceProjectId: string
+  ga4PropertyId: string
 }
 
 // Load-bearing for the whole API (Firebase project ID for Admin SDK init) —
@@ -64,6 +66,14 @@ export function getEnv(): Env {
     // the transfer in the same project; see google-ads/client.ts for where
     // this is actually used.
     googleAdsBigQueryProjectId: process.env.GOOGLE_ADS_BIGQUERY_PROJECT_ID || '',
+    // The one shared Ducere workspace (a projects/{id} document) that every
+    // signed-in person works in, rather than each owning a project. Unset,
+    // each person sees only projects they own (the old model). Who may sign
+    // in at all is decided later (domain and named emails, then roles).
+    workspaceProjectId: process.env.DEFAULT_PROJECT_ID || '',
+    // The workspace's GA4 property, shared by everyone. Unset, each person's
+    // own connection (integrations/{uid}.googleAnalytics) is used instead.
+    ga4PropertyId: process.env.GA4_PROPERTY_ID || '',
     // Fixed CEO-role allowlist (comma-separated emails, case-insensitive) —
     // see roles.ts. No admin UI; anyone else who successfully logs in is
     // 'staff'.

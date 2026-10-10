@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireProjectAccess } from '@/lib/server/projectOwnership'
 import { getAlerts } from '@/lib/server/alerts.service'
 
 type Context = { params: Promise<{ projectId: string }> }
@@ -11,6 +11,6 @@ type Context = { params: Promise<{ projectId: string }> }
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireProjectAccess(uid, projectId)
   return NextResponse.json(await getAlerts(projectId, uid))
 })

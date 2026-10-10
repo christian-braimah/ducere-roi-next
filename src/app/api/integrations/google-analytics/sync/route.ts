@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { getGaPropertyId } from '@/lib/server/google-analytics/gaProperty'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
 import { AppError } from '@/lib/server/AppError'
@@ -13,14 +14,18 @@ import * as integrationsRepo from '@/lib/server/firestore/integrations.repo'
 export const POST = withApi(async (request: NextRequest) => {
   const { uid } = await requireAuth(request)
 
-  const integration = await integrationsRepo.getIntegration(uid, 'googleAnalytics')
-  if (!integration || !integration.connected) {
+  // The workspace's shared property, or the person's own (gaProperty.ts).
+  const propertyId = await getGaPropertyId(uid)
+  if (!propertyId) {
     throw new AppError(400, 'Google Analytics is not connected yet')
   }
 
-  const result = await googleAnalyticsService.sync(uid, integration.propertyId as string)
+  const result = await googleAnalyticsService.sync(uid, propertyId)
+  const integration = await integrationsRepo.getIntegration(uid, 'googleAnalytics')
   await integrationsRepo.setIntegration(uid, 'googleAnalytics', {
-    ...integration,
+    ...(integration ?? {}),
+    connected: true,
+    propertyId,
     lastSyncedAt: new Date().toISOString(),
     lastSyncResult: result,
   })

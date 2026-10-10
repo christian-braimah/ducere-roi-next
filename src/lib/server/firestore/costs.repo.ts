@@ -1,6 +1,6 @@
 // Firestore CRUD helpers for projects/{projectId}/costs/{costId} — the
 // "investment" side of ROI. No ownership checks happen here: every caller
-// is reached only via routes that already ran requireProjectOwnership, so
+// is reached only via routes that already ran requireProjectAccess, so
 // by the time projectId gets here it's known to belong to the requesting
 // user.
 //

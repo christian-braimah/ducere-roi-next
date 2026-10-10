@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireProjectAccess } from '@/lib/server/projectOwnership'
 import { AppError } from '@/lib/server/AppError'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
 import { getPeriodFunnel } from '@/lib/server/leadFunnel.service'
@@ -18,7 +18,7 @@ const KINDS: PeriodKind[] = ['month', 'quarter', 'year', 'all']
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireProjectAccess(uid, projectId)
   if (!hubspotService.isConfigured()) throw new AppError(503, 'HubSpot is not connected')
 
   const searchParams = new URL(request.url).searchParams

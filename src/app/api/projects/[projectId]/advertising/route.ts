@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireProjectAccess } from '@/lib/server/projectOwnership'
 import * as adsInsightsService from '@/lib/server/google-ads/adsInsights.service'
 import * as periodsRepo from '@/lib/server/firestore/periods.repo'
 import { amountEntered } from '@/lib/server/metrics'
@@ -18,7 +18,7 @@ type Context = { params: Promise<{ projectId: string }> }
 export const GET = withApi<Context>(async (request, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireProjectAccess(uid, projectId)
 
   const { searchParams } = new URL(request.url)
   // Monthly Google Ads totals entered by hand (e.g. imported from a Google

@@ -10,8 +10,8 @@
 // Google Ads itself is not optional here — getAdvertisingInsights() is the
 // one entry point for this page, and it requires
 // GOOGLE_ADS_BIGQUERY_DATASET_ID to be set.
+import { getGaPropertyId } from '../google-analytics/gaProperty'
 import { AppError } from '../AppError'
-import * as integrationsRepo from '../firestore/integrations.repo'
 import * as googleAdsService from './googleAds.service'
 import * as googleAnalyticsService from '../google-analytics/googleAnalytics.service'
 import { resolveReportRange } from '../google-analytics/reportRange'
@@ -81,11 +81,10 @@ export async function getAdvertisingInsights(
   // apply: the caller's dates, else the last 28 days) so GA4's sessions can
   // be read alongside the BigQuery queries rather than after them.
   const requested = resolveReportRange({ startDate: from, endDate: to })
-  const [{ datasetId, campaignStatsTable, campaignTable, searchQueryTable }, gaIntegration] = await Promise.all([
+  const [{ datasetId, campaignStatsTable, campaignTable, searchQueryTable }, gaPropertyId] = await Promise.all([
     googleAdsService.getDiscoveredTables(),
-    integrationsRepo.getIntegration(uid, 'googleAnalytics'),
+    getGaPropertyId(uid),
   ])
-  const gaPropertyId = gaIntegration?.connected && gaIntegration.propertyId ? (gaIntegration.propertyId as string) : null
 
   const [{ range, campaigns }, { searchTerms: rawSearchTerms }, dailySpend, coverage, sessions] = await Promise.all([
     googleAdsService.getCampaignStats(datasetId, campaignStatsTable, campaignTable, requested),

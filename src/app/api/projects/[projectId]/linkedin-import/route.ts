@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireProjectAccess } from '@/lib/server/projectOwnership'
 import { AppError } from '@/lib/server/AppError'
 import { parseLinkedInExport } from '@/lib/server/linkedin/parseImport'
 import * as linkedinImportsRepo from '@/lib/server/firestore/linkedinImports.repo'
@@ -18,7 +18,7 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 export const GET = withApi<Context>(async (request, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireProjectAccess(uid, projectId)
 
   const imports = await linkedinImportsRepo.listImports(projectId)
   return NextResponse.json({ imports })
@@ -31,7 +31,7 @@ export const GET = withApi<Context>(async (request, { params }) => {
 export const POST = withApi<Context>(async (request, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireProjectAccess(uid, projectId)
 
   const formData = await request.formData()
   const file = formData.get('file')

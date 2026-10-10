@@ -2,11 +2,11 @@
 // already reads: the shared HubSpot lead lists, the month records, the
 // Google Ads export's coverage and the LinkedIn uploads. Nothing is stored,
 // so an alert disappears once it's dealt with.
+import { getGaPropertyId } from './google-analytics/gaProperty'
 import * as hubspotService from './hubspot/hubspot.service'
 import * as googleAdsService from './google-ads/googleAds.service'
 import * as googleAnalyticsService from './google-analytics/googleAnalytics.service'
 import * as periodsService from './periods.service'
-import * as integrationsRepo from './firestore/integrations.repo'
 import * as linkedinImportsRepo from './firestore/linkedinImports.repo'
 import { coverageOf, partialCoverageNote, type Coverage } from './google-ads/coverage'
 import { amountEntered } from './metrics'
@@ -79,10 +79,10 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
     // The GA4 connection and, when connected, its health check, alongside the
     // other sources rather than after them. checkGoogleAnalytics never
     // rejects (a failure becomes its error text).
-    integrationsRepo.getIntegration(uid, 'googleAnalytics').then(async (integration) => {
-      const propertyId = integration?.connected && integration.propertyId ? String(integration.propertyId) : null
-      return { propertyId, error: propertyId ? await checkGoogleAnalytics(propertyId, today) : null }
-    }),
+    getGaPropertyId(uid).then(async (propertyId) => ({
+      propertyId,
+      error: propertyId ? await checkGoogleAnalytics(propertyId, today) : null,
+    })),
   ])
   const periodById = new Map(periods.map((p) => [p.id, p]))
   const isOpen = (monthId: string) => periodById.get(monthId)?.status !== 'closed'

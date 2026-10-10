@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireProjectAccess } from '@/lib/server/projectOwnership'
 import { AppError } from '@/lib/server/AppError'
 import * as leadOutcomesRepo from '@/lib/server/firestore/leadOutcomes.repo'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
@@ -48,7 +48,7 @@ const outcomeSchema = z
 export const PATCH = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid, firebaseUser } = await requireAuth(request)
   const { projectId, leadId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireProjectAccess(uid, projectId)
 
   const parsed = outcomeSchema.safeParse(await request.json())
   if (!parsed.success) {

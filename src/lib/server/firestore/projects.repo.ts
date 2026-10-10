@@ -4,7 +4,7 @@
 // description?: string }. `ownerId` is the multi-tenancy boundary for the
 // whole app — every list/get/update/delete path either filters by it
 // (listByOwner) or has already been checked against it by
-// requireProjectOwnership before reaching here.
+// requireProjectAccess before reaching here.
 import { getFirestore } from '../firebaseAdmin'
 
 export type ProjectRecord = { id: string; [key: string]: unknown }
@@ -13,6 +13,12 @@ const COLLECTION = 'projects'
 
 function collection() {
   return getFirestore().collection(COLLECTION)
+}
+
+// One project by id (the shared workspace, for GET /api/projects).
+export async function get(projectId: string): Promise<ProjectRecord | null> {
+  const snap = await collection().doc(projectId).get()
+  return snap.exists ? { id: snap.id, ...snap.data() } : null
 }
 
 // Returns only the projects owned by this uid — this is what backs
@@ -34,7 +40,7 @@ export async function create(data: Record<string, unknown>): Promise<ProjectReco
 }
 
 // Partial update of a project doc. No ownership check here — the calling
-// route has already run requireProjectOwnership before reaching this.
+// route has already run requireProjectAccess before reaching this.
 export async function update(projectId: string, data: Record<string, unknown>): Promise<ProjectRecord> {
   await collection().doc(projectId).update(data)
   const snap = await collection().doc(projectId).get()

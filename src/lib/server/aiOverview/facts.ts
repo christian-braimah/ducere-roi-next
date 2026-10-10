@@ -1,6 +1,7 @@
 // Builds the AI overview's `QuarterFacts` — every number the Overview page's
 // quarter comparison (or monthly overview) shows and the model narrates. Deliberately plain code:
 // the model is never asked to add, subtract or compare anything itself.
+import { getGaPropertyId } from '../google-analytics/gaProperty'
 import { createHash } from 'node:crypto'
 import type {
   MetricFacts,
@@ -14,7 +15,6 @@ import type {
   QuarterValue,
 } from '@/lib/aiOverview/types'
 import type { PeriodRecord } from '../firestore/periods.repo'
-import * as integrationsRepo from '../firestore/integrations.repo'
 import * as hubspotService from '../hubspot/hubspot.service'
 import * as googleAnalyticsService from '../google-analytics/googleAnalytics.service'
 import * as googleAdsService from '../google-ads/googleAds.service'
@@ -138,8 +138,7 @@ async function resolveSources(uid: string, linkedinImports: Record<string, Linke
     unavailable.push('No LinkedIn exports have been imported, so LinkedIn figures are left out.')
   }
 
-  const ga = await integrationsRepo.getIntegration(uid, 'googleAnalytics')
-  const gaPropertyId = ga?.connected && ga.propertyId ? String(ga.propertyId) : null
+  const gaPropertyId = await getGaPropertyId(uid)
   if (!gaPropertyId) unavailable.push('Google Analytics is not connected, so website figures are left out.')
 
   const hubspot = hubspotService.isConfigured()

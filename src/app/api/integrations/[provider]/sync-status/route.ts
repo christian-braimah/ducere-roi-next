@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { hasSharedGaProperty } from '@/lib/server/google-analytics/gaProperty'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
 import { AppError } from '@/lib/server/AppError'
@@ -34,7 +35,9 @@ export const GET = withApi<Context>(async (request, { params }) => {
       ? hubspotService.isConfigured()
       : provider === 'google-ads'
         ? googleAdsService.isConfigured()
-        : Boolean(integration && integration.connected)
+        : provider === 'google-analytics' && hasSharedGaProperty()
+          ? true
+          : Boolean(integration && integration.connected)
 
   return NextResponse.json({
     provider,

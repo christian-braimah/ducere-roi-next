@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireProjectAccess } from '@/lib/server/projectOwnership'
 import { AppError } from '@/lib/server/AppError'
 import * as sourceMappingsRepo from '@/lib/server/firestore/sourceMappings.repo'
 
@@ -13,7 +13,7 @@ type Context = { params: Promise<{ projectId: string; mappingId: string }> }
 export const DELETE = withApi<Context>(async (request, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId, mappingId } = await params
-  const project = await requireProjectOwnership(uid, projectId)
+  const project = await requireProjectAccess(uid, projectId)
 
   const existing = await sourceMappingsRepo.getSourceMapping(project.id, mappingId)
   if (!existing) {

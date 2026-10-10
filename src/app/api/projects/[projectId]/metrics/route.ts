@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
+import { getGaPropertyId } from '@/lib/server/google-analytics/gaProperty'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireProjectAccess } from '@/lib/server/projectOwnership'
 import { AppError } from '@/lib/server/AppError'
-import * as integrationsRepo from '@/lib/server/firestore/integrations.repo'
 import * as googleAnalyticsService from '@/lib/server/google-analytics/googleAnalytics.service'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
 import { upstreamReason } from '@/lib/server/upstreamReason'
@@ -21,7 +21,7 @@ const ALLOWED_PROVIDERS = ['hubspot', 'google-analytics']
 export const GET = withApi<Context>(async (request, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireProjectAccess(uid, projectId)
 
   const { searchParams } = new URL(request.url)
   const provider = searchParams.get('provider')
@@ -31,12 +31,10 @@ export const GET = withApi<Context>(async (request, { params }) => {
   }
 
   if (provider === 'google-analytics') {
-    // Note: GA4 connection info is stored per-user
-    // (integrations/{uid}.googleAnalytics), not per-project — one client per
-    // login connects a single GA4 property, so there's no project-scoped
-    // lookup needed here beyond the ownership check already done above.
-    const integration = await integrationsRepo.getIntegration(uid, 'googleAnalytics')
-    if (!integration || !integration.connected) {
+    // The workspace's shared GA4 property, or the person's own connection
+    // (see gaProperty.ts).
+    const propertyId = await getGaPropertyId(uid)
+    if (!propertyId) {
       throw new AppError(
         400,
         'Google Analytics is not connected yet. Connect it via POST /api/integrations/google-analytics/connect first.',
@@ -81,7 +79,6 @@ export const GET = withApi<Context>(async (request, { params }) => {
           unavailableReason: 'HubSpot is not connected yet. Set HUBSPOT_SERVICE_KEY and redeploy.',
         })
 
-    const propertyId = integration.propertyId as string
     // The range every report covers, worked out up front (the summary would
     // resolve the same one) so all the GA4 reports run at once rather than
     // the city, chart and blog reports waiting for the summary first.

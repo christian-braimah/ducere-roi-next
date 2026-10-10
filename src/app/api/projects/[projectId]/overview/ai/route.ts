@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireProjectAccess } from '@/lib/server/projectOwnership'
 import { AppError } from '@/lib/server/AppError'
 import * as aiOverviewService from '@/lib/server/aiOverview/service'
 import { todayIso } from '@/lib/server/quarters'
@@ -39,7 +39,7 @@ function parseFocus(request: NextRequest, granularity: 'quarter' | 'month'): str
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireProjectAccess(uid, projectId)
 
   const overview = await aiOverviewService.getAiOverview({
     uid,
@@ -56,7 +56,7 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
 export const POST = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireProjectAccess(uid, projectId)
 
   const overview = await aiOverviewService.getAiOverview({
     uid,

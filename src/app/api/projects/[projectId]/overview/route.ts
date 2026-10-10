@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireProjectAccess } from '@/lib/server/projectOwnership'
 import * as periodsService from '@/lib/server/periods.service'
 import * as periodsRepo from '@/lib/server/firestore/periods.repo'
 import { countLeads } from '@/lib/server/leadFunnel.service'
@@ -45,7 +45,7 @@ function mediaFor(period: Record<string, unknown> | null, bigQueryGoogleAds: num
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireProjectAccess(uid, projectId)
 
   const { searchParams } = new URL(request.url)
   const periodId = searchParams.get('period') || undefined

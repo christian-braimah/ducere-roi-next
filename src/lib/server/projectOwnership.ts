@@ -1,35 +1,31 @@
-// Authorization gate for every route nested under /api/projects/:projectId
-// (costs, returns, source-mappings, metrics, and the project detail routes
-// themselves) — the Route Handler equivalent of the old Express
-// `requireProjectOwnership` middleware. Call after `requireAuth`, so `uid`
-// is already a verified Firebase uid by the time this runs.
+// Authorization gate for every route nested under /api/projects/:projectId.
+// Call after `requireAuth`, so `uid` is already a verified Firebase uid.
 //
-// The critical rule here: ownership is always decided by reading the
-// project document's `ownerId` field from Firestore and comparing it to the
-// verified uid — never by trusting an ownerId the client might send in the
-// request body or query string.
+// Ducere works in one shared workspace (DEFAULT_PROJECT_ID): every
+// signed-in person may use it. Who may sign in at all (a domain and named
+// emails, then roles and admins) comes later. Any other project is still
+// open only to its owner, decided by the stored `ownerId`, never by
+// anything the client sends.
 import { AppError } from './AppError'
+import { getEnv } from './env'
 import { getFirestore } from './firebaseAdmin'
 
-export type OwnedProject = { id: string; ownerId: string; [key: string]: unknown }
+export type AccessibleProject = { id: string; ownerId: string; [key: string]: unknown }
 
-export async function requireProjectOwnership(uid: string, projectId: string): Promise<OwnedProject> {
+export async function requireProjectAccess(uid: string, projectId: string): Promise<AccessibleProject> {
   const snap = await getFirestore().collection('projects').doc(projectId).get()
 
   if (!snap.exists) {
-    // Report 404 rather than "forbidden" for a missing project — there's no
-    // ownership to check yet, and this also avoids confirming/denying the
-    // existence of a project the caller doesn't own via a different status
-    // code (see the 403 branch below for the case where it does exist).
+    // 404 rather than "forbidden" for a missing project: there's nothing to
+    // check access to.
     throw new AppError(404, 'Project not found')
   }
 
   const project = snap.data() as { ownerId: string; [key: string]: unknown }
-  if (project.ownerId !== uid) {
-    // Project exists but belongs to a different user: 403, not 404 — this
-    // does technically confirm the project id exists to a caller who
-    // doesn't own it, an accepted trade-off here for a simpler status-code
-    // story.
+  const isWorkspace = Boolean(getEnv().workspaceProjectId) && snap.id === getEnv().workspaceProjectId
+  if (!isWorkspace && project.ownerId !== uid) {
+    // Exists but isn't the caller's: 403, not 404 (an accepted trade-off
+    // for a simpler status-code story).
     throw new AppError(403, 'Forbidden')
   }
 
