@@ -546,7 +546,8 @@ function toLeads(
 // what keeps the result small.
 export async function getLeads(
   { from, to }: { from: string; to: string },
-  warehouse?: WarehouseLookup,
+  // A lookup, or one still being built (callers start it early and share it).
+  warehouse?: WarehouseLookup | Promise<WarehouseLookup>,
 ): Promise<Lead[]> {
   const [outcomes, lookup, results] = await Promise.all([
     leadOutcomesRepo.getAll(),
@@ -659,7 +660,8 @@ async function readContacts(ids: string[]): Promise<ContactResult[]> {
 // loads, so no month lists them), unless it's the other half of a lead.
 export async function getLeadsInProgress(
   { before }: { before: string },
-  warehouse?: WarehouseLookup,
+  // A lookup, or one still being built (callers start it early and share it).
+  warehouse?: WarehouseLookup | Promise<WarehouseLookup>,
 ): Promise<Lead[]> {
   const startMs = Date.parse(`${before}T00:00:00.000Z`)
   const isEarlier = (createdAt: string | null | undefined) => Boolean(createdAt) && Date.parse(createdAt!) < startMs

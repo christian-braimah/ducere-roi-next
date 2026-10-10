@@ -154,7 +154,9 @@ export async function getPeriodFunnel(projectId: string, period: OverviewPeriod,
   const lastMonth = lastMonthId && lastMonthId >= HISTORY_START_MONTH ? monthRangeFromId(lastMonthId) : null
   const chart = chartMonths(period, today)
 
-  const warehouse = await hubspotService.getWarehouseLookup()
+  // Started, not awaited: the lead search and the Google Ads spend don't need
+  // it, so they run alongside it (getLeads waits for it itself).
+  const warehouse = hubspotService.getWarehouseLookup()
   // One search from the earliest day needed, split up below.
   // A reviewed month's checklist looks at every earlier lead too.
   const hasChecklist = period.kind === 'month' && period.key >= TRACKING_START_MONTH
