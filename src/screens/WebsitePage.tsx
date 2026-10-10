@@ -19,6 +19,7 @@ import { errorText, needsReload, pageStatus } from '@/lib/pageStatus'
 import { PagePreviewLink } from '@/components/PagePreviewLink'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { ChangeBadge } from '@/components/overview/ChangeBadge'
+import { ResponsiveTable } from '@/components/ResponsiveTable'
 import {
   connectGoogleAnalytics,
   type BlogPost,
@@ -330,20 +331,18 @@ function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
             : `${formatNumber(matchingUsers)} active users across ${matching.length} ${matching.length === 1 ? 'city' : 'cities'}. Service area is Orange County, CA and Clark County, NV.`}
         </p>
         {shown.length > 0 ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>City</TableHead>
-                <TableHead>Active users</TableHead>
-                <TableHead>Top source</TableHead>
-                <TableHead>Engaged</TableHead>
-                <TableHead>Traffic</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {shown.map((city) => (
-                <TableRow key={`${city.city}|${city.region}|${city.country}`}>
-                  <TableCell className="font-medium">
+          <ResponsiveTable
+            ariaLabel="Users by city"
+            rows={shown}
+            rowKey={(city) => `${city.city}|${city.region}|${city.country}`}
+            columns={[
+              {
+                key: 'city',
+                header: 'City',
+                mobile: 'title',
+                className: 'font-medium',
+                cell: (city) => (
+                  <>
                     {city.city}
                     {city.region && city.region !== '(not set)' ? (
                       <span className="text-muted-foreground">, {city.region}</span>
@@ -353,23 +352,26 @@ function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
                         Service area
                       </StatusPill>
                     ) : null}
-                  </TableCell>
-                  <TableCell>{formatNumber(city.activeUsers)}</TableCell>
-                  <TableCell>{city.topSource ?? '—'}</TableCell>
-                  <TableCell>{formatPercent(city.engagementRate)}</TableCell>
-                  <TableCell>
-                    {city.likelyBot ? (
-                      <StatusPill tone="caution" title={BOT_REASON_LABEL[city.likelyBot]}>
-                        Likely bots
-                      </StatusPill>
-                    ) : (
-                      <span className="text-muted-foreground">People</span>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                  </>
+                ),
+              },
+              { key: 'users', header: 'Active users', label: 'Users', align: 'right', cell: (city) => formatNumber(city.activeUsers) },
+              { key: 'source', header: 'Top source', cell: (city) => city.topSource ?? '—', mobile: 'meta' },
+              { key: 'engaged', header: 'Engaged', align: 'right', cell: (city) => formatPercent(city.engagementRate) },
+              {
+                key: 'traffic',
+                header: 'Traffic',
+                cell: (city) =>
+                  city.likelyBot ? (
+                    <StatusPill tone="caution" title={BOT_REASON_LABEL[city.likelyBot]}>
+                      Likely bots
+                    </StatusPill>
+                  ) : (
+                    <span className="text-muted-foreground">People</span>
+                  ),
+              },
+            ]}
+          />
         ) : null}
         <ShowMoreFooter {...rows} />
       </CardContent>
@@ -402,6 +404,10 @@ function BlogPerformanceCard({
   const previousViews = new Map((previous ?? []).map((post) => [post.path, post.views]))
   const totalViews = posts.reduce((sum, post) => sum + post.views, 0)
   const totalEntrances = posts.reduce((sum, post) => sum + post.entrances, 0)
+  // Only compare a post that was live for the whole previous period; one
+  // first read partway through had fewer days to collect views.
+  const liveAllPrevious = (post: BlogPost) =>
+    previousFrom != null && post.firstViewed != null && post.firstViewed <= previousFrom
 
   return (
     <Card>
@@ -416,48 +422,61 @@ function BlogPerformanceCard({
       </CardHeader>
       {posts.length > 0 ? (
         <CardContent className="flex flex-col gap-3">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Post</TableHead>
-                <TableHead>Views</TableHead>
-                <TableHead>Readers</TableHead>
-                <TableHead title="Average engagement time per reader">Avg. time</TableHead>
-                <TableHead title="Visits that started on this post, e.g. from search, email or LinkedIn">Entrances</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.shown.map((post) => {
-                // Only compare a post that was live for the whole previous period;
-                // one first read partway through had fewer days to collect views.
-                const liveAllPrevious = previousFrom != null && post.firstViewed != null && post.firstViewed <= previousFrom
-                const change =
-                  previous && liveAllPrevious
-                    ? compareMetric(post.views, previousViews.get(post.path) ?? null, 'count', 'upIsGood')
-                    : null
-                return (
-                  <TableRow key={post.path}>
-                    <TableCell className="font-medium">
-                      <PageTitleLink title={post.title} url={post.url} />
-                      <span className="mt-0.5 block text-xs font-normal break-all text-muted-foreground">
-                        {post.path}
-                        {post.firstViewed && !liveAllPrevious ? ` · First read ${formatDate(post.firstViewed)}` : ''}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <span className="flex flex-wrap items-center gap-2">
-                        {formatNumber(post.views)}
-                        {change ? <ChangeBadge change={change} /> : null}
-                      </span>
-                    </TableCell>
-                    <TableCell>{formatNumber(post.readers)}</TableCell>
-                    <TableCell>{formatDuration(post.avgEngagementSeconds)}</TableCell>
-                    <TableCell>{formatNumber(post.entrances)}</TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+          <ResponsiveTable
+            ariaLabel="Blog performance"
+            rows={rows.shown}
+            rowKey={(post) => post.path}
+            columns={[
+              {
+                key: 'post',
+                header: 'Post',
+                mobile: 'title',
+                className: 'font-medium whitespace-normal min-w-56',
+                cell: (post) => (
+                  <>
+                    <PageTitleLink title={post.title} url={post.url} />
+                    <span className="mt-0.5 block text-xs font-normal break-all text-muted-foreground">
+                      {post.path}
+                      {post.firstViewed && !liveAllPrevious(post) ? ` · First read ${formatDate(post.firstViewed)}` : ''}
+                    </span>
+                  </>
+                ),
+              },
+              {
+                key: 'views',
+                header: 'Views',
+                align: 'right',
+                cell: (post) => {
+                  const change =
+                    previous && liveAllPrevious(post)
+                      ? compareMetric(post.views, previousViews.get(post.path) ?? null, 'count', 'upIsGood')
+                      : null
+                  return (
+                    <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                      {formatNumber(post.views)}
+                      {change ? <ChangeBadge change={change} /> : null}
+                    </span>
+                  )
+                },
+              },
+              { key: 'readers', header: 'Readers', align: 'right', cell: (post) => formatNumber(post.readers) },
+              {
+                key: 'time',
+                header: 'Avg. time',
+                headerTitle: 'Average engagement time per reader',
+                align: 'right',
+                cell: (post) => formatDuration(post.avgEngagementSeconds),
+              },
+              {
+                key: 'entrances',
+                header: 'Entrances',
+                headerTitle: 'Visits that started on this post, e.g. from search, email or LinkedIn',
+                align: 'right',
+                mobile: 'hidden',
+                cell: (post) => formatNumber(post.entrances),
+              },
+            ]}
+          />
           <ShowMoreFooter {...rows} />
         </CardContent>
       ) : null}
@@ -914,31 +933,30 @@ export default function WebsitePage() {
               <CardDescription>Views, active users, and events for the current period.</CardDescription>
             </CardHeader>
             <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Page title</TableHead>
-                    <TableHead>Views</TableHead>
-                    <TableHead>Active</TableHead>
-                    <TableHead>Events</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {metrics.topPages.map((page) => (
-                    <TableRow key={`${page.pageTitle}-${page.url || 'no-url'}`}>
-                      <TableCell className="font-medium">
+              <ResponsiveTable
+                ariaLabel="Top pages and screens"
+                rows={metrics.topPages}
+                rowKey={(page) => `${page.pageTitle}-${page.url || 'no-url'}`}
+                columns={[
+                  {
+                    key: 'title',
+                    header: 'Page title',
+                    mobile: 'title',
+                    className: 'font-medium whitespace-normal min-w-56',
+                    cell: (page) => (
+                      <>
                         <PageTitleLink title={page.pageTitle} url={page.url} />
                         {page.url ? (
                           <span className="mt-0.5 block text-xs font-normal break-all text-muted-foreground">{pagePath(page.url)}</span>
                         ) : null}
-                      </TableCell>
-                      <TableCell>{formatNumber(page.views)}</TableCell>
-                      <TableCell>{formatNumber(page.activeUsers)}</TableCell>
-                      <TableCell>{formatNumber(page.events)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                      </>
+                    ),
+                  },
+                  { key: 'views', header: 'Views', align: 'right', cell: (page) => formatNumber(page.views) },
+                  { key: 'active', header: 'Active', align: 'right', cell: (page) => formatNumber(page.activeUsers) },
+                  { key: 'events', header: 'Events', align: 'right', cell: (page) => formatNumber(page.events) },
+                ]}
+              />
             </CardContent>
           </Card>
 

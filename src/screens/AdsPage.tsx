@@ -31,14 +31,7 @@ import {
 } from '@/components/ui/card'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { ResponsiveTable } from '@/components/ResponsiveTable'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
 import {
@@ -229,28 +222,32 @@ function SearchTermsTable({ terms }: { terms: AdvertisingInsights['searchTerms']
   const rows = useShowMore(terms)
   return (
     <div className="flex flex-col gap-3">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Search term</TableHead>
-            <TableHead>Spend</TableHead>
-            <TableHead>Clicks</TableHead>
-            <TableHead>Cost / click</TableHead>
-            <TableHead>Negative candidate</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.shown.map((term) => (
-            <TableRow key={term.searchTerm}>
-              <TableCell className="font-medium">{term.searchTerm}</TableCell>
-              <TableCell>{formatCurrency(term.spend)}</TableCell>
-              <TableCell>{formatNumber(term.clicks)}</TableCell>
-              <TableCell>{formatOrDash(term.costPerClick, formatPreciseCurrency)}</TableCell>
-              <TableCell>{term.negativeCandidate ? <StatusPill tone="caution">Review</StatusPill> : null}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <ResponsiveTable
+        ariaLabel="Search terms"
+        rows={rows.shown}
+        rowKey={(term) => term.searchTerm}
+        columns={[
+          {
+            key: 'term',
+            header: 'Search term',
+            mobile: 'title',
+            className: 'font-medium',
+            cell: (term) => (
+              <span className="inline-flex flex-wrap items-center gap-2">
+                {term.searchTerm}
+                {term.negativeCandidate ? (
+                  <StatusPill tone="caution" title="Meaningful spend and clicks with no conversions: worth reviewing as a negative keyword">
+                    Negative candidate
+                  </StatusPill>
+                ) : null}
+              </span>
+            ),
+          },
+          { key: 'spend', header: 'Spend', align: 'right', cell: (term) => formatCurrency(term.spend) },
+          { key: 'clicks', header: 'Clicks', align: 'right', cell: (term) => formatNumber(term.clicks) },
+          { key: 'cpc', header: 'Cost / click', label: 'CPC', align: 'right', cell: (term) => formatOrDash(term.costPerClick, formatPreciseCurrency) },
+        ]}
+      />
       <ShowMoreFooter {...rows} />
     </div>
   )
@@ -620,58 +617,22 @@ export default function AdsPage() {
               <CardDescription>Every campaign in the Google Ads export for this period.</CardDescription>
             </CardHeader>
             <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Campaign</TableHead>
-                    <TableHead>Channel</TableHead>
-                    <TableHead>Spend</TableHead>
-                    <TableHead>Impressions</TableHead>
-                    <TableHead>Clicks</TableHead>
-                    <TableHead>Cost / click</TableHead>
-                    <TableHead>Conversions</TableHead>
-                    <TableHead>Sessions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {insights.campaignInventory.rows.map((row) => (
-                    <TableRow key={row.campaignId}>
-                      <TableCell className="font-medium">{row.campaignName}</TableCell>
-                      <TableCell>{row.channelType}</TableCell>
-                      <TableCell>{formatCurrency(row.cost)}</TableCell>
-                      <TableCell>{formatNumber(row.impressions)}</TableCell>
-                      <TableCell>{formatNumber(row.clicks)}</TableCell>
-                      <TableCell>{formatOrDash(row.costPerClick, formatPreciseCurrency)}</TableCell>
-                      <TableCell>{formatNumber(row.conversions)}</TableCell>
-                      <TableCell>{row.sessions === null ? '—' : formatNumber(row.sessions)}</TableCell>
-                    </TableRow>
-                  ))}
-                  <TableRow>
-                    <TableCell className="font-semibold">Total</TableCell>
-                    <TableCell />
-                    <TableCell className="font-semibold">
-                      {formatCurrency(insights.campaignInventory.total.cost)}
-                    </TableCell>
-                    <TableCell className="font-semibold">
-                      {formatNumber(insights.campaignInventory.total.impressions)}
-                    </TableCell>
-                    <TableCell className="font-semibold">
-                      {formatNumber(insights.campaignInventory.total.clicks)}
-                    </TableCell>
-                    <TableCell className="font-semibold">
-                      {formatOrDash(insights.campaignInventory.total.costPerClick, formatPreciseCurrency)}
-                    </TableCell>
-                    <TableCell className="font-semibold">
-                      {formatNumber(insights.campaignInventory.total.conversions)}
-                    </TableCell>
-                    <TableCell className="font-semibold">
-                      {insights.campaignInventory.total.sessions === null
-                        ? '—'
-                        : formatNumber(insights.campaignInventory.total.sessions)}
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-              </Table>
+              <ResponsiveTable
+                ariaLabel="Campaign inventory"
+                rows={insights.campaignInventory.rows}
+                rowKey={(row) => row.campaignId}
+                footer={insights.campaignInventory.total}
+                columns={[
+                  { key: 'campaign', header: 'Campaign', mobile: 'title', className: 'font-medium', cell: (row) => row.campaignName },
+                  { key: 'channel', header: 'Channel', mobile: 'meta', cell: (row) => row.channelType },
+                  { key: 'spend', header: 'Spend', align: 'right', cell: (row) => formatCurrency(row.cost) },
+                  { key: 'impressions', header: 'Impressions', align: 'right', mobile: 'hidden', cell: (row) => formatNumber(row.impressions) },
+                  { key: 'clicks', header: 'Clicks', align: 'right', cell: (row) => formatNumber(row.clicks) },
+                  { key: 'cpc', header: 'Cost / click', label: 'CPC', align: 'right', cell: (row) => formatOrDash(row.costPerClick, formatPreciseCurrency) },
+                  { key: 'conversions', header: 'Conversions', align: 'right', mobile: 'hidden', cell: (row) => formatNumber(row.conversions) },
+                  { key: 'sessions', header: 'Sessions', align: 'right', mobile: 'hidden', cell: (row) => (row.sessions === null ? '—' : formatNumber(row.sessions)) },
+                ]}
+              />
             </CardContent>
           </Card>
 
@@ -690,6 +651,7 @@ export default function AdsPage() {
                 </p>
               )}
 
+              {insights.searchTerms.some((term) => term.negativeCandidate) ? (
               <Alert>
                 <Info />
                 <AlertTitle>About &quot;Negative candidate&quot;</AlertTitle>
@@ -698,6 +660,7 @@ export default function AdsPage() {
                   signal worth reviewing, not a verdict. Confirm before adding as a negative keyword.
                 </AlertDescription>
               </Alert>
+              ) : null}
             </CardContent>
           </Card>
         </Updating>

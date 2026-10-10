@@ -30,7 +30,12 @@ export function StatusButtons({
   onSelect: (status: string) => void
 }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex overflow-hidden rounded-md border">
+    // On a phone: a 2×2 grid of 44px buttons; from 640px, one joined row.
+    <div
+      role="group"
+      aria-label={label}
+      className="grid w-full grid-cols-2 gap-1.5 sm:inline-flex sm:w-auto sm:gap-0 sm:overflow-hidden sm:rounded-md sm:border"
+    >
       {options.map((status) => (
         <button
           key={status}
@@ -39,9 +44,9 @@ export function StatusButtons({
           disabled={disabled}
           onClick={() => onSelect(status)}
           className={cn(
-            'border-l px-2.5 py-1.5 text-xs whitespace-nowrap transition-colors first:border-l-0 focus-visible:relative focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60',
+            'min-h-11 rounded-md border px-2.5 py-1.5 text-sm whitespace-nowrap transition-colors focus-visible:relative focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:min-h-0 sm:rounded-none sm:border-0 sm:border-l sm:text-xs sm:first:border-l-0',
             selected === status
-              ? 'bg-foreground font-medium text-background'
+              ? 'border-primary bg-primary font-medium text-primary-foreground'
               : 'bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
           )}
         >
@@ -85,7 +90,7 @@ export function LeadStatus({
   }
 
   return (
-    <div className="flex flex-col items-start gap-2">
+    <div className="flex w-full flex-col items-start gap-2 sm:w-auto">
       <StatusButtons
         options={options}
         selected={selected}
@@ -98,7 +103,7 @@ export function LeadStatus({
         }}
       />
       {reasons ? (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>Reason</span>
           <Select
             items={reasons.map((r) => ({ value: r, label: r }))}

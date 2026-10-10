@@ -32,14 +32,7 @@ import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { ResponsiveTable } from '@/components/ResponsiveTable'
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
 import { comparisonNote, rangeSoFar, reportingToday, type MonthRange } from '@/lib/monthRange'
@@ -516,30 +509,24 @@ export default function SocialPage() {
                 <div className="flex flex-col gap-2">
                   <p className="font-medium">Top posts in this date range</p>
                   {topLinkedInPosts.length > 0 ? (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Post</TableHead>
-                          <TableHead>Posted</TableHead>
-                          <TableHead>Impressions</TableHead>
-                          <TableHead>Likes</TableHead>
-                          <TableHead>Comments</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {topLinkedInPosts.map((post) => (
-                          <TableRow key={String(post.id)}>
-                            <TableCell className="max-w-80 truncate font-medium">
-                              <PostTitle post={post} />
-                            </TableCell>
-                            <TableCell>{formatDate(post.createdDate as string | undefined)}</TableCell>
-                            <TableCell>{formatNumber(Number(post.impressions) || 0)}</TableCell>
-                            <TableCell>{formatNumber(Number(post.likes) || 0)}</TableCell>
-                            <TableCell>{formatNumber(Number(post.comments) || 0)}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
+                    <ResponsiveTable
+                      ariaLabel="Top posts in this date range"
+                      rows={topLinkedInPosts}
+                      rowKey={(post) => String(post.id)}
+                      columns={[
+                        {
+                          key: 'post',
+                          header: 'Post',
+                          mobile: 'title',
+                          className: 'max-w-80 font-medium',
+                          cell: (post) => <PostTitle post={post} />,
+                        },
+                        { key: 'posted', header: 'Posted', mobile: 'meta', cell: (post) => formatDate(post.createdDate as string | undefined) },
+                        { key: 'impressions', header: 'Impressions', align: 'right', cell: (post) => formatNumber(Number(post.impressions) || 0) },
+                        { key: 'likes', header: 'Likes', align: 'right', cell: (post) => formatNumber(Number(post.likes) || 0) },
+                        { key: 'comments', header: 'Comments', align: 'right', cell: (post) => formatNumber(Number(post.comments) || 0) },
+                      ]}
+                    />
                   ) : (
                     <p className="text-muted-foreground">No posts in this date range.</p>
                   )}
