@@ -76,7 +76,13 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
         )
       : Promise.resolve({ coverage: null, error: null }),
     linkedinImportsRepo.listImports(projectId),
-    integrationsRepo.getIntegration(uid, 'googleAnalytics'),
+    // The GA4 connection and, when connected, its health check, alongside the
+    // other sources rather than after them. checkGoogleAnalytics never
+    // rejects (a failure becomes its error text).
+    integrationsRepo.getIntegration(uid, 'googleAnalytics').then(async (integration) => {
+      const propertyId = integration?.connected && integration.propertyId ? String(integration.propertyId) : null
+      return { propertyId, error: propertyId ? await checkGoogleAnalytics(propertyId, today) : null }
+    }),
   ])
   const periodById = new Map(periods.map((p) => [p.id, p]))
   const isOpen = (monthId: string) => periodById.get(monthId)?.status !== 'closed'
@@ -246,8 +252,7 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
       action: { label: 'View', href: '/ads' },
     })
   }
-  const gaPropertyId = ga?.connected && ga.propertyId ? String(ga.propertyId) : null
-  if (!gaPropertyId) {
+  if (!ga.propertyId) {
     alerts.push({
       id: 'connection-ga',
       group: 'data',
@@ -258,7 +263,7 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
       action: { label: 'View', href: '/website' },
     })
   } else {
-    const gaError = await checkGoogleAnalytics(gaPropertyId, today)
+    const gaError = ga.error
     if (gaError) {
       alerts.push({
         id: 'connection-ga',

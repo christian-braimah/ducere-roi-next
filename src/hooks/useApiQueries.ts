@@ -85,13 +85,20 @@ export function usePeriodFunnelQuery(period: OverviewPeriod) {
   })
 }
 
-// What needs attention: the Alerts page and the sidebar's count.
+// What needs attention: the Alerts page and the sidebar's count. The sidebar
+// is on every page, and each alerts request reads every HubSpot lead and
+// checks Google Ads and GA4, so it isn't re-asked on every page change or
+// window focus: it's kept for 5 minutes, and anything that changes an alert
+// (a lead's status, a new lead, costs, closing a month) invalidates it
+// directly (invalidateLeadData / invalidateMonthData below).
 export function useAlerts() {
   const { idToken, projectId, ready } = useSession()
   return useQuery({
     queryKey: queryKeys.alerts(projectId),
     queryFn: () => getAlerts(idToken, projectId),
     enabled: ready,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
   })
 }
 
