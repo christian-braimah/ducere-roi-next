@@ -10,9 +10,30 @@ import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
 type Context = { params: Promise<{ projectId: string; leadId: string }> }
 
 import { LEAD_OUTCOMES, OUTCOME_REASONS } from '@/lib/leadSources'
+import { revertTimestampProblem } from '@/lib/leadOutcomeRevert'
 
 const outcomeSchema = z
-  .object({ outcome: z.enum(LEAD_OUTCOMES), reason: z.string().nullable().optional() })
+  .object({
+    outcome: z.enum(LEAD_OUTCOMES),
+    reason: z.string().nullable().optional(),
+    // Undo: the "last updated" who/when the lead had before the change being
+    // undone, put back as-is rather than stamped with now (see
+    // lib/leadOutcomeRevert.ts). The time must be null or not in the future.
+    revert: z
+      .object({
+        outcomeUpdatedAt: z
+          .string()
+          .max(64)
+          .nullable()
+          .superRefine((value, ctx) => {
+            const problem = revertTimestampProblem(value)
+            if (problem) ctx.addIssue({ code: 'custom', message: problem })
+          }),
+        outcomeUpdatedBy: z.string().max(320).nullable(),
+      })
+      .strict()
+      .optional(),
+  })
   // Not qualified and Not a lead need one of their reasons; nothing else takes one.
   .refine((body) => {
     const reasons = OUTCOME_REASONS[body.outcome]
@@ -22,7 +43,8 @@ const outcomeSchema = z
 // PATCH /api/projects/:projectId/overview/leads/:leadId —
 // sets a lead's outcome. `leadId` is the HubSpot contact id — see leadOutcomes.repo.ts for
 // why this is a separate, portal-owned collection rather than a HubSpot
-// write-back.
+// write-back. With `revert`, it undoes a change instead: the previous
+// status goes back with its original "last updated" time.
 export const PATCH = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid, firebaseUser } = await requireAuth(request)
   const { projectId, leadId } = await params
@@ -37,11 +59,19 @@ export const PATCH = withApi<Context>(async (request: NextRequest, { params }) =
   const synced = await hubspotService.warehouseStatusFor(leadId)
   if (synced) throw new AppError(409, `This lead's status (${synced}) comes from the Ducere Portal and can't be changed here.`)
 
-  const outcome = await leadOutcomesRepo.setOutcome(
-    leadId,
-    parsed.data.outcome,
-    firebaseUser.email || uid,
-    parsed.data.reason ?? null,
-  )
+  const caller = firebaseUser.email || uid
+  const { revert } = parsed.data
+  const outcome = revert
+    ? await leadOutcomesRepo.revertOutcome(
+        leadId,
+        {
+          outcome: parsed.data.outcome,
+          reason: parsed.data.reason ?? null,
+          outcomeUpdatedAt: revert.outcomeUpdatedAt,
+          outcomeUpdatedBy: revert.outcomeUpdatedBy,
+        },
+        caller,
+      )
+    : await leadOutcomesRepo.setOutcome(leadId, parsed.data.outcome, caller, parsed.data.reason ?? null)
   return NextResponse.json({ outcome })
 })

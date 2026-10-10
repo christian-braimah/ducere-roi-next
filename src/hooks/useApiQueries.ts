@@ -123,7 +123,13 @@ export function invalidateLeadData(queryClient: QueryClient, projectId: string) 
   ])
 }
 
-type OutcomeChange = { lead: MonthLead; outcome: string; reason: string | null }
+type OutcomeChange = {
+  lead: MonthLead
+  outcome: string
+  reason: string | null
+  /** Undo: the "last updated" who/when to put back (see lib/leadOutcomeRevert.ts). */
+  revert?: { outcomeUpdatedAt: string | null; outcomeUpdatedBy: string | null }
+}
 
 // Sets a lead's status. The row changes at once (rolled back if saving
 // fails); then the counts that depend on it refresh.
@@ -131,12 +137,14 @@ export function useSetLeadOutcome() {
   const { idToken, projectId } = useSession()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ lead, outcome, reason }: OutcomeChange) => setLeadOutcome(idToken, projectId, lead.id, outcome, reason),
-    onMutate: async ({ lead, outcome, reason }: OutcomeChange) => {
+    mutationFn: ({ lead, outcome, reason, revert }: OutcomeChange) =>
+      setLeadOutcome(idToken, projectId, lead.id, outcome, reason, revert),
+    onMutate: async ({ lead, outcome, reason, revert }: OutcomeChange) => {
       const key = ['leads', projectId, 'month'] as const
       await queryClient.cancelQueries({ queryKey: key })
       const previous = queryClient.getQueriesData<MonthLeads>({ queryKey: key })
-      const update = (list: MonthLead[]) => list.map((l) => (l.id === lead.id ? { ...l, outcome, outcomeReason: reason } : l))
+      const update = (list: MonthLead[]) =>
+        list.map((l) => (l.id === lead.id ? { ...l, outcome, outcomeReason: reason, ...(revert ?? {}) } : l))
       queryClient.setQueriesData<MonthLeads>({ queryKey: key }, (data) =>
         data ? { ...data, leads: update(data.leads), earlier: update(data.earlier) } : data,
       )

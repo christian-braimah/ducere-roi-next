@@ -130,16 +130,19 @@ export async function restatePeriod(idToken: string, projectId: string, periodId
 }
 
 // `reason` is required for Not qualified and Not a lead (see OUTCOME_REASONS).
+// `revert` (Undo) puts back the lead's previous "last updated" who/when
+// instead of stamping now; see lib/leadOutcomeRevert.ts.
 export async function setLeadOutcome(
   idToken: string,
   projectId: string,
   leadId: string,
   outcome: string,
   reason: string | null = null,
+  revert?: { outcomeUpdatedAt: string | null; outcomeUpdatedBy: string | null },
 ) {
   return apiFetch(`/api/projects/${projectId}/overview/leads/${leadId}`, idToken, {
     method: 'PATCH',
-    body: JSON.stringify({ outcome, reason }),
+    body: JSON.stringify(revert ? { outcome, reason, revert } : { outcome, reason }),
   })
 }
 

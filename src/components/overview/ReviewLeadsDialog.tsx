@@ -9,6 +9,7 @@ import type { MonthLead } from '@/services/overviewService'
 import { useSetLeadOutcome } from '@/hooks/useApiQueries'
 import { IN_PROGRESS_STATUSES, NEW_LEAD_STATUSES } from '@/lib/leadSources'
 import { STALE_AFTER_DAYS } from '@/lib/alerts'
+import { snapshotOf } from '@/lib/leadOutcomeRevert'
 import { formatDate } from '@/lib/formatDate'
 import { cn } from '@/lib/utils'
 import { asInProgress, LeadStatus } from '@/components/leads/LeadStatus'
@@ -76,11 +77,15 @@ export function ReviewLeadsDialog({
     }
   }
 
-  // Puts the lead back to the status it had when the dialog opened.
+  // Puts the lead back exactly as it was when the dialog opened: its status,
+  // reason and original "last updated" time (`lead` is the row as it was then).
+  // Saving the old status as a new change would stamp it as updated now, and
+  // a stale lead would drop off the checklist and Alerts.
   async function undo(lead: MonthLead) {
     setUndoing(lead.id)
     try {
-      await setOutcome.mutateAsync({ lead, outcome: lead.outcome, reason: lead.outcomeReason })
+      const { outcome, reason, outcomeUpdatedAt, outcomeUpdatedBy } = snapshotOf(lead)
+      await setOutcome.mutateAsync({ lead, outcome, reason, revert: { outcomeUpdatedAt, outcomeUpdatedBy } })
       setMarked((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== lead.id)))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to undo')
