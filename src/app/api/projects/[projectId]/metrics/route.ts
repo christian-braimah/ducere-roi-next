@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import { AppError } from '@/lib/server/AppError'
-import * as integrationsRepo from '@/lib/server/firestore/integrations.repo'
 import * as googleAnalyticsService from '@/lib/server/google-analytics/googleAnalytics.service'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
 import { upstreamReason } from '@/lib/server/upstreamReason'
@@ -19,9 +18,9 @@ const ALLOWED_PROVIDERS = ['hubspot', 'google-analytics']
 // live via the CRM Search API, both on every request rather than
 // synced/cached.
 export const GET = withApi<Context>(async (request, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
 
   const { searchParams } = new URL(request.url)
   const provider = searchParams.get('provider')
@@ -31,17 +30,11 @@ export const GET = withApi<Context>(async (request, { params }) => {
   }
 
   if (provider === 'google-analytics') {
-    // Note: GA4 connection info is stored per-user
-    // (integrations/{uid}.googleAnalytics), not per-project — one client per
-    // login connects a single GA4 property, so there's no project-scoped
-    // lookup needed here beyond the ownership check already done above.
-    const integration = await integrationsRepo.getIntegration(uid, 'googleAnalytics')
-    if (!integration || !integration.connected) {
-      throw new AppError(
-        400,
-        'Google Analytics is not connected yet. Connect it via POST /api/integrations/google-analytics/connect first.',
-      )
-    }
+    // One GA4 property for the whole app, from GA4_PROPERTY_ID (see
+    // gaPropertyId()). The message keeps "not connected" so the Website page
+    // shows its not-set-up state rather than an error.
+    const propertyId = googleAnalyticsService.gaPropertyId()
+    if (!propertyId) throw new AppError(400, googleAnalyticsService.GA_NOT_SET_UP)
 
     const requestedRange = {
       from: searchParams.get('from') ?? undefined,
@@ -81,7 +74,6 @@ export const GET = withApi<Context>(async (request, { params }) => {
           unavailableReason: 'HubSpot is not connected yet. Set HUBSPOT_SERVICE_KEY and redeploy.',
         })
 
-    const propertyId = integration.propertyId as string
     // The range every report covers, worked out up front (the summary would
     // resolve the same one) so all the GA4 reports run at once rather than
     // the city, chart and blog reports waiting for the summary first.
@@ -137,9 +129,8 @@ export const GET = withApi<Context>(async (request, { params }) => {
   }
 
   if (provider === 'hubspot') {
-    // Unlike googleAnalytics above, HubSpot isn't a per-user connection —
-    // it's one account-wide Service Key set via HUBSPOT_SERVICE_KEY (see
-    // hubspot/client.ts), so there's no per-user Firestore flag to check.
+    // Like GA4 above, HubSpot is one account-wide connection: a Service Key
+    // set via HUBSPOT_SERVICE_KEY (see hubspot/client.ts).
     if (!hubspotService.isConfigured()) {
       throw new AppError(400, 'HubSpot is not connected yet. Set HUBSPOT_SERVICE_KEY and redeploy.')
     }

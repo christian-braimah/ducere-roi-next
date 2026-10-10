@@ -11,7 +11,6 @@
 // one entry point for this page, and it requires
 // GOOGLE_ADS_BIGQUERY_DATASET_ID to be set.
 import { AppError } from '../AppError'
-import * as integrationsRepo from '../firestore/integrations.repo'
 import * as googleAdsService from './googleAds.service'
 import * as googleAnalyticsService from '../google-analytics/googleAnalytics.service'
 import { resolveReportRange } from '../google-analytics/reportRange'
@@ -70,7 +69,6 @@ export type AdvertisingInsights = {
 }
 
 export async function getAdvertisingInsights(
-  uid: string,
   { from, to }: { from?: string; to?: string } = {},
 ): Promise<AdvertisingInsights> {
   if (!googleAdsService.isConfigured()) {
@@ -81,11 +79,8 @@ export async function getAdvertisingInsights(
   // apply: the caller's dates, else the last 28 days) so GA4's sessions can
   // be read alongside the BigQuery queries rather than after them.
   const requested = resolveReportRange({ startDate: from, endDate: to })
-  const [{ datasetId, campaignStatsTable, campaignTable, searchQueryTable }, gaIntegration] = await Promise.all([
-    googleAdsService.getDiscoveredTables(),
-    integrationsRepo.getIntegration(uid, 'googleAnalytics'),
-  ])
-  const gaPropertyId = gaIntegration?.connected && gaIntegration.propertyId ? (gaIntegration.propertyId as string) : null
+  const { datasetId, campaignStatsTable, campaignTable, searchQueryTable } = await googleAdsService.getDiscoveredTables()
+  const gaPropertyId = googleAnalyticsService.gaPropertyId()
 
   const [{ range, campaigns }, { searchTerms: rawSearchTerms }, dailySpend, coverage, sessions] = await Promise.all([
     googleAdsService.getCampaignStats(datasetId, campaignStatsTable, campaignTable, requested),

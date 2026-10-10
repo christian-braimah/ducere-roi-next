@@ -19,6 +19,8 @@ type Env = {
   zoomClientId: string
   zoomClientSecret: string
   webflowApiToken: string
+  defaultProjectId: string
+  ga4PropertyId: string
 }
 
 // Load-bearing for the whole API (Firebase project ID for Admin SDK init) —
@@ -89,6 +91,15 @@ export function getEnv(): Env {
     // collection on the Webinars page. Not in `required`: webflow/client.ts
     // throws a clear error when it's missing.
     webflowApiToken: process.env.WEBFLOW_API_TOKEN || '',
+    // The one shared workspace: the existing projects/{id} document that holds
+    // Ducere's months, costs, imports and AI overviews (see workspace.ts). Not
+    // in `required`: the app boots without it, and every workspace route
+    // answers 503 with a clear message until it's set.
+    defaultProjectId: process.env.DEFAULT_PROJECT_ID || '',
+    // Ducere's GA4 property, for the whole app (see gaPropertyId() in
+    // google-analytics/googleAnalytics.service.ts). Not in `required`: without
+    // it the website figures read as "not connected".
+    ga4PropertyId: process.env.GA4_PROPERTY_ID || '',
   })
 
   return cached

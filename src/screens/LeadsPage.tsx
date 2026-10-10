@@ -1,5 +1,6 @@
 'use client'
 
+import WorkspaceUnavailable from '@/components/WorkspaceUnavailable'
 import { Updating } from '@/components/Updating'
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
@@ -30,7 +31,7 @@ import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader,
 import { AddLeadDialog } from '@/components/leads/AddLeadDialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { ResponsiveTable, type ResponsiveColumn } from '@/components/ResponsiveTable'
 import { WarehouseStatus } from '@/components/leads/WarehouseStatus'
 import { asInProgress, LeadStatus, type SaveOutcome } from '@/components/leads/LeadStatus'
 import { LeadFilterBar, type LeadFilter } from '@/components/leads/LeadFilters'
@@ -73,62 +74,37 @@ function StatusCell({ lead, children }: { lead: MonthLead; children: ReactNode }
 
 // Where a lead came from: HubSpot's Record source detail 1 and Original
 // Traffic Source Drill-Down 1, relabelled (see leadOrigin.ts).
-function OriginHeads() {
-  return (
-    <>
-      <TableHead>Record source</TableHead>
-      <TableHead>Traffic source</TableHead>
-    </>
-  )
+function OriginValue({ value }: { value: string | null }) {
+  return value ? <>{value}</> : <span className="text-muted-foreground">—</span>
 }
 
-function OriginCells({ lead }: { lead: MonthLead }) {
-  const { cameInThrough, trafficSource } = lead.origin
-  return (
-    <>
-      <TableCell className={cn(!cameInThrough && 'text-muted-foreground')}>{cameInThrough ?? '—'}</TableCell>
-      <TableCell className={cn(!trafficSource && 'text-muted-foreground')}>{trafficSource ?? '—'}</TableCell>
-    </>
-  )
+// The leads tables' columns: on a phone each lead is a card with its name,
+// arrival date, where it came from, and the status buttons at full width.
+function leadColumns(statusHeader: string, status: (lead: MonthLead) => ReactNode): ResponsiveColumn<MonthLead>[] {
+  return [
+    { key: 'lead', header: 'Lead', cell: (lead) => <LeadName lead={lead} />, className: 'max-w-64', mobile: 'title' },
+    { key: 'arrived', header: 'Arrived', cell: (lead) => formatDate(lead.createdAt), mobile: 'meta' },
+    { key: 'source', header: 'Record source', cell: (lead) => <OriginValue value={lead.origin.cameInThrough} /> },
+    { key: 'traffic', header: 'Traffic source', cell: (lead) => <OriginValue value={lead.origin.trafficSource} /> },
+    { key: 'status', header: statusHeader, cell: (lead) => <StatusCell lead={lead}>{status(lead)}</StatusCell>, mobile: 'action' },
+  ]
+}
+
+// Rows awaiting review are tinted; the sticky name cell gets the same tint, opaque.
+function awaitingRowProps(lead: MonthLead) {
+  const awaiting = lead.outcome === AWAITING
+  return {
+    id: `lead-${lead.id}`,
+    className: cn('scroll-mt-24', awaiting && 'bg-caution/10 hover:bg-caution/15'),
+    stickyClassName: awaiting ? 'bg-[color-mix(in_oklch,var(--caution)_10%,var(--card))]' : undefined,
+  }
 }
 
 function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutcome }) {
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Lead</TableHead>
-          <TableHead>Arrived</TableHead>
-          <OriginHeads />
-          <TableHead>Status</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {leads.map((lead) => (
-          <TableRow
-            key={lead.id}
-            id={`lead-${lead.id}`}
-            className={cn('scroll-mt-24', lead.outcome === AWAITING && 'bg-caution/10 hover:bg-caution/15')}
-          >
-            <TableCell className="max-w-64">
-              <LeadName lead={lead} />
-            </TableCell>
-            <TableCell>{formatDate(lead.createdAt)}</TableCell>
-            <OriginCells lead={lead} />
-            <TableCell>
-              <StatusCell lead={lead}>
-                {lead.portal ? (
-                  <WarehouseStatus portal={lead.portal} />
-                ) : (
-                  <LeadStatus lead={lead} options={NEW_LEAD_STATUSES} onSave={onSave} />
-                )}
-              </StatusCell>
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+  const columns = leadColumns('Status', (lead) =>
+    lead.portal ? <WarehouseStatus portal={lead.portal} /> : <LeadStatus lead={lead} options={NEW_LEAD_STATUSES} onSave={onSave} />,
   )
+  return <ResponsiveTable ariaLabel="New leads" columns={columns} rows={leads} rowKey={(lead) => lead.id} rowProps={awaitingRowProps} />
 }
 
 
@@ -157,37 +133,21 @@ const EARLIER_LEAD_FILTERS: LeadFilter[] = [
 ]
 
 function EarlierLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutcome }) {
+  const columns = leadColumns('Where it stands', (lead) =>
+    lead.portal ? (
+      <WarehouseStatus portal={lead.portal} />
+    ) : (
+      <LeadStatus lead={lead} options={IN_PROGRESS_STATUSES} shownAs={asInProgress} onSave={onSave} />
+    ),
+  )
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Lead</TableHead>
-          <TableHead>Arrived</TableHead>
-          <OriginHeads />
-          <TableHead>Where it stands</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {leads.map((lead) => (
-          <TableRow key={lead.id} id={`lead-${lead.id}`} className="scroll-mt-24">
-            <TableCell className="max-w-64">
-              <LeadName lead={lead} />
-            </TableCell>
-            <TableCell>{formatDate(lead.createdAt)}</TableCell>
-            <OriginCells lead={lead} />
-            <TableCell>
-              <StatusCell lead={lead}>
-                {lead.portal ? (
-                  <WarehouseStatus portal={lead.portal} />
-                ) : (
-                  <LeadStatus lead={lead} options={IN_PROGRESS_STATUSES} shownAs={asInProgress} onSave={onSave} />
-                )}
-              </StatusCell>
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <ResponsiveTable
+      ariaLabel="Earlier leads still in progress"
+      columns={columns}
+      rows={leads}
+      rowKey={(lead) => lead.id}
+      rowProps={(lead) => ({ id: `lead-${lead.id}`, className: 'scroll-mt-24' })}
+    />
   )
 }
 
@@ -349,11 +309,7 @@ export default function LeadsPage() {
   }
 
   if (!currentProject) {
-    return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <p className="text-muted-foreground">Create a project on the Overview page to get started.</p>
-      </main>
-    )
+    return <WorkspaceUnavailable />
   }
 
   return (

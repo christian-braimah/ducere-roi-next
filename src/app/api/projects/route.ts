@@ -1,41 +1,23 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { z } from 'zod'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
 import { AppError } from '@/lib/server/AppError'
+import { workspaceProjectId } from '@/lib/server/workspace'
 import * as projectsRepo from '@/lib/server/firestore/projects.repo'
 
-// Unknown keys (e.g. a client-supplied `ownerId`) are stripped by zod's
-// default object parsing, so ownerId can never be set/changed via the body.
-const createSchema = z.object({
-  name: z.string().min(1, 'name is required'),
-  description: z.string().optional(),
-})
-
-function formatZodError(error: z.ZodError): string {
-  return error.issues.map((issue) => issue.message).join(', ')
-}
-
-// GET /api/projects — only ever returns projects owned by the caller;
-// listByOwner does the filtering by uid, so there's no separate
-// authorization check needed here.
+// GET /api/projects — the one shared workspace (DEFAULT_PROJECT_ID), as a
+// one-item list so the client's project handling stays the same. Every
+// signed-in user gets the same workspace; there is nothing to create. 503
+// when DEFAULT_PROJECT_ID isn't set, or names a project that doesn't exist
+// (a server setting, not something the caller can fix).
 export const GET = withApi(async (request: NextRequest) => {
-  const { uid } = await requireAuth(request)
-  const projects = await projectsRepo.listByOwner(uid)
-  return NextResponse.json(projects)
-})
-
-// POST /api/projects — ownerId is set explicitly to the verified uid, AFTER
-// zod parsing, rather than trusting any ownerId the client might have
-// included in the body.
-export const POST = withApi(async (request: NextRequest) => {
-  const { uid } = await requireAuth(request)
-
-  const parsed = createSchema.safeParse(await request.json())
-  if (!parsed.success) {
-    throw new AppError(400, formatZodError(parsed.error))
+  await requireAuth(request)
+  const id = workspaceProjectId()
+  const project = await projectsRepo.getById(id)
+  if (!project) {
+    throw new AppError(503, 'The workspace in DEFAULT_PROJECT_ID wasn’t found. Check the project id and redeploy.')
   }
-
-  const project = await projectsRepo.create({ ...parsed.data, ownerId: uid })
-  return NextResponse.json(project, { status: 201 })
+  return NextResponse.json([project])
 })
+
+// No POST: projects are no longer created from the app (Next answers 405).

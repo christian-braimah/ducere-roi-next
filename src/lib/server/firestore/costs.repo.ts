@@ -1,8 +1,7 @@
 // Firestore CRUD helpers for projects/{projectId}/costs/{costId} — the
-// "investment" side of ROI. No ownership checks happen here: every caller
-// is reached only via routes that already ran requireProjectOwnership, so
-// by the time projectId gets here it's known to belong to the requesting
-// user.
+// "investment" side of ROI. No access checks happen here: every caller
+// is reached only via routes that already ran requireWorkspace, so
+// by the time projectId gets here it's known to be the shared workspace.
 //
 // Document shape:
 //   { amount: number, currency: string, occurredAt: Timestamp,

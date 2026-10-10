@@ -6,6 +6,7 @@ import { PROVIDERS, PROVIDER_FIELD, type Provider } from '@/lib/server/integrati
 import * as integrationsRepo from '@/lib/server/firestore/integrations.repo'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
 import * as googleAdsService from '@/lib/server/google-ads/googleAds.service'
+import * as googleAnalyticsService from '@/lib/server/google-analytics/googleAnalytics.service'
 
 type Context = { params: Promise<{ provider: string }> }
 
@@ -16,25 +17,25 @@ function assertKnownProvider(provider: string): asserts provider is Provider {
 }
 
 // GET /api/integrations/:provider/sync-status — reports the last sync
-// time/result recorded by the provider's /sync route. Defensive defaults so
-// this doesn't throw if the user has never connected the provider.
+// time/result recorded by the provider's /sync route (on the workspace's
+// integrations doc). Defensive defaults so this doesn't throw if a provider
+// has never been synced.
 export const GET = withApi<Context>(async (request, { params }) => {
-  const { uid } = await requireAuth(request)
+  await requireAuth(request)
   const { provider } = await params
   assertKnownProvider(provider)
 
-  const integration = await integrationsRepo.getIntegration(uid, PROVIDER_FIELD[provider])
+  const integration = await integrationsRepo.getIntegration(PROVIDER_FIELD[provider])
 
-  // HubSpot and Google Ads aren't per-user Firestore connections (see
-  // hubspot.service.ts / googleAds.service.ts) — their "connected" reflects
-  // whether the account-wide env var is set, not this doc's `connected`
-  // field.
+  // Every provider is one account-wide connection set by a server env var
+  // (see hubspot.service.ts / googleAds.service.ts / gaPropertyId()), so
+  // "connected" reflects that, not anything stored on the doc.
   const connected =
     provider === 'hubspot'
       ? hubspotService.isConfigured()
       : provider === 'google-ads'
         ? googleAdsService.isConfigured()
-        : Boolean(integration && integration.connected)
+        : googleAnalyticsService.gaPropertyId() !== null
 
   return NextResponse.json({
     provider,

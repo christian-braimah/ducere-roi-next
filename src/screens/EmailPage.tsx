@@ -1,5 +1,7 @@
 'use client'
 
+import WorkspaceUnavailable from '@/components/WorkspaceUnavailable'
+import { guardLowVolumeRates, MIN_RATE_DELIVERIES } from '@/lib/rateGuard'
 import { PageLoading } from '@/components/PageSkeletons'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -9,8 +11,7 @@ import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import GrowthChart from '../components/GrowthChart'
-import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
-import { PeriodSelect } from '@/components/PeriodSelect'
+import { PeriodPicker } from '@/components/PeriodPicker'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { queryKeys, useEmailImport } from '@/hooks/useApiQueries'
@@ -23,7 +24,7 @@ import { comparisonNote, rangeSoFar, reportingToday, type MonthRange } from '@/l
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { ResponsiveTable } from '@/components/ResponsiveTable'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 const numberFormatter = new Intl.NumberFormat('en-US')
@@ -34,18 +35,6 @@ function formatNumber(value: number) {
 
 function formatRate(value: number | null) {
   return value == null ? '—' : `${value.toFixed(1)}%`
-}
-
-function toDateInputValue(date: Date) {
-  return date.toISOString().slice(0, 10)
-}
-
-// Parses 'yyyy-mm-dd' as a local calendar date (not UTC midnight) for the
-// shadcn DateRangePicker's Date-based API.
-function fromDateInputValue(value: string | undefined, fallback: Date): Date {
-  if (!value) return fallback
-  const [year, month, day] = value.split('-').map(Number)
-  return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
 // The trend chart's metric choices.
@@ -61,30 +50,33 @@ function EmailsTable({ emails }: { emails: EmailCampaign[] }) {
   const rows = useShowMore(emails)
   return (
     <div className="flex flex-col gap-3">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Email</TableHead>
-            <TableHead>Sent</TableHead>
-            <TableHead>Delivered</TableHead>
-            <TableHead>Open rate</TableHead>
-            <TableHead>Click rate</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.shown.map((email) => (
-            <TableRow key={`${email.sentAt}-${email.name}`}>
-              <TableCell className="max-w-96 truncate font-medium" title={email.name}>
+      <ResponsiveTable
+        ariaLabel="Emails sent"
+        rows={rows.shown}
+        rowKey={(email) => `${email.sentAt}-${email.name}`}
+        columns={[
+          {
+            key: 'email',
+            header: 'Email',
+            mobile: 'title',
+            className: 'max-w-96 font-medium',
+            cell: (email) => (
+              <span className="line-clamp-2 whitespace-normal sm:block sm:truncate" title={email.name}>
                 {email.name}
-              </TableCell>
-              <TableCell>{formatDate(email.sentDate)}</TableCell>
-              <TableCell>{email.delivered == null ? '—' : formatNumber(email.delivered)}</TableCell>
-              <TableCell>{formatRate(email.openRate)}</TableCell>
-              <TableCell>{formatRate(email.clickRate)}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+              </span>
+            ),
+          },
+          { key: 'sent', header: 'Sent', mobile: 'meta', cell: (email) => formatDate(email.sentDate) },
+          {
+            key: 'delivered',
+            header: 'Delivered',
+            align: 'right',
+            cell: (email) => (email.delivered == null ? '—' : formatNumber(email.delivered)),
+          },
+          { key: 'open', header: 'Open rate', label: 'Open', align: 'right', cell: (email) => formatRate(email.openRate) },
+          { key: 'click', header: 'Click rate', label: 'Click', align: 'right', cell: (email) => formatRate(email.clickRate) },
+        ]}
+      />
       <ShowMoreFooter {...rows} />
     </div>
   )
@@ -134,36 +126,16 @@ export default function EmailPage() {
     }
   }
 
-  const dateRangePickerValue: DateRangeValue = useMemo(
-    () => ({
-      from: fromDateInputValue(dateRange.from, new Date()),
-      to: fromDateInputValue(dateRange.to, new Date()),
-    }),
-    [dateRange.from, dateRange.to],
-  )
-
-  function handlePeriodSelect(range: MonthRange) {
-    setDateRange(range)
-    setUrlRange(range)
+  // Quick periods and calendar ranges apply as soon as they're chosen.
+  function handlePeriodChange(next: MonthRange) {
+    setDateRange(next)
+    setUrlRange(next)
   }
 
   usePageHeader(
     'Email',
     currentProject ? (
-      <>
-        <PeriodSelect from={dateRange.from ?? ''} to={dateRange.to ?? ''} onSelect={handlePeriodSelect} />
-        <DateRangePicker
-          range={dateRangePickerValue}
-          onRangeChange={(next) => setDateRange({ from: toDateInputValue(next.from), to: toDateInputValue(next.to) })}
-        />
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => setUrlRange({ from: dateRange.from ?? '', to: dateRange.to ?? '' })}
-        >
-          Apply
-        </Button>
-      </>
+      <PeriodPicker range={{ from: dateRange.from ?? urlRange.from, to: dateRange.to ?? urlRange.to }} onChange={handlePeriodChange} />
     ) : undefined,
   )
 
@@ -180,11 +152,7 @@ export default function EmailPage() {
   }
 
   if (!currentProject) {
-    return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <p className="text-muted-foreground">Create a project on the Overview page to get started.</p>
-      </main>
-    )
+    return <WorkspaceUnavailable />
   }
 
   const today = reportingToday()
@@ -192,7 +160,10 @@ export default function EmailPage() {
   const firstSent = emailImport?.emails.at(-1)?.sentDate ?? null
   const period = emailImport ? emailPeriod(emailImport.emails, urlRange, today, exportedOn, firstSent) : null
   const trend = emailImport ? emailTrend(emailImport.emails, urlRange, today, exportedOn) : null
-  const chartPoints = (trend?.points ?? []).map((point) => ({
+  // Rates from fewer than MIN_RATE_DELIVERIES deliveries are left off the
+  // chart (display only: the KPI figures are weighted by deliveries already).
+  const guardedTrend = guardLowVolumeRates(trend?.points ?? [], ['openRate', 'clickRate'])
+  const chartPoints = guardedTrend.points.map((point) => ({
     ...point,
     // Rates to one decimal, so the tooltip reads "32.4", not "32.388…".
     openRate: point.openRate == null ? null : Math.round(Number(point.openRate) * 10) / 10,
@@ -230,7 +201,7 @@ export default function EmailPage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-6">
           {loading ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, index) => (
                 <Card key={index} size="sm">
                   <CardHeader>
@@ -246,7 +217,7 @@ export default function EmailPage() {
               and import it above.
             </p>
           ) : (
-            <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Email summary">
+            <section className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4" aria-label="Email summary">
               <StatCard
                 label="Emails sent"
                 value={formatNumber(period.current.sent)}
@@ -312,6 +283,12 @@ export default function EmailPage() {
               sparse
               ariaLabel={`Email ${TREND_METRICS[trendMetric].tab.toLowerCase()} by ${trend.granularity}`}
             />
+            {trendMetric !== 'delivered' && guardedTrend.excluded > 0 ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {guardedTrend.excluded === 1 ? `1 ${trend.granularity} isn’t plotted` : `${guardedTrend.excluded} ${trend.granularity}s aren’t plotted`}: fewer
+                than {MIN_RATE_DELIVERIES} emails delivered, too few for a reliable rate.
+              </p>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}

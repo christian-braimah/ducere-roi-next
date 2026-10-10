@@ -32,7 +32,7 @@ export const GET = withApi<Context>(async (request, { params }) => {
   if (provider === 'google-analytics' || provider === 'google-ads') {
     throw new AppError(
       400,
-      `${provider} has no mappable sub-resources — it's connected directly via its ${provider === 'google-analytics' ? 'propertyId' : 'datasetId'}, not mapped to a project`,
+      `${provider} has no mappable sub-resources — it's set up directly via ${provider === 'google-analytics' ? 'GA4_PROPERTY_ID' : 'GOOGLE_ADS_BIGQUERY_DATASET_ID'}, not mapped to a project`,
     )
   }
 

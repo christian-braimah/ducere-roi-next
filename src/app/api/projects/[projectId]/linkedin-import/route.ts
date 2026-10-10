@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import { AppError } from '@/lib/server/AppError'
 import { parseLinkedInExport } from '@/lib/server/linkedin/parseImport'
 import * as linkedinImportsRepo from '@/lib/server/firestore/linkedinImports.repo'
@@ -16,9 +16,9 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 // imports (followers/content/visitors/competitors), whichever have been
 // uploaded so far.
 export const GET = withApi<Context>(async (request, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
 
   const imports = await linkedinImportsRepo.listImports(projectId)
   return NextResponse.json({ imports })
@@ -29,9 +29,9 @@ export const GET = withApi<Context>(async (request, { params }) => {
 // auto-detects which of the 4 export kinds it is, and replaces that kind's
 // stored doc wholesale.
 export const POST = withApi<Context>(async (request, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId } = await params
-  await requireProjectOwnership(uid, projectId)
+  await requireWorkspace(auth, projectId)
 
   const formData = await request.formData()
   const file = formData.get('file')

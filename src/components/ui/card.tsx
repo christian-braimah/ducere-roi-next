@@ -24,7 +24,7 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card-header"
       className={cn(
-        "group/card-header @container/card-header grid auto-rows-min items-start gap-1 rounded-t-xl px-(--card-spacing) has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto] [.border-b]:pb-(--card-spacing)",
+        "group/card-header @container/card-header grid auto-rows-min items-start gap-1 rounded-t-xl px-(--card-spacing) sm:has-data-[slot=card-action]:grid-cols-[1fr_auto] sm:has-data-[slot=card-description]:grid-rows-[auto_auto] [.border-b]:pb-(--card-spacing)",
         className
       )}
       {...props}
@@ -60,7 +60,10 @@ function CardAction({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card-action"
       className={cn(
-        "col-start-2 row-span-2 row-start-1 self-start justify-self-end",
+        // On a phone the controls get their own row under the title (and
+        // scroll sideways if they don't fit), so the title never wraps
+        // around them; from 640px they sit to the title's right.
+        "col-start-1 mt-2 -mb-1 flex max-w-full min-w-0 flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:mb-0 sm:self-start sm:justify-self-end sm:overflow-visible sm:pb-0",
         className
       )}
       {...props}

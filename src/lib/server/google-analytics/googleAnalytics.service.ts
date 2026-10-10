@@ -1,4 +1,4 @@
-// GA4 connect/validate + live report queries — calls into ./client.ts.
+// GA4 property id, health check + live report queries — calls into ./client.ts.
 //
 // Auth model reminder: unlike HubSpot (API key) and LinkedIn (per-user OAuth
 // token), there is no per-user GA4 credential to store. The whole API
@@ -6,24 +6,24 @@
 // Application Default Credentials (the same one firebaseAdmin.ts uses for
 // Firebase Admin). The human user manually grants that service account
 // "Viewer" access to a GA4 property in Google Analytics Admin, outside this
-// app. So there is nothing secret to persist for GA4 beyond the propertyId
-// itself — no Secret Manager involvement here at all, in contrast to
-// server/hubspot and server/linkedin.
+// app. The property is set once for the whole app in GA4_PROPERTY_ID (see
+// gaPropertyId() below), so there is nothing to store per user, and no
+// Secret Manager involvement, in contrast to server/hubspot and
+// server/linkedin.
 import analyticsDataClient from './client'
 import { AppError } from '../AppError'
-import * as integrationsRepo from '../firestore/integrations.repo'
+import { getEnv } from '../env'
+import { normalizeGaPropertyId } from '../workspaceConfig'
 import { botReason, type BotReason } from './botTraffic'
 import { mergePagesByHost } from './mergePages'
 import { resolveReportRange } from './reportRange'
 import { isServiceAreaCity } from '../qualifiedLead'
 import { bucketKeys, granularityFor, isoWeekStart, reportingToday, type Granularity } from '@/lib/monthRange'
 
-const PROVIDER = 'googleAnalytics'
-
 // Runs the smallest possible GA4 report against a property to confirm our
 // shared service account can actually read it. This is the only way to
-// verify access up front: GA4 has no separate "check permissions" endpoint,
-// and a propertyId is just a number a user could mistype or that the
+// verify access: GA4 has no separate "check permissions" endpoint, and
+// GA4_PROPERTY_ID is just a number that could be mistyped or that the
 // service account was never granted Viewer on.
 async function validateConnection(propertyId: string) {
   try {
@@ -37,33 +37,27 @@ async function validateConnection(propertyId: string) {
     // internal details and varies a lot: 403 permission denied, 400 invalid
     // property, 404 unknown property, etc.) and report a single actionable
     // 400 instead. This is a client error, not a server bug — a bad or
-    // unauthorized propertyId shouldn't surface as a 500.
+    // unauthorized property shouldn't surface as a 500.
     throw new AppError(
       400,
-      'Could not access this GA4 property. Make sure the service account has been granted Viewer access to it in Google Analytics Admin.',
+      'Could not access the GA4 property in GA4_PROPERTY_ID. Make sure the id is right and the service account has been granted Viewer access to it in Google Analytics Admin.',
     )
   }
 }
 
-// Note: integrations are scoped per-user, so `connect`/`disconnect` need the
-// calling uid in addition to the propertyId. One connected GA4 property per
-// login, same shape as the existing hubspot/linkedin fields on that same
-// doc.
-export async function connect(uid: string, propertyId: string) {
-  await validateConnection(propertyId)
-
-  const metadata = {
-    connected: true,
-    propertyId,
-    connectedAt: new Date().toISOString(),
-  }
-
-  return integrationsRepo.setIntegration(uid, PROVIDER, metadata)
+// Ducere's GA4 property for the whole app, from GA4_PROPERTY_ID (see
+// workspaceConfig.ts for the accepted forms), or null when it isn't set.
+// There is no connect step: nobody can point the shared service account at
+// a property from the app.
+export function gaPropertyId(): string | null {
+  return normalizeGaPropertyId(getEnv().ga4PropertyId)
 }
 
-export async function disconnect(uid: string) {
-  await integrationsRepo.removeIntegration(uid, PROVIDER)
-}
+// The message for every place that needs GA4 when it isn't set. Keeps the
+// words "not connected", which is how the client recognises this state
+// (see isNotConnected in src/lib/pageStatus.ts).
+export const GA_NOT_SET_UP =
+  'Google Analytics is not connected: it isn’t set up on the server yet. Set GA4_PROPERTY_ID and redeploy.'
 
 // Bounce rate (fraction, e.g. 0.68 for 68%) at or above this line is
 // considered "worth flagging" to a human as something to fix first. This is
@@ -638,7 +632,7 @@ export async function getSessionsByCampaign(
 // Firestore. Re-running validateConnection() here confirms the connection
 // still works and gives GET /:provider/sync-status something meaningful to
 // report.
-export async function sync(uid: string, propertyId: string) {
+export async function sync(propertyId: string) {
   await validateConnection(propertyId)
   return { synced: true, checkedAt: new Date().toISOString() }
 }

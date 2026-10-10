@@ -1,5 +1,6 @@
 'use client'
 
+import WorkspaceUnavailable from '@/components/WorkspaceUnavailable'
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
 import { formatDate } from '@/lib/formatDate'
@@ -91,7 +92,7 @@ const PERIOD_INTROS: Record<PeriodKind, string> = {
 function OverviewSkeleton() {
   return (
     <>
-      <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Loading overview">
+      <section className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4" aria-label="Loading overview">
         {Array.from({ length: 4 }).map((_, index) => (
           <Card key={index} size="sm">
             <CardHeader>
@@ -126,10 +127,7 @@ function SourceBadge({ label, provider }: { label: string; provider: 'google-ana
 
 export default function DashboardPage() {
   const { idToken } = useAuth()
-  const { currentProject, loading: projectLoading, createProject } = useProject()
-
-  const [newProjectName, setNewProjectName] = useState('')
-  const [creatingProject, setCreatingProject] = useState(false)
+  const { currentProject, loading: projectLoading } = useProject()
 
   const [investmentInput, setInvestmentInput] = useState('')
   const [linkedinInput, setLinkedinInput] = useState('')
@@ -241,18 +239,6 @@ export default function DashboardPage() {
     ) : undefined,
   )
 
-  async function handleCreateProject(event: React.FormEvent) {
-    event.preventDefault()
-    if (!newProjectName.trim()) return
-    setCreatingProject(true)
-    try {
-      await createProject(newProjectName.trim())
-      setNewProjectName('')
-    } finally {
-      setCreatingProject(false)
-    }
-  }
-
   async function saveField(action: () => Promise<unknown>) {
     // Never act on the previous period's figures shown while the new ones load.
     if (!idToken || !currentProject || !overview || overviewUpdating) return
@@ -303,35 +289,7 @@ export default function DashboardPage() {
   }
 
   if (!currentProject) {
-    return (
-      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Create a project to get started</CardTitle>
-            <CardDescription>
-              Marketing performance is tracked per project. Create your first project below.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form className="flex flex-wrap items-end gap-3" onSubmit={handleCreateProject}>
-              <Field className="min-w-55 flex-1">
-                <FieldLabel htmlFor="project-name">Project name</FieldLabel>
-                <Input
-                  id="project-name"
-                  type="text"
-                  required
-                  value={newProjectName}
-                  onChange={(event) => setNewProjectName(event.target.value)}
-                />
-              </Field>
-              <Button type="submit" disabled={creatingProject}>
-                {creatingProject ? 'Creating...' : 'Create project'}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </main>
-    )
+    return <WorkspaceUnavailable />
   }
 
   const funnelSections = funnelError ? (

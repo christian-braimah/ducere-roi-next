@@ -150,18 +150,6 @@ export async function getWebsiteMetrics(
   )
 }
 
-// Connect Google Analytics to the project
-export async function connectGoogleAnalytics(idToken: string, propertyId: string) {
-  return apiFetch<{ integration: unknown }>(
-    '/api/integrations/google-analytics/connect',
-    idToken,
-    {
-      method: 'POST',
-      body: JSON.stringify({ propertyId }),
-    },
-  )
-}
-
 export type SocialContact = {
   id: string
   name: string

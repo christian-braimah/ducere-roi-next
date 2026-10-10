@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { withApi } from '@/lib/server/withApi'
 import { requireAuth } from '@/lib/server/auth'
-import { requireProjectOwnership } from '@/lib/server/projectOwnership'
+import { requireWorkspace } from '@/lib/server/workspace'
 import { AppError } from '@/lib/server/AppError'
 import * as costsRepo from '@/lib/server/firestore/costs.repo'
 import { updateMoneyRecordSchema, formatZodError, serializeMoneyRecord } from '@/lib/server/moneyRecord'
@@ -10,9 +10,9 @@ type Context = { params: Promise<{ projectId: string; costId: string }> }
 
 // PATCH /api/projects/:projectId/costs/:costId
 export const PATCH = withApi<Context>(async (request, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId, costId } = await params
-  const project = await requireProjectOwnership(uid, projectId)
+  const project = await requireWorkspace(auth, projectId)
 
   const parsed = updateMoneyRecordSchema.safeParse(await request.json())
   if (!parsed.success) {
@@ -34,9 +34,9 @@ export const PATCH = withApi<Context>(async (request, { params }) => {
 
 // DELETE /api/projects/:projectId/costs/:costId
 export const DELETE = withApi<Context>(async (request, { params }) => {
-  const { uid } = await requireAuth(request)
+  const auth = await requireAuth(request)
   const { projectId, costId } = await params
-  const project = await requireProjectOwnership(uid, projectId)
+  const project = await requireWorkspace(auth, projectId)
 
   const removed = await costsRepo.remove(project.id, costId)
   if (!removed) {

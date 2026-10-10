@@ -6,7 +6,6 @@ import * as hubspotService from './hubspot/hubspot.service'
 import * as googleAdsService from './google-ads/googleAds.service'
 import * as googleAnalyticsService from './google-analytics/googleAnalytics.service'
 import * as periodsService from './periods.service'
-import * as integrationsRepo from './firestore/integrations.repo'
 import * as linkedinImportsRepo from './firestore/linkedinImports.repo'
 import { coverageOf, partialCoverageNote, type Coverage } from './google-ads/coverage'
 import { amountEntered } from './metrics'
@@ -49,7 +48,7 @@ async function checkGoogleAnalytics(propertyId: string, today: string): Promise<
   return error
 }
 
-export async function getAlerts(projectId: string, uid: string, today = todayIso()): Promise<Alerts> {
+export async function getAlerts(projectId: string, today = todayIso()): Promise<Alerts> {
   const alerts: Alert[] = []
   const currentMonth = today.slice(0, 7)
   const reviewedMonths = monthsInRange({ from: TRACKING_START, to: today })
@@ -76,13 +75,13 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
         )
       : Promise.resolve({ coverage: null, error: null }),
     linkedinImportsRepo.listImports(projectId),
-    // The GA4 connection and, when connected, its health check, alongside the
+    // GA4 (GA4_PROPERTY_ID) and, when set, its health check, alongside the
     // other sources rather than after them. checkGoogleAnalytics never
     // rejects (a failure becomes its error text).
-    integrationsRepo.getIntegration(uid, 'googleAnalytics').then(async (integration) => {
-      const propertyId = integration?.connected && integration.propertyId ? String(integration.propertyId) : null
+    (async () => {
+      const propertyId = googleAnalyticsService.gaPropertyId()
       return { propertyId, error: propertyId ? await checkGoogleAnalytics(propertyId, today) : null }
-    }),
+    })(),
   ])
   const periodById = new Map(periods.map((p) => [p.id, p]))
   const isOpen = (monthId: string) => periodById.get(monthId)?.status !== 'closed'
@@ -257,8 +256,8 @@ export async function getAlerts(projectId: string, uid: string, today = todayIso
       id: 'connection-ga',
       group: 'data',
       kind: 'connectionFailing',
-      title: 'Google Analytics isn’t connected',
-      detail: 'Website figures are left out of the Overview and the Website page.',
+      title: 'Google Analytics isn’t set up',
+      detail: 'GA4_PROPERTY_ID isn’t set on the server, so website figures are left out of the Overview and the Website page.',
       period: null,
       action: { label: 'View', href: '/website' },
     })
