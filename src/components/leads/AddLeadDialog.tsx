@@ -115,9 +115,11 @@ export function AddLeadDialog({ onAdded }: { onAdded: (firstContactDate: string)
         if (!next) setError(null)
       }}
     >
-      <DialogTrigger render={<Button type="button" variant="outline" />}>
+      <DialogTrigger
+        render={<Button type="button" variant="outline" title="Add a lead that didn't come in through the website form" />}
+      >
         <Plus data-icon="inline-start" />
-        Add a lead that did not use the form
+        Add lead
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
