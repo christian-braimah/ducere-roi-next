@@ -11,9 +11,9 @@ import StatCard from '../components/StatCard'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
-import { useAdvertisingInsights, useSyncStatus } from '@/hooks/useApiQueries'
+import { CHANNEL_STALE_TIME_MS, useAdvertisingInsights, useSyncStatus } from '@/hooks/useApiQueries'
 import { Updating } from '@/components/Updating'
-import { errorText, pageStatus } from '@/lib/pageStatus'
+import { errorText, needsReload, pageStatus } from '@/lib/pageStatus'
 import { SpendChart, type SpendChartMetric, type SpendChartView } from '@/components/advertising/SpendChart'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
@@ -298,11 +298,15 @@ export default function AdsPage() {
 
   function handleApplyRange() {
     const next = { from: dateRange.from ?? '', to: dateRange.to ?? '' }
-    // Same range as the URL: just reload it.
-    if (next.from === urlRange.from && next.to === urlRange.to) {
-      void insightsQuery.refetch()
-      if (priorRange) void priorQuery.refetch()
-    } else setUrlRange(next)
+    if (next.from !== urlRange.from || next.to !== urlRange.to) {
+      setUrlRange(next)
+      return
+    }
+    // Same range as the URL (e.g. Apply right after a quick period, which
+    // already loaded it): ask again only what failed or has gone stale.
+    const now = Date.now()
+    if (needsReload(insightsQuery, now, CHANNEL_STALE_TIME_MS)) void insightsQuery.refetch()
+    if (priorRange && needsReload(priorQuery, now, CHANNEL_STALE_TIME_MS)) void priorQuery.refetch()
   }
 
   const dateRangePickerValue: DateRangeValue = useMemo(

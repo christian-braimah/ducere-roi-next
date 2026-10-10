@@ -142,7 +142,8 @@ export function useSyncStatus(provider: 'google-analytics' | 'google-ads' | 'hub
 // pages, or back to a range seen before, shows it at once. They aren't
 // re-asked on window focus or retried on failure (as before; a failure
 // shows its error, and Apply asks again).
-const CHANNEL_DATA = { staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false } as const
+export const CHANNEL_STALE_TIME_MS = 5 * 60_000
+const CHANNEL_DATA = { staleTime: CHANNEL_STALE_TIME_MS, refetchOnWindowFocus: false, retry: false } as const
 
 // The options below are shared by the hooks and the sidebar's prefetch
 // (components/layouts/Sidebar.tsx), so a prefetched answer is the one the
