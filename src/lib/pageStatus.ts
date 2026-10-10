@@ -17,3 +17,15 @@ export function isNotConnected(error: unknown): boolean {
 export function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
 }
+
+// Whether Apply on the range already shown should ask again: only when the
+// last read failed, never succeeded, or has gone stale (older than the
+// query's staleTime). Picking a quick period already loads it, so Apply
+// straight after it asks nothing.
+export function needsReload(
+  query: { isError: boolean; dataUpdatedAt: number },
+  now: number,
+  staleTimeMs: number,
+): boolean {
+  return query.isError || query.dataUpdatedAt === 0 || now - query.dataUpdatedAt >= staleTimeMs
+}

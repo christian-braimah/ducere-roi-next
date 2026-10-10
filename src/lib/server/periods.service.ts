@@ -9,6 +9,7 @@ import * as periodsRepo from './firestore/periods.repo'
 import type { PeriodRecord } from './firestore/periods.repo'
 import * as leadOutcomesRepo from './firestore/leadOutcomes.repo'
 import { buildMonthTrend, type MonthPoint } from './metrics'
+import { defaultPeriod, NEW_PERIOD_FIELDS, periodOrDefault } from './periodDefaults'
 import { monthRangeFromId, recentMonthIds, reportingToday } from '@/lib/monthRange'
 
 const MONTH_NAMES = [
@@ -48,18 +49,28 @@ function withLabel(period: PeriodRecord): PeriodRecord & { label: string; locked
   return { ...period, label: periodLabel(period.id), locked: isLocked(period) }
 }
 
-export async function getOrCreatePeriod(projectId: string, periodId?: string) {
+// The month as stored, or its default (open, nothing entered) when nothing
+// has been saved for it yet. A read only: it never creates the month (it
+// used to, which made every GET of the Overview's month a write, so the
+// month couldn't be prefetched). See periodDefaults.ts.
+export async function getPeriod(projectId: string, periodId?: string) {
   const id = periodId || currentPeriodId()
-  let period = await periodsRepo.get(projectId, id)
-  if (!period) {
-    period = await periodsRepo.set(projectId, id, {
-      status: 'open',
-      investmentSet: false,
-      googleAdsSet: false,
-      linkedinSet: false,
-    })
-  }
-  return withLabel(period)
+  const stored = await periodsRepo.get(projectId, id)
+  return { period: withLabel(stored ?? defaultPeriod(id)), stored: stored != null }
+}
+
+// For a write: the stored month, or the default for a real month id that
+// has no record yet, or null ("Period not found").
+async function periodForWrite(projectId: string, periodId: string) {
+  const stored = await periodsRepo.get(projectId, periodId)
+  return { period: periodOrDefault(periodId, stored), stored: stored != null }
+}
+
+// The first write to a month starts its record with the fields reading it
+// used to create, then applies the change (a create-only step, so a write
+// racing it can't be overwritten with the defaults).
+async function startIfNew(projectId: string, periodId: string, stored: boolean) {
+  if (!stored) await periodsRepo.createIfMissing(projectId, periodId, { ...NEW_PERIOD_FIELDS })
 }
 
 export async function listPeriods(projectId: string) {
@@ -69,11 +80,12 @@ export async function listPeriods(projectId: string) {
 
 // Partial update, blocked unless the period is editable (see isLocked).
 export async function updatePeriod(projectId: string, periodId: string, data: Record<string, unknown>) {
-  const period = await periodsRepo.get(projectId, periodId)
+  const { period, stored } = await periodForWrite(projectId, periodId)
   if (!period) throw new AppError(404, 'Period not found')
   if (isLocked(period)) {
     throw new AppError(400, 'This period is closed. Restate it before editing.')
   }
+  await startIfNew(projectId, periodId, stored)
   const updated = await periodsRepo.set(projectId, periodId, data)
   return withLabel(updated)
 }
@@ -87,10 +99,11 @@ export async function closePeriod(
   periodId: string,
   { qualifiedLeadCount, rejectedInquiries }: { qualifiedLeadCount: number; rejectedInquiries: number },
 ) {
-  const period = await periodsRepo.get(projectId, periodId)
+  const { period, stored } = await periodForWrite(projectId, periodId)
   if (!period) throw new AppError(404, 'Period not found')
   if (period.status === 'closed') throw new AppError(400, 'Period is already closed')
 
+  await startIfNew(projectId, periodId, stored)
   const updated = await periodsRepo.set(projectId, periodId, {
     status: 'closed',
     closedAt: new Date().toISOString(),
@@ -104,7 +117,9 @@ export async function closePeriod(
 // the reason is required at saveRestatement() below, matching the
 // prototype's two-step "unlock, then save with a reason" flow.
 export async function unlockForRestate(projectId: string, periodId: string) {
-  const period = await periodsRepo.get(projectId, periodId)
+  // A month with no record is open (as reading it used to store it), so
+  // this gives the same "only a closed period" answer as before.
+  const { period } = await periodForWrite(projectId, periodId)
   if (!period) throw new AppError(404, 'Period not found')
   if (period.status !== 'closed') throw new AppError(400, 'Only a closed period can be restated')
 
@@ -113,7 +128,7 @@ export async function unlockForRestate(projectId: string, periodId: string) {
 }
 
 export async function saveRestatement(projectId: string, periodId: string, reason: string, restatedBy: string) {
-  const period = await periodsRepo.get(projectId, periodId)
+  const { period } = await periodForWrite(projectId, periodId)
   if (!period) throw new AppError(404, 'Period not found')
   if (!period.unlocked) throw new AppError(400, 'Period is not unlocked for restatement')
   if (!reason.trim()) throw new AppError(400, 'A reason is required to restate a period')

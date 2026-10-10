@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { errorText, isNotConnected, pageStatus } from '../src/lib/pageStatus.ts'
+import { errorText, isNotConnected, needsReload, pageStatus } from '../src/lib/pageStatus.ts'
 
 describe('pageStatus', () => {
   it('shows the skeleton until the first answer', () => {
@@ -31,5 +31,25 @@ describe('isNotConnected / errorText', () => {
     assert.equal(isNotConnected(new Error('boom')), false)
     assert.equal(errorText(new Error('boom'), 'fallback'), 'boom')
     assert.equal(errorText('boom', 'fallback'), 'fallback')
+  })
+})
+
+describe('needsReload', () => {
+  const stale = 5 * 60_000
+  const now = 1_000_000
+
+  it('asks nothing for fresh figures (Apply right after a quick period)', () => {
+    assert.equal(needsReload({ isError: false, dataUpdatedAt: now - 600 }, now, stale), false)
+    assert.equal(needsReload({ isError: false, dataUpdatedAt: now - stale + 1 }, now, stale), false)
+  })
+
+  it('retries after an error, even with older figures still cached', () => {
+    assert.equal(needsReload({ isError: true, dataUpdatedAt: 0 }, now, stale), true)
+    assert.equal(needsReload({ isError: true, dataUpdatedAt: now - 1_000 }, now, stale), true)
+  })
+
+  it('reloads figures that have gone stale, or were never loaded', () => {
+    assert.equal(needsReload({ isError: false, dataUpdatedAt: now - stale }, now, stale), true)
+    assert.equal(needsReload({ isError: false, dataUpdatedAt: 0 }, now, stale), true)
   })
 })

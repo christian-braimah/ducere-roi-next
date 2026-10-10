@@ -16,6 +16,7 @@ import {
 } from '@/lib/server/metrics'
 import { comparableMonthRanges, previousPeriodId } from '@/lib/monthRange'
 import { todayIso } from '@/lib/server/quarters'
+import { withViewedPeriod } from '@/lib/server/periodDefaults'
 
 type Context = { params: Promise<{ projectId: string }> }
 
@@ -49,13 +50,15 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
   const { searchParams } = new URL(request.url)
   const periodId = searchParams.get('period') || undefined
 
-  const period = await periodsService.getOrCreatePeriod(projectId, periodId)
+  // A read only: a month with nothing saved yet reads as its default and
+  // isn't created (the first save or close creates it).
+  const { period } = await periodsService.getPeriod(projectId, periodId)
   const range = periodsService.periodDateRange(period.id)
   const previousId = previousPeriodId(period.id)
   const comparison = comparableMonthRanges(period.id, todayIso())
   const previousRange = comparison.previous
 
-  const [allPeriods, leads, previousLeads, outcomes, trend, bigQuerySpend, previousBigQuerySpendResult, previousPeriod] =
+  const [storedPeriods, leads, previousLeads, outcomes, trend, bigQuerySpend, previousBigQuerySpendResult, previousPeriod] =
     await Promise.all([
       periodsService.listPeriods(projectId),
       // Counted like the Overview's lead funnel, from the shared HubSpot lists (see leadFunnel.service.ts).
@@ -73,6 +76,10 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
       googleAdsService.getSpendForRange(previousRange).catch(() => ({ amount: null, note: null })),
       periodsRepo.get(projectId, previousId),
     ])
+
+  // The viewed month counts in the month list and to-date figures whether
+  // or not it's stored yet, as it did when reading it stored it.
+  const allPeriods = withViewedPeriod(storedPeriods, period)
 
   // The export covering only part of a month (it began mid-month) is
   // incomplete, so a monthly figure entered by hand, e.g. from a Google Ads

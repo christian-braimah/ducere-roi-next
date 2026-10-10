@@ -43,3 +43,15 @@ export async function set(
   const snap = await ref.get()
   return { id: snap.id, ...snap.data() }
 }
+
+// Creates the month's record with `data` unless it already exists; never
+// changes an existing one (Firestore create() fails with ALREADY_EXISTS,
+// which is the expected outcome when two writes race to start a month).
+export async function createIfMissing(projectId: string, periodId: string, data: Record<string, unknown>): Promise<void> {
+  try {
+    await collection(projectId).doc(periodId).create(data)
+  } catch (err) {
+    if ((err as { code?: unknown })?.code === 6) return // ALREADY_EXISTS
+    throw err
+  }
+}

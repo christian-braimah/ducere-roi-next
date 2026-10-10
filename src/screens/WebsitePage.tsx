@@ -13,9 +13,9 @@ import GrowthChart, { type TrendSeries } from '../components/GrowthChart'
 import { DateRangePicker, type DateRangeValue } from '../components/DateRangePicker'
 import { PeriodSelect } from '@/components/PeriodSelect'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
-import { queryKeys, useSyncStatus, useWebsiteMetrics } from '@/hooks/useApiQueries'
+import { CHANNEL_STALE_TIME_MS, queryKeys, useSyncStatus, useWebsiteMetrics } from '@/hooks/useApiQueries'
 import { Updating } from '@/components/Updating'
-import { errorText, pageStatus } from '@/lib/pageStatus'
+import { errorText, needsReload, pageStatus } from '@/lib/pageStatus'
 import { PagePreviewLink } from '@/components/PagePreviewLink'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { ChangeBadge } from '@/components/overview/ChangeBadge'
@@ -512,11 +512,15 @@ export default function WebsitePage() {
 
   function handleApplyRange() {
     const next = { from: dateRange.from ?? '', to: dateRange.to ?? '' }
-    // Same range as the URL: just reload it.
-    if (next.from === urlRange.from && next.to === urlRange.to) {
-      void metricsQuery.refetch()
-      if (priorRange) void priorQuery.refetch()
-    } else setUrlRange(next)
+    if (next.from !== urlRange.from || next.to !== urlRange.to) {
+      setUrlRange(next)
+      return
+    }
+    // Same range as the URL (e.g. Apply right after a quick period, which
+    // already loaded it): ask again only what failed or has gone stale.
+    const now = Date.now()
+    if (needsReload(metricsQuery, now, CHANNEL_STALE_TIME_MS)) void metricsQuery.refetch()
+    if (priorRange && needsReload(priorQuery, now, CHANNEL_STALE_TIME_MS)) void priorQuery.refetch()
   }
 
   // `DateRangePicker` works in terms of `Date`s; `dateRange` itself (and the

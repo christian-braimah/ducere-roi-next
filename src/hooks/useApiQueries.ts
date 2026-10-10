@@ -54,11 +54,19 @@ export function useMonthLeads(month: string) {
 }
 
 // A month's overview (costs, inputs, lock state); `periodId` 'YYYY-MM'.
+// A read only (the server never creates the month on a GET), so the
+// sidebar prefetches it too.
+export function overviewOptions(idToken: string, projectId: string, periodId: string) {
+  return queryOptions({
+    queryKey: queryKeys.overview(projectId, periodId),
+    queryFn: () => getOverview(idToken, projectId, periodId),
+  })
+}
+
 export function useOverview(periodId: string) {
   const { idToken, projectId, ready } = useSession()
   return useQuery({
-    queryKey: queryKeys.overview(projectId, periodId),
-    queryFn: () => getOverview(idToken, projectId, periodId),
+    ...overviewOptions(idToken, projectId, periodId),
     enabled: ready && Boolean(periodId),
     // Switching period keeps the last one on screen (dimmed, see
     // components/Updating.tsx) until the new one arrives, rather than a skeleton.
@@ -142,7 +150,8 @@ export function useSyncStatus(provider: 'google-analytics' | 'google-ads' | 'hub
 // pages, or back to a range seen before, shows it at once. They aren't
 // re-asked on window focus or retried on failure (as before; a failure
 // shows its error, and Apply asks again).
-const CHANNEL_DATA = { staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false } as const
+export const CHANNEL_STALE_TIME_MS = 5 * 60_000
+const CHANNEL_DATA = { staleTime: CHANNEL_STALE_TIME_MS, refetchOnWindowFocus: false, retry: false } as const
 
 // The options below are shared by the hooks and the sidebar's prefetch
 // (components/layouts/Sidebar.tsx), so a prefetched answer is the one the
