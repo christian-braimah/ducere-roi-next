@@ -43,6 +43,7 @@ export function PeriodPicker({
       <DateRangePicker
         range={dates}
         onRangeChange={(next) => onChange({ from: toIsoDate(next.from), to: toIsoDate(next.to) })}
+        disabled={disabled}
       />
     </div>
   )

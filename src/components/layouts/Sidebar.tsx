@@ -248,6 +248,10 @@ export default function Sidebar() {
   // Only things someone needs to do are counted, so data notices don't keep it lit.
   const actionCount = useAlerts().data?.actionCount ?? 0
 
+  // On phones, the logo link (to the Overview) closes the drawer too.
+  const { isMobile, setOpenMobile } = useSidebar()
+  const closeMobileDrawer = isMobile ? () => setOpenMobile(false) : undefined
+
   async function handleLogout() {
     await signOut()
     router.push('/login')
@@ -259,6 +263,7 @@ export default function Sidebar() {
         <Link
           href="/"
           aria-label="Ducere"
+          onClick={closeMobileDrawer}
           className="inline-flex rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           <DucereLogo className="h-8" />

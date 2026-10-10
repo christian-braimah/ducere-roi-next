@@ -35,10 +35,12 @@ export default function TopBar() {
   const title = publishedTitle || routeTitle(pathname)
 
   return (
-    <header className="bg-background pt-8">
+    <header className="bg-background pt-4 md:pt-8">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 md:px-6">
         <div className="flex min-w-0 flex-col gap-2">
-          <h1 className="text-[1.75rem] leading-none font-semibold tracking-tight md:text-[2rem]">{title}</h1>
+          {/* On phones the sticky top bar already shows the title, so the h1
+              stays for screen readers but isn't drawn twice. */}
+          <h1 className="text-[1.75rem] leading-none font-semibold tracking-tight max-md:sr-only md:text-[2rem]">{title}</h1>
           {meta ? <div className="flex flex-wrap items-center gap-2">{meta}</div> : null}
         </div>
         {actions ? (

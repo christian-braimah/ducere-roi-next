@@ -173,7 +173,7 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
                   <button
                     type="button"
                     className="absolute inset-y-0 right-0 flex w-[44px] items-center justify-center rounded-r-lg text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label="Show password"
                     aria-pressed={showPassword}
                     aria-controls="password"
                     onClick={() => setShowPassword((shown) => !shown)}

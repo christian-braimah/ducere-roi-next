@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 export default function NotFound() {
   return (
     <main className="flex min-h-svh flex-col items-center justify-center gap-8 bg-muted p-6 md:p-10">
-      <DucereLogo className="h-8" />
+      <DucereLogo className="h-8" lazy />
       <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-xl bg-card p-8 text-center ring-1 ring-foreground/10">
         <IconTile icon={FileQuestion} tone="brand" size="lg" />
         <div className="flex flex-col gap-2">

@@ -19,6 +19,8 @@ type DateRangePickerProps = {
   range: DateRangeValue
   onRangeChange: (range: DateRangeValue) => void
   className?: string
+  /** While a range loads: the calendar can't be opened. */
+  disabled?: boolean
 }
 
 // Floor for the "All time" preset. NOT an arbitrary round date: the GA4
@@ -40,7 +42,7 @@ function isAllTime(range: DateRangeValue): boolean {
 // Popover + Calendar recipe is used instead. Works in terms of `Date`
 // objects; callers that persist dates as ISO strings (e.g. the metrics
 // API's `from`/`to` query params) convert at the edge.
-export function DateRangePicker({ range, onRangeChange, className }: DateRangePickerProps) {
+export function DateRangePicker({ range, onRangeChange, className, disabled }: DateRangePickerProps) {
   const [open, setOpen] = useState(false)
   // The first day clicked since opening; the second click completes the
   // range, which is passed on (and the popover closes). Until then the
@@ -74,6 +76,7 @@ export function DateRangePicker({ range, onRangeChange, className }: DateRangePi
           <Button
             variant="outline"
             size="sm"
+            disabled={disabled}
             className={cn('justify-start bg-card font-normal shadow-none', className)}
           />
         }
