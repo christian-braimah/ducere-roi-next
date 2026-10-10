@@ -8,7 +8,7 @@ import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
-import { PeriodChip, PeriodPicker, rangeText } from '@/components/PeriodPicker'
+import { PeriodPicker } from '@/components/PeriodPicker'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { queryKeys, useLinkedInImports } from '@/hooks/useApiQueries'
 import { CursorPreviewCard } from '@/components/CursorPreviewCard'
@@ -255,7 +255,6 @@ export default function SocialPage() {
     showDateRangeControls ? (
       <PeriodPicker range={{ from: dateRange.from ?? urlRange.from, to: dateRange.to ?? urlRange.to }} onChange={handleApplyRange} />
     ) : undefined,
-    showDateRangeControls ? <PeriodChip>{rangeText(urlRange)}</PeriodChip> : undefined,
   )
 
   if (projectLoading) {

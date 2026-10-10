@@ -8,7 +8,7 @@ import { CircleAlert, Info } from 'lucide-react'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
-import { PeriodChip, PeriodPicker, rangeText } from '@/components/PeriodPicker'
+import { PeriodPicker } from '@/components/PeriodPicker'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { CHANNEL_STALE_TIME_MS, useAdvertisingInsights, useSyncStatus } from '@/hooks/useApiQueries'
 import { Updating } from '@/components/Updating'
@@ -354,7 +354,6 @@ export default function AdsPage() {
         disabled={status === 'loading' || insightsQuery.isFetching}
       />
     ) : undefined,
-    showDateRangeControls ? <PeriodChip comparedWith={compareLabel}>{rangeText(urlRange)}</PeriodChip> : undefined,
   )
 
   if (projectLoading) {

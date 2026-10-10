@@ -30,19 +30,16 @@ export function routeTitle(pathname: string): string {
 // as non-functional decoration. Pages publish their own title and actions
 // via `usePageHeader`; this component only renders what's published.
 export default function TopBar() {
-  const { title: publishedTitle, actions, meta } = usePageHeaderState()
+  const { title: publishedTitle, actions } = usePageHeaderState()
   const pathname = usePathname() ?? '/'
   const title = publishedTitle || routeTitle(pathname)
 
   return (
     <header className="bg-background pt-4 md:pt-8">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 md:px-6">
-        <div className="flex min-w-0 flex-col gap-2">
-          {/* On phones the sticky top bar already shows the title, so the h1
-              stays for screen readers but isn't drawn twice. */}
-          <h1 className="text-[1.75rem] leading-none font-semibold tracking-tight max-md:sr-only md:text-[2rem]">{title}</h1>
-          {meta ? <div className="flex flex-wrap items-center gap-2">{meta}</div> : null}
-        </div>
+        {/* On phones the sticky top bar already shows the title, so the h1
+            stays for screen readers but isn't drawn twice. */}
+        <h1 className="text-[1.75rem] leading-none font-semibold tracking-tight max-md:sr-only md:text-[2rem]">{title}</h1>
         {actions ? (
           <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-end gap-2 md:w-auto">
             {actions}

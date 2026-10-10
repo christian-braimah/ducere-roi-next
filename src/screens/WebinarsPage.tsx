@@ -5,7 +5,7 @@ import { CircleAlert, ImageOff } from 'lucide-react'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import WebinarBarChart, { type WebinarBarPoint } from '../components/WebinarBarChart'
-import { PeriodChip, PeriodPicker, rangeText } from '@/components/PeriodPicker'
+import { PeriodPicker } from '@/components/PeriodPicker'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { useWebinars } from '@/hooks/useApiQueries'
@@ -208,7 +208,6 @@ export default function WebinarsPage() {
       onChange={handlePeriodChange}
       disabled={loading}
     />,
-    <PeriodChip>{rangeText(urlRange)}</PeriodChip>,
   )
 
   const webinarsInRange = useMemo(

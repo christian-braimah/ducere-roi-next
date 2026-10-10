@@ -1,10 +1,8 @@
 'use client'
 
-import { useMemo, type ReactNode } from 'react'
-import { CalendarRange } from 'lucide-react'
+import { useMemo } from 'react'
 import { DateRangePicker } from '@/components/DateRangePicker'
 import { PeriodSelect } from '@/components/PeriodSelect'
-import { formatDate } from '@/lib/formatDate'
 import type { MonthRange } from '@/lib/monthRange'
 import { cn } from '@/lib/utils'
 
@@ -46,26 +44,5 @@ export function PeriodPicker({
         disabled={disabled}
       />
     </div>
-  )
-}
-
-// "Apr 01 2026 – Sep 30 2026", for a range given as ISO dates.
-export function rangeText(range: MonthRange): string {
-  return `${formatDate(range.from)} – ${formatDate(range.to)}`
-}
-
-// The selected period as a chip under the page title, e.g.
-// "Apr 01 2026 – Sep 30 2026 · vs Q4 2025 – Q1 2026", so what every figure
-// on the page covers is stated once, up top.
-export function PeriodChip({ children, comparedWith }: { children: ReactNode; comparedWith?: string | null }) {
-  return (
-    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-card px-2.5 py-1 text-xs text-muted-foreground ring-1 ring-foreground/10">
-      <CalendarRange className="size-3.5 shrink-0" aria-hidden />
-      <span className="truncate">
-        <span className="sr-only">Showing </span>
-        <span className="font-medium text-foreground">{children}</span>
-        {comparedWith ? <span> · {comparedWith}</span> : null}
-      </span>
-    </span>
   )
 }

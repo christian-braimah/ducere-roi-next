@@ -10,7 +10,7 @@ import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import StatCard from '../components/StatCard'
 import GrowthChart from '../components/GrowthChart'
-import { PeriodChip, PeriodPicker, rangeText } from '@/components/PeriodPicker'
+import { PeriodPicker } from '@/components/PeriodPicker'
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore'
 import { useUrlDateRange } from '@/hooks/useUrlDateRange'
 import { queryKeys, useEmailImport } from '@/hooks/useApiQueries'
@@ -136,7 +136,6 @@ export default function EmailPage() {
     currentProject ? (
       <PeriodPicker range={{ from: dateRange.from ?? urlRange.from, to: dateRange.to ?? urlRange.to }} onChange={handlePeriodChange} />
     ) : undefined,
-    currentProject ? <PeriodChip>{rangeText(urlRange)}</PeriodChip> : undefined,
   )
 
   // Emails sent in the applied period, newest first (the export is sorted).

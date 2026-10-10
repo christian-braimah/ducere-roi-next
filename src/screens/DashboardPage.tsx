@@ -2,7 +2,6 @@
 
 import { PageLoading } from '@/components/PageSkeletons'
 import { StatusPill } from '@/components/StatusPill'
-import { PeriodChip } from '@/components/PeriodPicker'
 import { formatDate } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -240,7 +239,6 @@ export default function DashboardPage() {
         </StatusPill>
       </div>
     ) : undefined,
-    <PeriodChip>{period.kind === 'all' ? 'All time' : (periodChoices.find((o) => o.key === period.key)?.label ?? period.key)}</PeriodChip>,
   )
 
   async function handleCreateProject(event: React.FormEvent) {
