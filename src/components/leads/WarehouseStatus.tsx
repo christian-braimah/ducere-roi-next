@@ -1,6 +1,6 @@
 import { Lock } from 'lucide-react'
+import { StatusPill } from '@/components/StatusPill'
 import type { PortalRecord } from '@/services/overviewService'
-import { Badge } from '@/components/ui/badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 // A status from a lead's Ducere Portal record (the Warehouse Sync of Ducere's
@@ -11,7 +11,7 @@ export function WarehouseStatus({ portal }: { portal: PortalRecord }) {
   return (
     <div className="flex flex-col items-start gap-1">
       <div className="flex flex-col items-start gap-0.5">
-        <span className="text-sm font-medium">{portal.status}</span>
+        <StatusPill tone={portal.status === 'Client' ? 'positive' : 'brand'}>{portal.status}</StatusPill>
         <Tooltip>
           <TooltipTrigger
             render={<span />}
@@ -30,9 +30,9 @@ export function WarehouseStatus({ portal }: { portal: PortalRecord }) {
       {portal.tags.length > 0 ? (
         <div className="flex flex-wrap gap-1" aria-label="Ducere tags">
           {portal.tags.map((tag) => (
-            <Badge key={tag} variant="outline" className="font-normal">
+            <StatusPill key={tag} className="font-normal">
               {tag}
-            </Badge>
+            </StatusPill>
           ))}
         </div>
       ) : null}

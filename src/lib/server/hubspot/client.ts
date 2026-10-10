@@ -15,6 +15,10 @@ export function createHubspotClient() {
   const client = axios.create({
     baseURL: 'https://api.hubapi.com',
     headers: { Authorization: `Bearer ${token}` },
+    // Fail a hung HubSpot request instead of leaving the route waiting
+    // indefinitely. Applies per attempt, so each 429 retry below gets its own
+    // window.
+    timeout: REQUEST_TIMEOUT_MS,
   })
 
   // HubSpot rate-limits per second (the CRM search API especially — verified
@@ -40,3 +44,4 @@ export function createHubspotClient() {
 }
 
 const MAX_RATE_LIMIT_RETRIES = 5
+const REQUEST_TIMEOUT_MS = 15_000

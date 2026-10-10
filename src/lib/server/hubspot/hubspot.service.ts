@@ -35,8 +35,15 @@ function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
-// HubSpot's CRM Search API max page size for /crm/v3/objects/{type}/search.
-const SEARCH_PAGE_LIMIT = 100
+// HubSpot's CRM Search API max page size for /crm/v3/objects/{type}/search:
+// "The maximum number of supported objects per page is 200"
+// (developers.hubspot.com/docs/api-reference/legacy/crm/search-the-crm).
+// The full lead lists page through every result, so the largest page means
+// the fewest sequential requests. (Each query still stops at 10,000 results.)
+const SEARCH_PAGE_LIMIT = 200
+// The social contacts summary reads a single page and lists it in full, so
+// it keeps its page of 100: the breakdown and the response stay as they were.
+const SOCIAL_PAGE_LIMIT = 100
 
 // Fallback grouping label for contacts where HubSpot has no network name on
 // file (hs_analytics_source_data_1 is free text and can be empty/null even
@@ -260,7 +267,7 @@ export async function getSocialContacts({ from, to }: { from?: string; to?: stri
     ],
     properties: ['email', 'firstname', 'lastname', 'hs_analytics_source_data_1', 'createdate', 'lifecyclestage'],
     sorts: [{ propertyName: 'createdate', direction: 'DESCENDING' }],
-    limit: SEARCH_PAGE_LIMIT,
+    limit: SOCIAL_PAGE_LIMIT,
   })
 
   // `total` is HubSpot's true count of ALL matching contacts, independent of
@@ -504,7 +511,7 @@ function toLeads(
     const p = result.properties || {}
     const name = [p.firstname, p.lastname].filter(Boolean).join(' ').trim()
     const phone = p.phone || p.mobilephone || null
-    const lead = isLead({ recordSource: p.ducere_record_source, lifecycleStage: p.lifecyclestage, name, email: p.email, phone })
+    const lead = isLead({ recordSource: p.ducere_record_source, createdBy: p.hs_object_source_label, lifecycleStage: p.lifecyclestage, name, email: p.email, phone })
     if (!lead) return []
     const outcome = outcomes[result.id]
     const details = outcome?.details
@@ -539,7 +546,8 @@ function toLeads(
 // what keeps the result small.
 export async function getLeads(
   { from, to }: { from: string; to: string },
-  warehouse?: WarehouseLookup,
+  // A lookup, or one still being built (callers start it early and share it).
+  warehouse?: WarehouseLookup | Promise<WarehouseLookup>,
 ): Promise<Lead[]> {
   const [outcomes, lookup, results] = await Promise.all([
     leadOutcomesRepo.getAll(),
@@ -652,7 +660,8 @@ async function readContacts(ids: string[]): Promise<ContactResult[]> {
 // loads, so no month lists them), unless it's the other half of a lead.
 export async function getLeadsInProgress(
   { before }: { before: string },
-  warehouse?: WarehouseLookup,
+  // A lookup, or one still being built (callers start it early and share it).
+  warehouse?: WarehouseLookup | Promise<WarehouseLookup>,
 ): Promise<Lead[]> {
   const startMs = Date.parse(`${before}T00:00:00.000Z`)
   const isEarlier = (createdAt: string | null | undefined) => Boolean(createdAt) && Date.parse(createdAt!) < startMs
@@ -745,7 +754,7 @@ function leadKeySet(contacts: ContactResult[]): Set<string> {
   for (const { properties: p = {} } of contacts) {
     const name = [p.firstname, p.lastname].filter(Boolean).join(' ').trim()
     const phone = p.phone || p.mobilephone
-    if (!isLead({ recordSource: p.ducere_record_source, lifecycleStage: p.lifecyclestage, name, email: p.email, phone })) continue
+    if (!isLead({ recordSource: p.ducere_record_source, createdBy: p.hs_object_source_label, lifecycleStage: p.lifecyclestage, name, email: p.email, phone })) continue
     for (const key of contactKeys(p)) keys.add(key)
   }
   return keys
@@ -804,7 +813,11 @@ export async function createLeadContact(input: {
     if (status === 401 || status === 403) {
       throw new AppError(502, 'HubSpot refused to create the contact: the HubSpot key needs permission to write contacts.')
     }
+    // HubSpot's own text is logged, not returned (see AppError.ts).
     const message = (err as { response?: { data?: { message?: string } } }).response?.data?.message
-    throw new AppError(502, `HubSpot could not create the contact${message ? `: ${message}` : ''}`)
+    console.error(`HubSpot contact create failed${status ? ` (HTTP ${status})` : ''}:`, message ?? err)
+    throw new AppError(502, `HubSpot could not create the contact${status ? ` (HTTP ${status})` : ''}`, {
+      upstreamStatus: status,
+    })
   }
 }

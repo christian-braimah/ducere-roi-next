@@ -14,6 +14,7 @@ import { AppError } from '../AppError'
 import * as integrationsRepo from '../firestore/integrations.repo'
 import * as googleAdsService from './googleAds.service'
 import * as googleAnalyticsService from '../google-analytics/googleAnalytics.service'
+import { resolveReportRange } from '../google-analytics/reportRange'
 
 function normalize(name: string): string {
   return name.trim().toLowerCase()
@@ -76,25 +77,31 @@ export async function getAdvertisingInsights(
     throw new AppError(400, 'Google Ads is not configured (missing GOOGLE_ADS_BIGQUERY_DATASET_ID).')
   }
 
-  const { datasetId, campaignStatsTable, campaignTable, searchQueryTable } = await googleAdsService.getDiscoveredTables()
+  // The range, worked out up front (the same default BigQuery's queries
+  // apply: the caller's dates, else the last 28 days) so GA4's sessions can
+  // be read alongside the BigQuery queries rather than after them.
+  const requested = resolveReportRange({ startDate: from, endDate: to })
+  const [{ datasetId, campaignStatsTable, campaignTable, searchQueryTable }, gaIntegration] = await Promise.all([
+    googleAdsService.getDiscoveredTables(),
+    integrationsRepo.getIntegration(uid, 'googleAnalytics'),
+  ])
+  const gaPropertyId = gaIntegration?.connected && gaIntegration.propertyId ? (gaIntegration.propertyId as string) : null
 
-  const [{ range, campaigns }, { searchTerms: rawSearchTerms }, dailySpend, coverage] = await Promise.all([
-    googleAdsService.getCampaignStats(datasetId, campaignStatsTable, campaignTable, { from, to }),
-    googleAdsService.getSearchTerms(datasetId, searchQueryTable, { from, to }),
-    googleAdsService.getDailySpend(datasetId, campaignStatsTable, { from, to }),
+  const [{ range, campaigns }, { searchTerms: rawSearchTerms }, dailySpend, coverage, sessions] = await Promise.all([
+    googleAdsService.getCampaignStats(datasetId, campaignStatsTable, campaignTable, requested),
+    googleAdsService.getSearchTerms(datasetId, searchQueryTable, requested),
+    googleAdsService.getDailySpend(datasetId, campaignStatsTable, requested),
     googleAdsService.getSpendCoverage().catch(() => null),
+    gaPropertyId
+      ? googleAnalyticsService.getSessionsByCampaign(gaPropertyId, { startDate: requested.from, endDate: requested.to })
+      : Promise.resolve(null),
   ])
 
   const staleNoticeParts: string[] = []
 
   const sessionsByCampaign = new Map<string, number>()
-  const gaIntegration = await integrationsRepo.getIntegration(uid, 'googleAnalytics')
-  if (gaIntegration?.connected && gaIntegration.propertyId) {
-    const { byCampaign } = await googleAnalyticsService.getSessionsByCampaign(gaIntegration.propertyId as string, {
-      startDate: range.from,
-      endDate: range.to,
-    })
-    for (const stat of byCampaign) {
+  if (sessions) {
+    for (const stat of sessions.byCampaign) {
       sessionsByCampaign.set(normalize(stat.campaignName), stat.sessions)
     }
   } else {

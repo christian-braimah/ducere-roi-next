@@ -3,7 +3,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/context/AuthContext'
-import { Spinner } from './ui/spinner'
+import { AppShellSkeleton } from './layouts/AppShellSkeleton'
 
 export default function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth()
@@ -15,12 +15,11 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
     }
   }, [loading, router, user])
 
+  // The app's outline, not a blank page with a spinner, until the user is
+  // known; it holds no data. Signed out, it stays while the redirect happens,
+  // and the protected pages (and their requests) never mount.
   if (loading || !user) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        <Spinner className="size-6" />
-      </main>
-    )
+    return <AppShellSkeleton />
   }
 
   return <>{children}</>

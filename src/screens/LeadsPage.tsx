@@ -1,6 +1,9 @@
 'use client'
 
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { Updating } from '@/components/Updating'
+import { PageLoading } from '@/components/PageSkeletons'
+import { StatusPill } from '@/components/StatusPill'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { ArrowRight, CircleAlert } from 'lucide-react'
@@ -15,9 +18,6 @@ import {
   AWAITING_REVIEW,
   IN_PROGRESS_STATUSES,
   NEW_LEAD_STATUSES,
-  OUTCOME_REASONS,
-  STILL_IN_PROGRESS,
-  type LeadOutcome,
 } from '@/lib/leadSources'
 import { toast } from 'sonner'
 import { formatDate, formatMonth } from '@/lib/formatDate'
@@ -25,20 +25,18 @@ import { recentMonthIds, reportingToday } from '@/lib/monthRange'
 import { TRACKING_START_MONTH } from '@/lib/overviewPeriods'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { AddLeadDialog } from '@/components/leads/AddLeadDialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { WarehouseStatus } from '@/components/leads/WarehouseStatus'
+import { asInProgress, LeadStatus, type SaveOutcome } from '@/components/leads/LeadStatus'
 import { LeadFilterBar, type LeadFilter } from '@/components/leads/LeadFilters'
 
 const AWAITING = AWAITING_REVIEW
 
-type SaveOutcome = (lead: MonthLead, outcome: string, reason: string | null) => Promise<void>
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 
 // "2026-09" → "September 2026".
@@ -48,119 +46,6 @@ function monthName(monthId: string): string {
   )
 }
 
-// A row of joined status buttons, the chosen one filled in.
-function StatusButtons({
-  options,
-  selected,
-  disabled,
-  label,
-  onSelect,
-}: {
-  options: readonly string[]
-  selected: string | null
-  disabled: boolean
-  label: string
-  onSelect: (status: string) => void
-}) {
-  return (
-    <div role="group" aria-label={label} className="inline-flex overflow-hidden rounded-md border">
-      {options.map((status) => (
-        <button
-          key={status}
-          type="button"
-          aria-pressed={selected === status}
-          disabled={disabled}
-          onClick={() => onSelect(status)}
-          className={cn(
-            'border-l px-2.5 py-1.5 text-xs whitespace-nowrap transition-colors first:border-l-0 focus-visible:relative focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60',
-            selected === status
-              ? 'bg-foreground font-medium text-background'
-              : 'bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
-          )}
-        >
-          {status}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-// A lead's status: buttons, plus a reason picker for statuses that need one
-// (the status is saved once its reason is chosen). `shownAs` maps a stored
-// status onto these buttons, e.g. Qualified → Still talking for earlier leads.
-function LeadStatus({
-  lead,
-  options,
-  shownAs = (outcome) => outcome,
-  onSave,
-}: {
-  lead: MonthLead
-  options: readonly string[]
-  shownAs?: (outcome: string) => string
-  onSave: SaveOutcome
-}) {
-  const [pending, setPending] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const current = shownAs(lead.outcome)
-  const selected = pending ?? (options.includes(current) ? current : null)
-  const reasons = selected ? OUTCOME_REASONS[selected as LeadOutcome] : undefined
-
-  async function save(outcome: string, reason: string | null) {
-    setSaving(true)
-    try {
-      await onSave(lead, outcome, reason)
-      setPending(null)
-    } catch {
-      // onSave has shown the error and put the row back; a pending reason stays open to retry.
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <div className="flex flex-col items-start gap-2">
-      <StatusButtons
-        options={options}
-        selected={selected}
-        disabled={saving}
-        label={`Status for ${lead.name}`}
-        onSelect={(status) => {
-          if (status === selected) return
-          if (OUTCOME_REASONS[status as LeadOutcome]) setPending(status)
-          else save(status, null)
-        }}
-      />
-      {reasons ? (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>Reason</span>
-          <Select
-            items={reasons.map((r) => ({ value: r, label: r }))}
-            value={selected === lead.outcome ? lead.outcomeReason : null}
-            disabled={saving}
-            onValueChange={(reason) => reason && selected && save(selected, String(reason))}
-          >
-            <SelectTrigger size="sm" className="min-w-52 bg-card" aria-label={`Reason for ${lead.name}`}>
-              <SelectValue placeholder="Choose a reason" />
-            </SelectTrigger>
-            <SelectContent>
-              {reasons.map((r) => (
-                <SelectItem key={r} value={r}>
-                  {r}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {pending ? (
-            <button type="button" className="underline-offset-4 hover:underline" onClick={() => setPending(null)}>
-              Cancel
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {saving ? <Spinner className="size-3" /> : null}
-    </div>
-  )
-}
 
 // Name, with how to reach them underneath.
 function LeadName({ lead }: { lead: MonthLead }) {
@@ -191,8 +76,8 @@ function StatusCell({ lead, children }: { lead: MonthLead; children: ReactNode }
 function OriginHeads() {
   return (
     <>
-      <TableHead>Record Source</TableHead>
-      <TableHead>Traffic Source</TableHead>
+      <TableHead>Record source</TableHead>
+      <TableHead>Traffic source</TableHead>
     </>
   )
 }
@@ -220,7 +105,11 @@ function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutc
       </TableHeader>
       <TableBody>
         {leads.map((lead) => (
-          <TableRow key={lead.id} className={cn(lead.outcome === AWAITING && 'bg-caution/10 hover:bg-caution/15')}>
+          <TableRow
+            key={lead.id}
+            id={`lead-${lead.id}`}
+            className={cn('scroll-mt-24', lead.outcome === AWAITING && 'bg-caution/10 hover:bg-caution/15')}
+          >
             <TableCell className="max-w-64">
               <LeadName lead={lead} />
             </TableCell>
@@ -242,12 +131,10 @@ function NewLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutc
   )
 }
 
-// Qualified (or older In conversation) earlier leads show as Still talking.
-const asInProgress = (outcome: string) => (STILL_IN_PROGRESS.includes(outcome) ? 'Still talking' : outcome)
 
 const recordSourceFilter: LeadFilter = {
   key: 'source',
-  label: 'Record Source',
+  label: 'Record source',
   valueOf: (lead) => [lead.origin.cameInThrough ?? 'Unknown'],
 }
 
@@ -260,7 +147,7 @@ const EARLIER_LEAD_FILTERS: LeadFilter[] = [
   { key: 'advisor', label: 'Advisor', valueOf: (lead) => [advisorOf(lead) ?? 'Not assigned'] },
   {
     key: 'from',
-    label: 'Status From',
+    label: 'Status from',
     valueOf: (lead) => [
       !lead.portal ? 'Set on Leads page' : lead.portal.statusFrom === 'portal' ? 'Ducere Portal' : 'HubSpot Lifecycle',
     ],
@@ -277,12 +164,12 @@ function EarlierLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: Save
           <TableHead>Lead</TableHead>
           <TableHead>Arrived</TableHead>
           <OriginHeads />
-          <TableHead>Where It Stands</TableHead>
+          <TableHead>Where it stands</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {leads.map((lead) => (
-          <TableRow key={lead.id}>
+          <TableRow key={lead.id} id={`lead-${lead.id}`} className="scroll-mt-24">
             <TableCell className="max-w-64">
               <LeadName lead={lead} />
             </TableCell>
@@ -326,17 +213,17 @@ function MonthCosts({ overview }: { overview: Overview }) {
     <div className="flex flex-col gap-6">
       <div className="grid gap-6 sm:grid-cols-3">
         <CostFigure
-          label="Google Ads Spend"
+          label="Google Ads spend"
           value={money(googleAds)}
           helper={inputs.googleAdsFromBigQuery != null ? 'Automatic, from BigQuery' : 'Entered on the Overview'}
         />
         <CostFigure
-          label="LinkedIn Ads Spend"
+          label="LinkedIn Ads spend"
           value={money(inputs.linkedinEntered ? inputs.linkedin : null)}
           helper="Entered on the Overview"
         />
         <CostFigure
-          label="Total Investment"
+          label="Total investment"
           value={money(inputs.investmentEntered ? inputs.investment : null)}
           helper="All-in, entered on the Overview"
         />
@@ -383,6 +270,20 @@ export default function LeadsPage() {
   const loading = leadsQuery.isPending
   const errorMessage = leadsQuery.error ? leadsQuery.error.message || 'Unable to load leads' : null
   const costsError = overviewQuery.error ? overviewQuery.error.message || 'Unable to load costs' : null
+
+  // A link to one lead (#lead-<id>, e.g. from the Overview's review modal):
+  // once the month's leads are shown, scroll to it and highlight it briefly.
+  const hasLeads = Boolean(data)
+  useEffect(() => {
+    if (!hasLeads) return
+    const id = window.location.hash.slice(1)
+    const row = id.startsWith('lead-') ? document.getElementById(id) : null
+    if (!row) return
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    row.classList.add('ring-2', 'ring-primary', 'ring-inset')
+    const timer = window.setTimeout(() => row.classList.remove('ring-2', 'ring-primary', 'ring-inset'), 2500)
+    return () => window.clearTimeout(timer)
+  }, [hasLeads])
 
   // Saves a status: the row changes at once, and is put back with a toast if saving fails.
   const setOutcome = useSetLeadOutcome()
@@ -441,9 +342,9 @@ export default function LeadsPage() {
 
   if (projectLoading) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <Spinner />
-      </main>
+      <PageLoading>
+        <TableSkeleton />
+      </PageLoading>
     )
   }
 
@@ -464,9 +365,9 @@ export default function LeadsPage() {
           Ducere Portal bulk load aren&apos;t new that month, so they appear only among those still in progress.
         </p>
         {awaiting > 0 ? (
-          <Badge variant="outline" className="border-caution/40 text-caution">
+          <StatusPill tone="caution" dot>
             {awaiting} awaiting review
-          </Badge>
+          </StatusPill>
         ) : null}
       </header>
 
@@ -480,7 +381,7 @@ export default function LeadsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>1. {shortLabel} Leads</CardTitle>
+          <CardTitle>1. {shortLabel} leads</CardTitle>
           <CardAction>
             <AddLeadDialog onAdded={handleLeadAdded} />
           </CardAction>
@@ -503,7 +404,7 @@ export default function LeadsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>2. Earlier Leads Still in Progress</CardTitle>
+          <CardTitle>2. Earlier leads still in progress</CardTitle>
           <CardDescription>
             Qualified leads from past months that have not signed or said no, and every current prospect in the
             Ducere Portal. If a lead became a client, mark it here: the win is credited to the month it first arrived.
@@ -524,14 +425,17 @@ export default function LeadsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>3. {shortLabel} Costs</CardTitle>
+          <CardTitle>3. {shortLabel} costs</CardTitle>
           <CardDescription>Google Ads arrives automatically. Everything else is entered on the Overview.</CardDescription>
         </CardHeader>
         <CardContent>
           {overviewQuery.isPending ? (
             <Skeleton className="h-24 w-full" />
           ) : overview ? (
-            <MonthCosts overview={overview} />
+            // The previous month's costs, dimmed, until this month's arrive.
+            <Updating active={overviewQuery.isPlaceholderData}>
+              <MonthCosts overview={overview} />
+            </Updating>
           ) : (
             <p className="text-muted-foreground">Costs unavailable{costsError ? `: ${costsError}` : '.'}</p>
           )}

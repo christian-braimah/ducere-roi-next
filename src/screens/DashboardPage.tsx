@@ -1,14 +1,19 @@
 'use client'
 
+import { PageLoading } from '@/components/PageSkeletons'
+import { StatusPill } from '@/components/StatusPill'
 import { formatDate } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useQueryClient } from '@tanstack/react-query'
-import { invalidateMonthData, useOverview, usePeriodFunnelQuery } from '@/hooks/useApiQueries'
+import { invalidateMonthData, useOverview, usePeriodFunnelQuery, useSyncStatus } from '@/hooks/useApiQueries'
+import { sourceBadge } from '@/lib/sourceBadge'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
 import { usePageHeader } from '../context/PageHeaderContext'
 import { AiOverviewSection } from '@/components/overview/AiOverviewSection'
+import { Updating } from '@/components/Updating'
+import { ReviewLeadsDialog, type ReviewKind } from '@/components/overview/ReviewLeadsDialog'
 import {
   CloseChecklist,
   FromLeadToClient,
@@ -22,6 +27,7 @@ import {
 import {
   defaultPeriod,
   isValidPeriod,
+  LAST_12_MONTHS,
   PERIOD_KINDS,
   periodOptions,
   type OverviewPeriod,
@@ -34,12 +40,6 @@ import {
   unlockPeriod,
   restatePeriod,
 } from '../services/overviewService'
-import {
-  getSocialMetrics,
-  getWebsiteMetrics,
-  type SocialMetrics,
-  type WebsiteMetrics,
-} from '../services/metricsService'
 import { CircleAlert, ChevronDown } from 'lucide-react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -54,7 +54,6 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -69,15 +68,8 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import { monthRangeFromId, reportingToday } from '@/lib/monthRange'
-import { Spinner } from '@/components/ui/spinner'
+import { reportingToday } from '@/lib/monthRange'
 import { Skeleton } from '@/components/ui/skeleton'
-
-type SourceSnapshot<T> = { status: 'loading' | 'loaded' | 'unavailable'; data: T | null; message?: string }
-type ChannelSnapshot = {
-  website: SourceSnapshot<WebsiteMetrics>
-  social: SourceSnapshot<SocialMetrics>
-}
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -92,13 +84,8 @@ function formatCurrency(value: number) {
 const PERIOD_INTROS: Record<PeriodKind, string> = {
   month: 'What the month cost, and which of its leads became clients. Compared with the month before.',
   quarter: 'The quarter at a glance, its leads and cost, and every metric quarter by quarter this year.',
-  year: 'The year so far: totals, leads by month, and every metric quarter by quarter.',
-  all: 'Everything since lead tracking began in September 2026.',
-}
-
-const emptyChannelSnapshot: ChannelSnapshot = {
-  website: { status: 'loading', data: null },
-  social: { status: 'loading', data: null },
+  year: 'The last 12 months or a calendar year: totals, leads by month, and every metric quarter by quarter.',
+  all: 'Everything since the first lead in HubSpot (September 2025).',
 }
 
 function OverviewSkeleton() {
@@ -128,21 +115,18 @@ function OverviewSkeleton() {
   )
 }
 
-function SourceBadge({ snapshot, label }: { snapshot: SourceSnapshot<unknown>; label: string }) {
-  if (snapshot.status === 'loading') {
-    return <Badge variant="secondary">{label}: loading</Badge>
-  }
-  if (snapshot.status === 'loaded') {
-    return <Badge variant="default">{label}: live</Badge>
-  }
-  return <Badge variant="outline">{label}: unavailable</Badge>
+function SourceBadge({ label, provider }: { label: string; provider: 'google-analytics' | 'hubspot' }) {
+  const badge = sourceBadge(label, useSyncStatus(provider))
+  return (
+    <StatusPill tone={badge.tone} dot={badge.dot}>
+      {badge.text}
+    </StatusPill>
+  )
 }
 
 export default function DashboardPage() {
   const { idToken } = useAuth()
   const { currentProject, loading: projectLoading, createProject } = useProject()
-
-  const [channelSnapshot, setChannelSnapshot] = useState<ChannelSnapshot>(emptyChannelSnapshot)
 
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
@@ -155,6 +139,11 @@ export default function DashboardPage() {
   // Which period-lock confirmation dialog is open, if any.
   const [confirming, setConfirming] = useState<'close' | 'unlock' | null>(null)
   const [closing, setClosing] = useState(false)
+  // The Enter costs panel: opened from the close checklist, as well as by hand.
+  const [costsOpen, setCostsOpen] = useState(false)
+  // The review modal, kept here so it stays open while the checklist beside
+  // the AI summary re-renders; `nonce` mounts it afresh each time it opens.
+  const [review, setReview] = useState<{ kind: ReviewKind; nonce: number } | null>(null)
 
   // The period shown, from the URL (?view=quarter&period=2026-Q3); a kind's
   // default period when there's none or it isn't offered.
@@ -172,6 +161,7 @@ export default function DashboardPage() {
   const periodChoices = useMemo(() => periodOptions(period.kind, today), [period.kind, today])
 
   function choosePeriod(next: OverviewPeriod) {
+    setReview(null)
     const params = new URLSearchParams(searchParams.toString())
     params.set('view', next.kind)
     if (next.kind === 'all') params.delete('period')
@@ -187,9 +177,38 @@ export default function DashboardPage() {
   const funnelError = funnelQuery.error ? funnelQuery.error.message || 'Unable to load leads' : null
   const overviewQuery = useOverview(monthId)
   const overview = overviewQuery.data ?? null
-  const status: 'loading' | 'loaded' | 'error' = overviewQuery.isPending ? 'loading' : overviewQuery.isError ? 'error' : 'loaded'
   const errorMessage = overviewQuery.error ? overviewQuery.error.message || 'Unable to load overview' : null
+  // After a period switch, the previous period's figures stay on screen,
+  // dimmed and inert, until the new ones arrive (see components/Updating.tsx).
+  const funnelUpdating = funnelQuery.isPlaceholderData
+  const overviewUpdating = overviewQuery.isPlaceholderData
   const queryClient = useQueryClient()
+
+  // Links from the Alerts page: ?review=awaiting|stale opens the review modal
+  // and ?costs=open the cost panel, once the month's figures are in. The
+  // parameter is then dropped, so a reload doesn't open it again.
+  const reviewParam = searchParams.get('review')
+  const costsParam = searchParams.get('costs')
+  const checklist = funnel?.checklist ?? null
+  const checklistReady = Boolean(checklist) && !funnelUpdating
+  const overviewLoaded = Boolean(overview) && !overviewUpdating
+  useEffect(() => {
+    if (!reviewParam && !costsParam) return
+    if (reviewParam && !checklistReady) return
+    if (costsParam && !overviewLoaded) return
+    // Only when there's something to review (it may have been done since the alert was shown).
+    const pending = reviewParam === 'awaiting' ? checklist?.awaitingLeads : reviewParam === 'stale' ? checklist?.staleLeads : null
+    if (pending && pending.length > 0) setReview({ kind: reviewParam as ReviewKind, nonce: Date.now() })
+    if (costsParam === 'open') {
+      setCostsOpen(true)
+      requestAnimationFrame(() => document.getElementById('enter-costs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    }
+    const params = new URLSearchParams(window.location.search)
+    params.delete('review')
+    params.delete('costs')
+    router.replace(`${window.location.pathname}?${params.toString()}`, { scroll: false })
+  }, [reviewParam, costsParam, checklistReady, checklist, overviewLoaded, router])
+
   // A save changes the month's overview and the funnel's cost.
   const refreshMonth = useCallback(
     (periodId: string) => (currentProject ? invalidateMonthData(queryClient, currentProject.id, periodId) : Promise.resolve()),
@@ -206,52 +225,18 @@ export default function DashboardPage() {
     setGoogleAdsInput(overview.inputs.googleAdsEntered && overview.inputs.googleAdsManual != null ? String(overview.inputs.googleAdsManual) : '')
   }, [overview])
 
-  useEffect(() => {
-    if (!idToken || !currentProject || !overview) return
-
-    let cancelled = false
-    const range = monthRangeFromId(overview.period.id)
-    setChannelSnapshot(emptyChannelSnapshot)
-
-    const settleWebsite = (result: PromiseSettledResult<Awaited<ReturnType<typeof getWebsiteMetrics>>>) =>
-      result.status === 'fulfilled'
-        ? { status: 'loaded' as const, data: result.value.metrics }
-        : {
-            status: 'unavailable' as const,
-            data: null,
-            message: result.reason instanceof Error ? result.reason.message : 'Website data unavailable',
-          }
-    const settleSocial = (result: PromiseSettledResult<Awaited<ReturnType<typeof getSocialMetrics>>>) =>
-      result.status === 'fulfilled'
-        ? { status: 'loaded' as const, data: result.value.metrics }
-        : {
-            status: 'unavailable' as const,
-            data: null,
-            message: result.reason instanceof Error ? result.reason.message : 'Social data unavailable',
-          }
-
-    Promise.allSettled([
-      getWebsiteMetrics(idToken, currentProject.id, range),
-      getSocialMetrics(idToken, currentProject.id, range),
-    ]).then(([websiteResult, socialResult]) => {
-      if (cancelled) return
-      setChannelSnapshot({ website: settleWebsite(websiteResult), social: settleSocial(socialResult) })
-    })
-
-    return () => {
-      cancelled = true
-    }
-  }, [idToken, currentProject, overview])
-
   usePageHeader(
     'Overview',
     overview ? (
       <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5" aria-label="Data source status">
-        <SourceBadge snapshot={channelSnapshot.website} label="GA4" />
-        <SourceBadge snapshot={channelSnapshot.social} label="HubSpot" />
-        <Badge variant={overview.inputs.investmentEntered ? 'secondary' : 'outline'}>
+        <SourceBadge label="GA4" provider="google-analytics" />
+        <SourceBadge label="HubSpot" provider="hubspot" />
+        <StatusPill
+          tone={overview.inputs.investmentEntered ? 'neutral' : 'caution'}
+          className={overviewUpdating ? 'opacity-50' : undefined}
+        >
           {overview.inputs.investmentEntered ? 'Investment: entered' : 'Investment: not entered'}
-        </Badge>
+        </StatusPill>
       </div>
     ) : undefined,
   )
@@ -269,7 +254,8 @@ export default function DashboardPage() {
   }
 
   async function saveField(action: () => Promise<unknown>) {
-    if (!idToken || !currentProject || !overview) return
+    // Never act on the previous period's figures shown while the new ones load.
+    if (!idToken || !currentProject || !overview || overviewUpdating) return
     try {
       await action()
       await refreshMonth(overview.period.id)
@@ -278,9 +264,15 @@ export default function DashboardPage() {
     }
   }
 
+  // The checklist's "Enter costs": opens the cost panel and brings it into view.
+  function openCosts() {
+    setCostsOpen(true)
+    requestAnimationFrame(() => document.getElementById('enter-costs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+
   // The checklist's Close button: closes the month, then refreshes.
   async function handleClose() {
-    if (!idToken || !currentProject || !overview) return
+    if (!idToken || !currentProject || !overview || overviewUpdating) return
     setClosing(true)
     try {
       await closePeriod(idToken, currentProject.id, overview.period.id)
@@ -304,9 +296,9 @@ export default function DashboardPage() {
 
   if (projectLoading) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <Spinner />
-      </main>
+      <PageLoading>
+        <OverviewSkeleton />
+      </PageLoading>
     )
   }
 
@@ -315,7 +307,7 @@ export default function DashboardPage() {
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
         <Card>
           <CardHeader>
-            <CardTitle>Create a Project to Get Started</CardTitle>
+            <CardTitle>Create a project to get started</CardTitle>
             <CardDescription>
               Marketing performance is tracked per project. Create your first project below.
             </CardDescription>
@@ -345,11 +337,11 @@ export default function DashboardPage() {
   const funnelSections = funnelError ? (
     <FunnelError message={funnelError} />
   ) : funnel ? (
-    <>
+    <Updating active={funnelUpdating} className="flex flex-col gap-8">
       <FromLeadToClient funnel={funnel} />
       <WhatItCost funnel={funnel} />
       <LeadsByMonth funnel={funnel} />
-    </>
+    </Updating>
   ) : (
     <FunnelSkeleton />
   )
@@ -357,7 +349,8 @@ export default function DashboardPage() {
   // Cost entry and month close for the chosen month, tucked away: the
   // funnel's cost comes from Google Ads.
   const costPanel = overview ? (
-    <Collapsible>
+    <Updating active={overviewUpdating}>
+    <Collapsible open={costsOpen} onOpenChange={setCostsOpen} id="enter-costs" className="scroll-mt-6">
       <CollapsibleTrigger render={<Button variant="outline" size="sm" className="group w-fit" />}>
         Enter costs for {overview.period.label}
         <ChevronDown data-icon="inline-end" className="transition-transform group-data-[panel-open]:rotate-180" />
@@ -445,7 +438,7 @@ export default function DashboardPage() {
               <FieldLabel>Google Ads spend</FieldLabel>
               <div className="flex h-8 items-center gap-2">
                 <span className="font-medium tabular-nums">{formatCurrency(overview.inputs.googleAdsFromBigQuery)}</span>
-                <Badge variant="secondary">From BigQuery</Badge>
+                <StatusPill tone="positive" dot>From BigQuery</StatusPill>
               </div>
               <FieldDescription>Read automatically for this month.</FieldDescription>
             </Field>
@@ -587,6 +580,7 @@ export default function DashboardPage() {
       </Card>
       </CollapsibleContent>
     </Collapsible>
+    </Updating>
   ) : null
 
   return (
@@ -623,9 +617,9 @@ export default function DashboardPage() {
           <p className="text-sm text-muted-foreground">{PERIOD_INTROS[period.kind]}</p>
         </header>
 
-        {status === 'loading' ? <OverviewSkeleton /> : null}
-
-        {status === 'error' ? (
+        {/* Only the month view uses the month's overview (its costs, lock state and
+            checklist); the other views don't wait for it. */}
+        {period.kind === 'month' && overviewQuery.isError ? (
           <Alert variant="destructive">
             <CircleAlert />
             <AlertTitle>Unable to load overview</AlertTitle>
@@ -633,21 +627,23 @@ export default function DashboardPage() {
           </Alert>
         ) : null}
 
-        {status === 'loaded' && overview && idToken ? (
+        {/* Each section shows as soon as its own data is in (the AI overview,
+            the funnel and the month's costs load in parallel). */}
+        {idToken ? (
           <div className="flex flex-col gap-8">
             {period.kind === 'month' ? (
               <>
                 {/* An open month is the default, so only a closed or restated one is flagged. */}
-                {overview.period.status !== 'open' || overview.period.restated ? (
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                    {overview.period.status !== 'open' ? <Badge variant="secondary">closed {formatDate(overview.period.closedAt)}</Badge> : null}
-                    {overview.period.restated ? <Badge variant="outline">restated</Badge> : null}
+                {overview && (overview.period.status !== 'open' || overview.period.restated) ? (
+                  <Updating active={overviewUpdating} className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    {overview.period.status !== 'open' ? <StatusPill>Closed {formatDate(overview.period.closedAt)}</StatusPill> : null}
+                    {overview.period.restated ? <StatusPill tone="caution">Restated</StatusPill> : null}
                     {overview.period.restated && overview.period.restateReason ? (
                       <span>
                         Restated {formatDate(overview.period.restatedAt)} by {overview.period.restatedBy}: {overview.period.restateReason}
                       </span>
                     ) : null}
-                  </div>
+                  </Updating>
                 ) : null}
                 <AiOverviewSection
                   idToken={idToken}
@@ -655,20 +651,22 @@ export default function DashboardPage() {
                   year={Number(period.key.slice(0, 4))}
                   granularity="month"
                   focus={period.key}
+                  aside={
+                    funnel?.checklist && overview ? (
+                      <Updating active={funnelUpdating || overviewUpdating}>
+                        <CloseChecklist
+                          funnel={funnel}
+                          costsEntered={overview.inputs.investmentEntered}
+                          status={overview.period.status}
+                          closing={closing}
+                          onClose={handleClose}
+                          onEnterCosts={openCosts}
+                          onReview={(kind) => setReview({ kind, nonce: Date.now() })}
+                        />
+                      </Updating>
+                    ) : null
+                  }
                 />
-                {funnel?.checklist ? (
-                  <Card>
-                    <CardContent>
-                      <CloseChecklist
-                        funnel={funnel}
-                        costsEntered={overview.inputs.investmentEntered}
-                        status={overview.period.status}
-                        closing={closing}
-                        onClose={handleClose}
-                      />
-                    </CardContent>
-                  </Card>
-                ) : null}
                 {funnelSections}
                 {costPanel}
               </>
@@ -678,11 +676,16 @@ export default function DashboardPage() {
               </AiOverviewSection>
             ) : (
               <>
-                {funnel ? <PeriodTotals funnel={funnel} /> : null}
+                {funnel ? (
+                  <Updating active={funnelUpdating}>
+                    <PeriodTotals funnel={funnel} />
+                  </Updating>
+                ) : null}
                 <AiOverviewSection
                   idToken={idToken}
                   projectId={currentProject.id}
-                  year={Number((period.kind === 'year' ? period.key : reportingToday()).slice(0, 4))}
+                  // The quarter table shows a calendar year: the chosen one, else this year.
+                  year={Number((period.kind === 'year' && period.key !== LAST_12_MONTHS ? period.key : reportingToday()).slice(0, 4))}
                   show="table"
                 >
                   {funnelSections}
@@ -690,6 +693,17 @@ export default function DashboardPage() {
               </>
             )}
             <FunnelDefinitions />
+            {review && funnel?.checklist && !funnelUpdating ? (
+              <ReviewLeadsDialog
+                key={review.nonce}
+                open
+                onOpenChange={(next) => !next && setReview(null)}
+                kind={review.kind}
+                leads={review.kind === 'awaiting' ? funnel.checklist.awaitingLeads : funnel.checklist.staleLeads}
+                monthKey={funnel.period.key}
+                monthLabel={funnel.period.label}
+              />
+            ) : null}
           </div>
         ) : null}
       </Tabs>

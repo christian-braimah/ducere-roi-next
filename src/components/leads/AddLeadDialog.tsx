@@ -122,7 +122,7 @@ export function AddLeadDialog({ onAdded }: { onAdded: (firstContactDate: string)
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           <DialogHeader>
-            <DialogTitle className="text-lg font-semibold">Add a Lead</DialogTitle>
+            <DialogTitle className="text-lg font-semibold">Add a lead</DialogTitle>
             <DialogDescription>
               For prospects who reached us by phone, email, introduction or in person. Saved to HubSpot, so every
               lead lives in one place.

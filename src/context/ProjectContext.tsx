@@ -51,8 +51,16 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       setLoading(false)
       return
     }
+    // Signed in, token still on its way (see AuthContext): still loading, so
+    // pages show their skeleton rather than "Create a project". Nothing from
+    // a previous user is kept.
+    if (!idToken) {
+      setProjects([])
+      setLoading(true)
+      return
+    }
     refresh()
-  }, [authLoading, user, refresh])
+  }, [authLoading, user, idToken, refresh])
 
   async function createProject(name: string) {
     if (!idToken) return

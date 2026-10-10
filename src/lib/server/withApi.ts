@@ -7,6 +7,8 @@ import { AppError } from './AppError'
 
 type RouteHandler<Context> = (request: NextRequest, context: Context) => Promise<NextResponse>
 
+const GENERIC_MESSAGE = 'Internal server error'
+
 export function withApi<Context = { params: Promise<Record<string, string>> }>(
   handler: RouteHandler<Context>,
 ): RouteHandler<Context> {
@@ -14,14 +16,19 @@ export function withApi<Context = { params: Promise<Record<string, string>> }>(
     try {
       return await handler(request, context)
     } catch (err) {
-      const statusCode = err instanceof AppError ? err.statusCode : 500
-      const message = err instanceof Error ? err.message : 'Internal server error'
+      const isAppError = err instanceof AppError
+      const statusCode = isAppError ? err.statusCode : 500
 
-      if (statusCode >= 500) {
-        // Only log unexpected server errors — expected 4xx AppErrors (bad
-        // input, not found, forbidden) aren't worth the noise.
-        console.error(err)
-      }
+      // Only an AppError's message is ours to show. Anything else (Firestore,
+      // axios, gRPC, a JSON parse error…) can carry internal details, so the
+      // browser gets a generic message and a reference id that matches the
+      // server log line.
+      const message = isAppError ? err.message || GENERIC_MESSAGE : GENERIC_MESSAGE
+
+      // Only log server errors; expected 4xx AppErrors (bad input, not found,
+      // forbidden) aren't worth the noise.
+      const id = statusCode >= 500 ? crypto.randomUUID().slice(0, 8) : null
+      if (id) console.error(`[api error ${id}] ${request.method} ${new URL(request.url).pathname}`, err)
 
       // Stack traces are only ever included outside production, and only
       // for 500s, so a deployed environment never leaks internal file
@@ -32,7 +39,8 @@ export function withApi<Context = { params: Promise<Record<string, string>> }>(
       return NextResponse.json(
         {
           error: {
-            message: message || 'Internal server error',
+            message: id && !isAppError ? `${message} (ref ${id})` : message,
+            ...(id ? { id } : {}),
             ...(includeStack ? { stack: (err as Error).stack } : {}),
           },
         },

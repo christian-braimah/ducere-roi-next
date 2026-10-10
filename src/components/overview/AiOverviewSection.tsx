@@ -19,7 +19,9 @@ import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { Updating } from '@/components/Updating'
 import { QuarterComparison } from './QuarterComparison'
+import { IconTile } from '@/components/IconTile'
 import { shownInOverview } from '@/lib/aiOverview/groups'
 import { Textarea } from '@/components/ui/textarea'
 import type { MetricChange } from '@/lib/aiOverview/types'
@@ -65,6 +67,7 @@ export function AiOverviewSection({
   focus,
   show = 'all',
   children,
+  aside,
 }: {
   idToken: string
   projectId: string
@@ -76,6 +79,8 @@ export function AiOverviewSection({
   show?: 'all' | 'table'
   /** Shown between the AI card and the quarter table. */
   children?: React.ReactNode
+  /** The AI card's right-hand column (see AiOverviewCard). */
+  aside?: React.ReactNode
 }) {
   // Cached per period (see hooks/useApiQueries.ts), so switching back to a
   // period shows its overview at once.
@@ -83,6 +88,7 @@ export function AiOverviewSection({
   const query = useAiOverviewQuery(year, granularity, focus)
   const overview = query.data ?? null
   const error = query.error ? query.error.message || 'Unable to load the AI overview' : null
+  const updating = query.isPlaceholderData
   const [regenerating, setRegenerating] = useState(false)
 
   const handleRegenerate = useCallback(async () => {
@@ -119,21 +125,37 @@ export function AiOverviewSection({
     [queryClient, idToken, projectId, year, granularity, focus],
   )
 
+  // Without the AI card (loading or failed), the side column stands on its own.
+  const asideAlone = aside ? (
+    <Card>
+      <CardContent>{aside}</CardContent>
+    </Card>
+  ) : null
   const card = error ? (
-    <Alert variant="destructive">
-      <CircleAlert />
-      <AlertTitle>Unable to load the AI overview</AlertTitle>
-      <AlertDescription>{error}</AlertDescription>
-    </Alert>
+    <>
+      <Alert variant="destructive">
+        <CircleAlert />
+        <AlertTitle>Unable to load the AI overview</AlertTitle>
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+      {asideAlone}
+    </>
   ) : !overview ? (
-    <AiOverviewSkeleton />
+    <>
+      <AiOverviewSkeleton />
+      {asideAlone}
+    </>
   ) : (
-    <AiOverviewCard
-      overview={overview}
-      regenerating={regenerating}
-      onRegenerate={handleRegenerate}
-      onSaveNotes={handleSaveNotes}
-    />
+    // The previous period's overview, dimmed and inert, until this one's arrives.
+    <Updating active={updating}>
+      <AiOverviewCard
+        overview={overview}
+        regenerating={regenerating}
+        onRegenerate={handleRegenerate}
+        onSaveNotes={handleSaveNotes}
+        aside={aside}
+      />
+    </Updating>
   )
 
   // The sections in between never wait on the AI.
@@ -141,7 +163,11 @@ export function AiOverviewSection({
     <>
       {show === 'all' ? card : null}
       {children}
-      {granularity === 'quarter' && overview ? <QuarterComparison facts={overview.facts} /> : null}
+      {granularity === 'quarter' && overview ? (
+        <Updating active={updating}>
+          <QuarterComparison facts={overview.facts} />
+        </Updating>
+      ) : null}
     </>
   )
 }
@@ -247,6 +273,24 @@ function shortLabel(label: string): string {
 
 type GlanceItem = { key: string; title: string; text: string; change: MetricChange | null }
 
+// Money, counts and percentages in a sentence ("$684", "1,080", "-76%",
+// "+0.4 pts"), so the figures can be skimmed without reading every word.
+// Thousands commas only between digits, so a sentence's own comma isn't bolded.
+const FIGURE = /([−+-]?\$?\d+(?:,\d{3})*(?:\.\d+)?(?:%| pts)?)/g
+
+// A sentence with its figures in bold.
+function Figures({ text }: { text: string }) {
+  return text.split(FIGURE).map((part, i) =>
+    i % 2 === 1 ? (
+      <strong key={i} className="font-semibold text-foreground tabular-nums">
+        {part}
+      </strong>
+    ) : (
+      part
+    ),
+  )
+}
+
 // One point: an arrow for the direction (coloured by whether it's good news,
 // like ChangeBadge), the metric as its title, and the AI's sentence.
 function GlanceList({ items }: { items: GlanceItem[] }) {
@@ -257,14 +301,10 @@ function GlanceList({ items }: { items: GlanceItem[] }) {
         const Icon = direction === 'up' ? ArrowUpRight : direction === 'down' ? ArrowDownRight : ArrowRight
         return (
           <li key={item.key} className="flex gap-3">
-            <Icon
-              aria-hidden
-              className={cn(
-                'mt-0.5 size-4 shrink-0',
-                item.change?.good === true && 'text-positive',
-                item.change?.good === false && 'text-destructive',
-                item.change?.good == null && 'text-muted-foreground',
-              )}
+            <IconTile
+              icon={Icon}
+              size="sm"
+              tone={item.change?.good === true ? 'positive' : item.change?.good === false ? 'negative' : 'neutral'}
             />
             <div className="flex min-w-0 flex-col gap-0.5">
               <p className="font-medium">
@@ -273,7 +313,9 @@ function GlanceList({ items }: { items: GlanceItem[] }) {
                   <span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{item.change.display}</span>
                 ) : null}
               </p>
-              <p className="text-sm text-pretty text-muted-foreground">{item.text}</p>
+              <p className="text-sm text-pretty text-muted-foreground">
+                <Figures text={item.text} />
+              </p>
             </div>
           </li>
         )
@@ -311,11 +353,14 @@ function AiOverviewCard({
   regenerating = false,
   onRegenerate,
   onSaveNotes,
+  aside,
 }: {
   overview: AiOverview
   regenerating?: boolean
   onRegenerate?: () => void
   onSaveNotes: (quarter: string, notes: string) => Promise<void>
+  /** A right-hand column beside the summary, e.g. the month's close checklist. */
+  aside?: React.ReactNode
 }) {
   const { facts, narrative } = overview
   const byKey = new Map(facts.metrics.map((m) => [m.key, m]))
@@ -339,7 +384,7 @@ function AiOverviewCard({
       <CardHeader>
         <CardTitle>
           {shortLabel(facts.focus.label)}
-          {facts.focus.toDate ? ' So Far' : ''} at a Glance
+          {facts.focus.toDate ? ' so far' : ''} at a glance
         </CardTitle>
         <CardAction>
           <Button variant="ghost" size="sm" onClick={onRegenerate} disabled={regenerating || !onRegenerate}>
@@ -348,10 +393,11 @@ function AiOverviewCard({
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        <p className="text-base font-medium text-balance">{narrative.headline}</p>
-        {/* Gains on the left, worth watching on the right; stacked on narrow screens. */}
-        <div className="grid gap-6 md:grid-cols-2 md:gap-10">
+      <CardContent className={cn('flex flex-col gap-6', aside && 'lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-10')}>
+        <div className="flex flex-col gap-6">
+        {/* Gains on the left, worth watching on the right; stacked on narrow
+            screens, and when a side column takes the room. */}
+        <div className={cn('grid gap-6', !aside && 'md:grid-cols-2 md:gap-10')}>
           <GlanceGroup label="Biggest gains" className="text-positive" items={gains} empty={`No clear gains this ${period}.`} />
           <GlanceGroup
             label="Worth watching"
@@ -394,6 +440,8 @@ function AiOverviewCard({
           </div>
         </div>
         ) : null}
+        </div>
+        {aside ? <div className="border-t pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-10">{aside}</div> : null}
       </CardContent>
     </Card>
   )

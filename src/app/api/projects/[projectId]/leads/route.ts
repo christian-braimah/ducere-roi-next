@@ -25,7 +25,9 @@ export const GET = withApi<Context>(async (request: NextRequest, { params }) => 
   if (!hubspotService.isConfigured()) throw new AppError(503, 'HubSpot is not connected')
 
   const range = monthRangeFromId(month)
-  const warehouse = await hubspotService.getWarehouseLookup()
+  // Shared by both lists and started, not awaited, so the lead search runs
+  // alongside the portal search it's built from.
+  const warehouse = hubspotService.getWarehouseLookup()
   const [enquiries, portalLeads, earlier] = await Promise.all([
     hubspotService.getLeads(range, warehouse),
     hubspotService.getPortalLeads(range),

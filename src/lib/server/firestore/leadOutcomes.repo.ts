@@ -76,6 +76,30 @@ export async function setOutcome(
   return { id: snap.id, ...snap.data() } as OutcomeRecord
 }
 
+// Undoes a status change: writes back the status, reason and "last updated"
+// who/when the lead had before (see lib/leadOutcomeRevert.ts), instead of
+// stamping now. Who undid it, and when, is kept alongside for the record.
+export async function revertOutcome(
+  hubspotContactId: string,
+  previous: { outcome: string; reason: string | null; outcomeUpdatedAt: string | null; outcomeUpdatedBy: string | null },
+  revertedBy: string,
+): Promise<OutcomeRecord> {
+  const ref = collection().doc(hubspotContactId)
+  await ref.set(
+    {
+      outcome: previous.outcome,
+      outcomeReason: previous.reason,
+      outcomeUpdatedBy: previous.outcomeUpdatedBy,
+      outcomeUpdatedAt: previous.outcomeUpdatedAt,
+      outcomeRevertedBy: revertedBy,
+      outcomeRevertedAt: new Date().toISOString(),
+    },
+    { merge: true },
+  )
+  const snap = await ref.get()
+  return { id: snap.id, ...snap.data() } as OutcomeRecord
+}
+
 // Records a hand-added lead's details and starting outcome, keyed by the
 // HubSpot contact id it was created as.
 export async function setLeadDetails(

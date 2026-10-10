@@ -14,6 +14,7 @@ import { AppError } from '../AppError'
 import * as integrationsRepo from '../firestore/integrations.repo'
 import { botReason, type BotReason } from './botTraffic'
 import { mergePagesByHost } from './mergePages'
+import { resolveReportRange } from './reportRange'
 import { isServiceAreaCity } from '../qualifiedLead'
 import { bucketKeys, granularityFor, isoWeekStart, reportingToday, type Granularity } from '@/lib/monthRange'
 
@@ -114,12 +115,8 @@ export async function getWebsiteMetrics(
   // ISO dates up front and use the same values for both. Explicit
   // caller-supplied dates are assumed to already be ISO and pass straight
   // through.
-  const today = new Date()
-  const twentyEightDaysAgo = new Date(today)
-  twentyEightDaysAgo.setUTCDate(twentyEightDaysAgo.getUTCDate() - 28)
-
-  const resolvedStartDate = startDate || toIsoDate(twentyEightDaysAgo)
-  const resolvedEndDate = endDate || toIsoDate(today)
+  // (See reportRange.ts; the metrics route resolves the same range up front.)
+  const { from: resolvedStartDate, to: resolvedEndDate } = resolveReportRange({ startDate, endDate })
   const range = { startDate: resolvedStartDate, endDate: resolvedEndDate }
 
   const [summaryReport, pageReport] = await Promise.all([

@@ -1,5 +1,6 @@
 import { apiFetch } from './apiClient'
 import type { PeriodFunnel } from '@/lib/leadFunnel'
+import type { Alerts } from '@/lib/alerts'
 import type { OverviewPeriod } from '@/lib/overviewPeriods'
 
 export type Lead = {
@@ -129,16 +130,19 @@ export async function restatePeriod(idToken: string, projectId: string, periodId
 }
 
 // `reason` is required for Not qualified and Not a lead (see OUTCOME_REASONS).
+// `revert` (Undo) puts back the lead's previous "last updated" who/when
+// instead of stamping now; see lib/leadOutcomeRevert.ts.
 export async function setLeadOutcome(
   idToken: string,
   projectId: string,
   leadId: string,
   outcome: string,
   reason: string | null = null,
+  revert?: { outcomeUpdatedAt: string | null; outcomeUpdatedBy: string | null },
 ) {
   return apiFetch(`/api/projects/${projectId}/overview/leads/${leadId}`, idToken, {
     method: 'PATCH',
-    body: JSON.stringify({ outcome, reason }),
+    body: JSON.stringify(revert ? { outcome, reason, revert } : { outcome, reason }),
   })
 }
 
@@ -213,4 +217,9 @@ export async function getPeriodFunnel(idToken: string, projectId: string, period
 // GET /api/projects/:projectId/leads/awaiting — this month's leads awaiting review.
 export async function getAwaitingCount(idToken: string, projectId: string): Promise<{ month: string; count: number }> {
   return apiFetch<{ month: string; count: number }>(`/api/projects/${projectId}/leads/awaiting`, idToken)
+}
+
+// GET /api/projects/:projectId/alerts — what needs attention (the Alerts page and sidebar count).
+export async function getAlerts(idToken: string, projectId: string): Promise<Alerts> {
+  return apiFetch<Alerts>(`/api/projects/${projectId}/alerts`, idToken)
 }

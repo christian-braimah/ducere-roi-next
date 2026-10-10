@@ -1,5 +1,7 @@
 'use client'
 
+import { PageLoading } from '@/components/PageSkeletons'
+import { StatusPill } from '@/components/StatusPill'
 import { formatDate, formatDateTime } from '@/lib/formatDate'
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useAuth } from '../context/AuthContext'
@@ -26,7 +28,6 @@ import {
 } from '../services/metricsService'
 import { ChevronDown, CircleAlert, TriangleAlert } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import {
@@ -51,7 +52,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from '@/components/ui/skeleton'
 import { compareMetric } from '@/lib/compare'
 import { bucketLabel, comparablePreviousRange, comparisonLabel, comparisonNote, rangeSoFar, type MonthRange } from '@/lib/monthRange'
@@ -207,12 +207,9 @@ function SyncStatusIndicator({ status }: { status: SyncStatus | null }) {
   const isFresh = hoursAgo <= 24
 
   return (
-    <Badge
-      variant={isFresh ? 'default' : 'outline'}
-      title={`GA4 data last synced ${formatDateTime(syncedAt)}`}
-    >
+    <StatusPill tone={isFresh ? 'positive' : 'caution'} dot title={`GA4 data last synced ${formatDateTime(syncedAt)}`}>
       {isFresh ? 'Fresh' : 'Stale'} &middot; synced {formatDate(syncedAt)}
-    </Badge>
+    </StatusPill>
   )
 }
 
@@ -289,7 +286,7 @@ function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Users by City</CardTitle>
+        <CardTitle>Users by city</CardTitle>
         <CardDescription>
           Top cities by active users, and the source most of their visits came from.
           {flagged.length > 0
@@ -330,8 +327,8 @@ function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
             <TableHeader>
               <TableRow>
                 <TableHead>City</TableHead>
-                <TableHead>Active Users</TableHead>
-                <TableHead>Top Source</TableHead>
+                <TableHead>Active users</TableHead>
+                <TableHead>Top source</TableHead>
                 <TableHead>Engaged</TableHead>
                 <TableHead>Traffic</TableHead>
               </TableRow>
@@ -345,9 +342,9 @@ function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
                       <span className="text-muted-foreground">, {city.region}</span>
                     ) : null}
                     {city.inServiceArea ? (
-                      <Badge variant="secondary" className="ml-2">
+                      <StatusPill tone="brand" className="ml-2">
                         Service area
-                      </Badge>
+                      </StatusPill>
                     ) : null}
                   </TableCell>
                   <TableCell>{formatNumber(city.activeUsers)}</TableCell>
@@ -355,13 +352,9 @@ function UsersByCityCard({ cities }: { cities: CityTraffic[] }) {
                   <TableCell>{formatPercent(city.engagementRate)}</TableCell>
                   <TableCell>
                     {city.likelyBot ? (
-                      <Badge
-                        variant="outline"
-                        className="border-caution/40 text-caution"
-                        title={BOT_REASON_LABEL[city.likelyBot]}
-                      >
+                      <StatusPill tone="caution" title={BOT_REASON_LABEL[city.likelyBot]}>
                         Likely bots
-                      </Badge>
+                      </StatusPill>
                     ) : (
                       <span className="text-muted-foreground">People</span>
                     )}
@@ -406,7 +399,7 @@ function BlogPerformanceCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Blog Performance</CardTitle>
+        <CardTitle>Blog performance</CardTitle>
         <CardDescription>
           {posts.length > 0
             ? `${posts.length} ${posts.length === 1 ? 'post' : 'posts'} read: ${formatNumber(totalViews)} views, and ${formatNumber(totalEntrances)} visits that started on a post.`
@@ -422,7 +415,7 @@ function BlogPerformanceCard({
                 <TableHead>Post</TableHead>
                 <TableHead>Views</TableHead>
                 <TableHead>Readers</TableHead>
-                <TableHead title="Average engagement time per reader">Avg. Time</TableHead>
+                <TableHead title="Average engagement time per reader">Avg. time</TableHead>
                 <TableHead title="Visits that started on this post, e.g. from search, email or LinkedIn">Entrances</TableHead>
               </TableRow>
             </TableHeader>
@@ -626,9 +619,9 @@ export default function WebsitePage() {
 
   if (projectLoading) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
-        <Spinner />
-      </main>
+      <PageLoading>
+        <WebsiteMetricsSkeleton />
+      </PageLoading>
     )
   }
 
@@ -637,7 +630,7 @@ export default function WebsitePage() {
       <main className="mx-auto w-full max-w-6xl p-4 md:p-6">
         <Card>
           <CardHeader>
-            <CardTitle>Create a Project to Get Started</CardTitle>
+            <CardTitle>Create a project to get started</CardTitle>
             <CardDescription>
               Website analytics are tracked per project. Create your first project below.
             </CardDescription>
@@ -725,7 +718,7 @@ export default function WebsitePage() {
 
           <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Website summary">
             <StatCard
-              label="Active Users"
+              label="Active users"
               value={formatNumber(metrics.summary.activeUsers)}
               tone="positive"
               comparedWith={compareLabel}
@@ -737,7 +730,7 @@ export default function WebsitePage() {
               )}
             />
             <StatCard
-              label="New Users"
+              label="New users"
               value={formatNumber(metrics.summary.newUsers)}
               tone="positive"
               comparedWith={compareLabel}
@@ -749,14 +742,14 @@ export default function WebsitePage() {
               )}
             />
             <StatCard
-              label="Top Page Views"
+              label="Top page views"
               value={metrics.summary.topPage ? formatNumber(metrics.summary.topPage.views) : '—'}
               helper={metrics.summary.topPage?.pageTitle || 'No page data in range'}
               tone="neutral"
               suppressed={!metrics.summary.topPage}
             />
             <StatCard
-              label="Contact Form Submissions"
+              label="Contact form submissions"
               value={formatNumber(metrics.contactForm.totalSubmissions)}
               helper={
                 metrics.contactForm.unavailableReason
@@ -781,7 +774,7 @@ export default function WebsitePage() {
             {/* User growth over the selected range */}
             <Card>
               <CardHeader>
-                <CardTitle>User Growth</CardTitle>
+                <CardTitle>User growth</CardTitle>
                 <CardDescription>
                   Active and new users, by {metrics.growth.granularity}.
                 </CardDescription>
@@ -822,7 +815,7 @@ export default function WebsitePage() {
             {/* Traffic by channel over time */}
             <Card>
               <CardHeader>
-                <CardTitle>Traffic by Channel</CardTitle>
+                <CardTitle>Traffic by channel</CardTitle>
                 <CardDescription>
                   Sessions by source, by {metrics.channelGrowth.granularity}.
                 </CardDescription>
@@ -868,7 +861,7 @@ export default function WebsitePage() {
 
             <Card>
               <CardHeader>
-                <CardTitle>Contact Form Submissions</CardTitle>
+                <CardTitle>Contact form submissions</CardTitle>
                 <CardDescription>
                   Website contact form, by {metrics.contactForm.granularity}.
                 </CardDescription>
@@ -930,14 +923,14 @@ export default function WebsitePage() {
           {/* Top Pages Table */}
           <Card>
             <CardHeader>
-              <CardTitle>Top Pages &amp; Screens</CardTitle>
+              <CardTitle>Top pages &amp; screens</CardTitle>
               <CardDescription>Views, active users, and events for the current period.</CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Page Title</TableHead>
+                    <TableHead>Page title</TableHead>
                     <TableHead>Views</TableHead>
                     <TableHead>Active</TableHead>
                     <TableHead>Events</TableHead>
@@ -976,7 +969,7 @@ export default function WebsitePage() {
           {metrics.notFoundWarning ? (
             <Alert>
               <TriangleAlert />
-              <AlertTitle>404 Warning: {metrics.notFoundWarning.pageTitle}</AlertTitle>
+              <AlertTitle>404 warning: {metrics.notFoundWarning.pageTitle}</AlertTitle>
               <AlertDescription>{formatNumber(metrics.notFoundWarning.views)} views</AlertDescription>
             </Alert>
           ) : null}

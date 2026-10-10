@@ -6,6 +6,8 @@ import { AppError } from '@/lib/server/AppError'
 import * as integrationsRepo from '@/lib/server/firestore/integrations.repo'
 import * as googleAnalyticsService from '@/lib/server/google-analytics/googleAnalytics.service'
 import * as hubspotService from '@/lib/server/hubspot/hubspot.service'
+import { upstreamReason } from '@/lib/server/upstreamReason'
+import { resolveReportRange } from '@/lib/server/google-analytics/reportRange'
 import { bucketKey, bucketKeys, granularityFor, reportingToday } from '@/lib/monthRange'
 
 type Context = { params: Promise<{ projectId: string }> }
@@ -49,19 +51,22 @@ export const GET = withApi<Context>(async (request, { params }) => {
     const contactFormPromise = hubspotService.isConfigured()
       ? hubspotService
           .getContactFormSubmissions(requestedRange)
-          .catch((error: unknown) => ({
-            range: {
-              from: requestedRange.from ?? '',
-              to: requestedRange.to ?? '',
-            },
-            form: null,
-            totalSubmissions: 0,
-            uniqueContacts: 0,
-            byMonth: [],
-            byDay: [],
-            recentSubmissions: [],
-            unavailableReason: error instanceof Error ? error.message : 'HubSpot form submissions unavailable.',
-          }))
+          .catch((error: unknown) => {
+            console.error('Website metrics: HubSpot form submissions failed', error)
+            return {
+              range: {
+                from: requestedRange.from ?? '',
+                to: requestedRange.to ?? '',
+              },
+              form: null,
+              totalSubmissions: 0,
+              uniqueContacts: 0,
+              byMonth: [],
+              byDay: [],
+              recentSubmissions: [],
+              unavailableReason: `HubSpot form submissions unavailable: ${upstreamReason(error)}.`,
+            }
+          })
       : Promise.resolve({
           range: {
             from: requestedRange.from ?? '',
@@ -77,31 +82,28 @@ export const GET = withApi<Context>(async (request, { params }) => {
         })
 
     const propertyId = integration.propertyId as string
-    const metricsPromise = googleAnalyticsService.getWebsiteMetrics(propertyId, {
-      startDate: requestedRange.from,
-      endDate: requestedRange.to,
+    // The range every report covers, worked out up front (the summary would
+    // resolve the same one) so all the GA4 reports run at once rather than
+    // the city, chart and blog reports waiting for the summary first.
+    const range = resolveReportRange({ startDate: requestedRange.from, endDate: requestedRange.to })
+    const gaRange = { startDate: range.from, endDate: range.to }
+    const metricsPromise = googleAnalyticsService.getWebsiteMetrics(propertyId, gaRange)
+    // A failure here only hides the city card rather than failing the whole page.
+    // 100 cities, so the page's filters still have a full list to show.
+    const citiesPromise = googleAnalyticsService.getUsersByCity(propertyId, gaRange, 100).catch((err: unknown) => {
+      console.error('Website metrics: users by city failed', err instanceof Error ? err.message : err)
+      return null
     })
-    // Same range the summary resolved to. A failure here only hides the
-    // city card rather than failing the whole page.
-    const citiesPromise = metricsPromise.then(({ range }) =>
-      // 100 cities, so the page's filters still have a full list to show.
-      googleAnalyticsService.getUsersByCity(propertyId, { startDate: range.from, endDate: range.to }, 100).catch((err: unknown) => {
-        console.error('Website metrics: users by city failed', err instanceof Error ? err.message : err)
-        return null
-      }),
-    )
     // The charts cover the same range as the summary, one point per day,
     // week or month depending on its length.
-    const growthPromise = metricsPromise.then(({ range }) => googleAnalyticsService.getWebsiteGrowth(propertyId, range))
-    const channelPromise = metricsPromise.then(({ range }) => googleAnalyticsService.getTrafficByChannel(propertyId, range))
+    const growthPromise = googleAnalyticsService.getWebsiteGrowth(propertyId, range)
+    const channelPromise = googleAnalyticsService.getTrafficByChannel(propertyId, range)
     // Blog posts for the same range. Like the city card, a failure only
     // hides the blog section.
-    const blogsPromise = metricsPromise.then(({ range }) =>
-      googleAnalyticsService.getBlogPerformance(propertyId, { startDate: range.from, endDate: range.to }).catch((err: unknown) => {
-        console.error('Website metrics: blog performance failed', err instanceof Error ? err.message : err)
-        return null
-      }),
-    )
+    const blogsPromise = googleAnalyticsService.getBlogPerformance(propertyId, gaRange).catch((err: unknown) => {
+      console.error('Website metrics: blog performance failed', err instanceof Error ? err.message : err)
+      return null
+    })
     const [metrics, usersByCity, growth, channelGrowth, contactFormResult, blogs] = await Promise.all([
       metricsPromise,
       citiesPromise,
