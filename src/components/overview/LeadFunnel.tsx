@@ -577,12 +577,12 @@ export function CloseChecklist({
 }
 
 const DEFINITIONS: [string, string][] = [
-  ['Lead', 'any inbound enquiry with a name and an email or phone number, counted automatically from HubSpot. Ducere Portal records, imported lists and entries marked "Not a lead" are left out.'],
-  ['Source', 'Google Ads when an ad brought them in; otherwise Form (the website form), Zoom (webinar registration) or Other (n8n, added by hand, imports).'],
-  ['Qualified', 'marked Qualified or Became client on the Leads page, or a Prospect or Client in the Ducere Portal. The written standard is Rick’s to define, e.g. investable assets and fit.'],
-  ['Became client', 'signed an advisory agreement: marked on the Leads page or a Client in the Ducere Portal, credited to the month the lead first arrived.'],
-  ['Cost', 'Google Ads spend in the period, divided by the leads Google Ads brought in.'],
-  ['Periods', 'every period uses the same rules, so a quarter always equals the sum of its months. Leads go back to September 2025; advisor review began September 2026, so qualified and clients are only compared between reviewed periods.'],
+  ['Lead', 'a new enquiry from HubSpot with a name and an email or phone number.'],
+  ['Source', 'Google Ads, Form, Zoom webinar or Other.'],
+  ['Qualified', 'marked Qualified on the Leads page, or a Prospect in the Ducere Portal.'],
+  ['Became client', 'signed an advisory agreement, counted in the month the lead arrived.'],
+  ['Cost per lead', 'Google Ads spend divided by Google Ads leads.'],
+  ['Periods', 'leads go back to September 2025; qualified and client numbers start September 2026.'],
 ]
 
 // What the funnel's terms mean, shown at the foot of the Overview.
