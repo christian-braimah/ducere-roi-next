@@ -148,8 +148,6 @@ export async function setLeadOutcome(
 
 export type PortalRecord = {
   status: string
-  /** Confirmed by the portal's tags, or HubSpot's Lifecycle Stage alone. */
-  statusFrom: 'portal' | 'lifecycle'
   advisor: string | null
   tags: string[]
   syncedAt: string | null
