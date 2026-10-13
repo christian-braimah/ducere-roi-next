@@ -123,7 +123,9 @@ const EARLIER_LEAD_FILTERS: LeadFilter[] = [
   {
     key: 'from',
     label: 'Status from',
-    valueOf: (lead) => [lead.portal ? 'Ducere Portal' : 'Set on Leads page'],
+    valueOf: (lead) => [
+      !lead.portal ? 'Set on Leads page' : lead.portal.statusFrom === 'portal' ? 'Ducere Portal' : 'HubSpot Lifecycle',
+    ],
   },
   recordSourceFilter,
   { key: 'tags', label: 'Tags', valueOf: (lead) => lead.portal?.tags ?? [] },

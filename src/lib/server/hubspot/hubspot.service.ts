@@ -391,25 +391,27 @@ const SERVICE_TAGS = ['ima + idm', 'alternatives', 'idm only', '55ip']
 type PortalProperties = Record<string, string | null | undefined>
 
 const hasProspectTag = (p: PortalProperties) => splitTags(p.ducere_tags).some((tag) => tag.toLowerCase() === 'prospect')
-const hasServiceTag = (p: PortalProperties) => splitTags(p.ducere_tags).some((tag) => SERVICE_TAGS.includes(tag.toLowerCase()))
 
-// A synced record's stage, from the portal's own tags (the portal is the
-// source of truth): 'customer' (Client) with a service tag, 'lead'
-// (Prospect) tagged "prospect". HubSpot's Lifecycle Stage alone doesn't
-// count, so a record with neither tag is null and is left out everywhere.
+// A synced record's stage: 'customer' (Client) or 'lead' (Prospect) by
+// HubSpot's Lifecycle Stage, or 'lead' when the portal tags it "prospect"
+// whatever the Lifecycle Stage says. Null when it's neither.
 function portalStage(p: PortalProperties): 'lead' | 'customer' | null {
-  if (hasServiceTag(p)) return 'customer'
-  if (hasProspectTag(p)) return 'lead'
+  if (p.lifecyclestage === 'customer') return 'customer'
+  if (p.lifecyclestage === 'lead' || hasProspectTag(p)) return 'lead'
   return null
 }
 
-// What a synced record says. Only tag-confirmed records reach here (see
-// portalStage), so the status is always the portal's.
+// What a synced record says. The status is confirmed by the portal when its
+// tags agree (tagged "prospect", or a Client with a service tag); otherwise
+// it rests on HubSpot's Lifecycle Stage alone.
 function portalRecord(p: PortalProperties, matchedOn: PortalRecord['matchedOn']): PortalRecord {
   const status = PORTAL_LABELS[portalStage(p) ?? '']
   const tags = splitTags(p.ducere_tags)
+  const lower = tags.map((tag) => tag.toLowerCase())
+  const confirmed = status === 'Prospect' ? hasProspectTag(p) : lower.some((tag) => SERVICE_TAGS.includes(tag))
   return {
     status,
+    statusFrom: confirmed ? 'portal' : 'lifecycle',
     advisor: advisorName(p.ducere_advisor),
     tags,
     syncedAt: p.ducere_synced_at || null,
@@ -422,6 +424,8 @@ type MatchFields = { email?: string | null; phone?: string | null; name?: string
 export type PortalRecord = {
   /** The portal's status: Prospect or Client. */
   status: string
+  /** Confirmed by the portal's tags, or HubSpot's Lifecycle Stage alone. */
+  statusFrom: 'portal' | 'lifecycle'
   advisor: string | null
   /** Ducere tags, e.g. "IMA + IDM". */
   tags: string[]
@@ -461,7 +465,7 @@ export async function getWarehouseLookup(): Promise<WarehouseLookup> {
     // Became client outranks Qualified when two records share a key.
     if (key && byKey.get(key)?.status !== 'Became client') byKey.set(key, match)
   }
-  // Every synced record the portal's tags give a status (see portalStage).
+  // Every synced record: a "prospect" tag counts whatever the Lifecycle Stage.
   for (const { properties: p = {} } of await allPortalRecords()) {
     const stage = portalStage(p)
     if (!stage) continue
@@ -678,10 +682,11 @@ export async function getLeadsInProgress(
     .filter((lead) => isEarlier(lead.createdAt))
 
   // A person can have two synced records (e.g. "member" and "crm_person"):
-  // show them once.
+  // keep the one the portal's tags confirm.
   const seen = leadKeySet(leadContacts)
   const prospects = portalRecords
     .filter(({ properties: p = {} }) => isPortalPerson(p) && portalStage(p) === 'lead')
+    .sort((a, b) => Number(hasProspectTag(b.properties ?? {})) - Number(hasProspectTag(a.properties ?? {})))
     .filter((r) => {
       if (matchesAny(r, seen)) return false
       for (const key of contactKeys(r.properties ?? {})) seen.add(key)
