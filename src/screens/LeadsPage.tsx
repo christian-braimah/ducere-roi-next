@@ -320,8 +320,8 @@ export default function LeadsPage() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-sm text-muted-foreground">
           Every new enquiry from HubSpot for the month and every prospect or client added in the Ducere Portal,
-          earlier leads and Ducere Portal prospects still in progress, and the month&apos;s costs. Records from a
-          Ducere Portal bulk load aren&apos;t new that month, so they appear only among those still in progress.
+          leads from earlier months still in progress, and the month&apos;s costs. Records from a Ducere Portal bulk
+          load aren&apos;t new that month, so they aren&apos;t listed.
         </p>
         {awaiting > 0 ? (
           <StatusPill tone="caution" dot>
@@ -365,8 +365,8 @@ export default function LeadsPage() {
         <CardHeader>
           <CardTitle>2. Earlier leads still in progress</CardTitle>
           <CardDescription>
-            Qualified leads from past months that have not signed or said no, and every current prospect in the
-            Ducere Portal. If a lead became a client, mark it here: the win is credited to the month it first arrived.
+            Leads from earlier months, since September 2026, that are still in progress. If a lead became a client,
+            mark it here: the win is credited to the month it first arrived.
           </CardDescription>
         </CardHeader>
         <CardContent>

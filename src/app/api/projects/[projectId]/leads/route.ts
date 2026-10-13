@@ -13,8 +13,8 @@ type Context = { params: Promise<{ projectId: string }> }
 
 // GET /api/projects/:projectId/leads?month=YYYY-MM — the Leads page: every
 // lead that arrived in the month (see isLead), prospects and clients added in
-// the Ducere Portal that month (see getPortalLeads), and earlier leads still
-// in conversation. Display only for now; outcomes are still set on the Overview.
+// the Ducere Portal that month (see getPortalLeads), and leads from earlier
+// months since September 2026 still in progress (see getLeadsInProgress). Display only for now; outcomes are still set on the Overview.
 export const GET = withApi<Context>(async (request: NextRequest, { params }) => {
   const { uid } = await requireAuth(request)
   const { projectId } = await params

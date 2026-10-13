@@ -9,6 +9,7 @@ import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
 import { isLead } from '@/lib/server/qualifiedLead'
 import { leadSourceFromHubspot, STILL_IN_PROGRESS, type LeadSource } from '@/lib/leadSources'
 import { reportingToday } from '@/lib/monthRange'
+import { TRACKING_START } from '@/lib/overviewPeriods'
 import { leadOrigin, type LeadOrigin } from '@/lib/leadOrigin'
 
 // Whether the account-wide HubSpot connection is usable — checked by the
@@ -651,50 +652,25 @@ async function readContacts(ids: string[]): Promise<ContactResult[]> {
   return results
 }
 
-// Leads still in the pipeline (Qualified, Still talking, or the older In
-// conversation) that arrived before `before` (YYYY-MM-DD): the Leads page's
-// earlier leads still in progress. Those marked here are read by id, since an
-// outcome can belong to a lead from any month; those qualified by the
-// Warehouse Sync are found among every earlier lead. Every Ducere Portal
-// prospect created before the month is added too (most arrived in bulk
-// loads, so no month lists them), unless it's the other half of a lead.
+// The Leads page's earlier leads still in progress: the leads listed in
+// each earlier month since tracking began (September 2026), up to the month
+// before `before` (YYYY-MM-DD), that are still in the pipeline (Qualified,
+// Still talking, or the older In conversation). So December shows those
+// from September, October and November; September, the first month, none.
 export async function getLeadsInProgress(
   { before }: { before: string },
   // A lookup, or one still being built (callers start it early and share it).
   warehouse?: WarehouseLookup | Promise<WarehouseLookup>,
 ): Promise<Lead[]> {
-  const startMs = Date.parse(`${before}T00:00:00.000Z`)
-  const isEarlier = (createdAt: string | null | undefined) => Boolean(createdAt) && Date.parse(createdAt!) < startMs
-  const [outcomes, lookup, leadContacts, portalRecords] = await Promise.all([
-    leadOutcomesRepo.getAll(),
-    warehouse ?? getWarehouseLookup(),
-    allLeadContacts(),
-    allPortalRecords().then((records) => records.filter((r) => isEarlier(r.properties?.createdate))),
-  ])
-  const earlierContacts = leadContacts.filter((r) => isEarlier(r.properties?.createdate))
-  const fetched = new Set(earlierContacts.map((r) => r.id))
-  const markedIds = Object.values(outcomes)
-    .filter((o) => STILL_IN_PROGRESS.includes(o.outcome) && !fetched.has(o.id))
-    .map((o) => o.id)
-  const results = [...earlierContacts, ...(markedIds.length > 0 ? await readContacts(markedIds) : [])]
-  const leads = toLeads(results, outcomes, lookup)
+  if (before <= TRACKING_START) return []
+  const dayBefore = new Date(Date.parse(`${before}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10)
+  const range = { from: TRACKING_START, to: dayBefore }
+  // The same two lists each of those months showed: its enquiries, and the
+  // prospects and clients added in the Ducere Portal that month.
+  const [enquiries, portalLeads] = await Promise.all([getLeads(range, warehouse), getPortalLeads(range)])
+  return [...enquiries, ...portalLeads]
     .filter((lead) => STILL_IN_PROGRESS.includes(lead.outcome))
-    .filter((lead) => isEarlier(lead.createdAt))
-
-  // A person can have two synced records (e.g. "member" and "crm_person"):
-  // keep the one the portal's tags confirm.
-  const seen = leadKeySet(leadContacts)
-  const prospects = portalRecords
-    .filter(({ properties: p = {} }) => isPortalPerson(p) && portalStage(p) === 'lead')
-    .sort((a, b) => Number(hasProspectTag(b.properties ?? {})) - Number(hasProspectTag(a.properties ?? {})))
-    .filter((r) => {
-      if (matchesAny(r, seen)) return false
-      for (const key of contactKeys(r.properties ?? {})) seen.add(key)
-      return true
-    })
-    .map(toPortalLead)
-
-  return [...leads, ...prospects].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
 }
 
 // A day the Ducere Portal created at least this many HubSpot records was a
