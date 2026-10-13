@@ -131,10 +131,14 @@ const EARLIER_LEAD_FILTERS: LeadFilter[] = [
   { key: 'tags', label: 'Tags', valueOf: (lead) => lead.portal?.tags ?? [] },
 ]
 
+// A lead nobody has reviewed yet gets the new-lead statuses (and the
+// awaiting tint); one already qualified moves on with the follow-up ones.
 function EarlierLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: SaveOutcome }) {
   const columns = leadColumns('Where it stands', (lead) =>
     lead.portal ? (
       <WarehouseStatus portal={lead.portal} />
+    ) : lead.outcome === AWAITING ? (
+      <LeadStatus lead={lead} options={NEW_LEAD_STATUSES} onSave={onSave} />
     ) : (
       <LeadStatus lead={lead} options={IN_PROGRESS_STATUSES} shownAs={asInProgress} onSave={onSave} />
     ),
@@ -145,7 +149,7 @@ function EarlierLeadsTable({ leads, onSave }: { leads: MonthLead[]; onSave: Save
       columns={columns}
       rows={leads}
       rowKey={(lead) => lead.id}
-      rowProps={(lead) => ({ id: `lead-${lead.id}`, className: 'scroll-mt-24' })}
+      rowProps={awaitingRowProps}
     />
   )
 }
@@ -365,8 +369,8 @@ export default function LeadsPage() {
         <CardHeader>
           <CardTitle>2. Earlier leads still in progress</CardTitle>
           <CardDescription>
-            Leads from earlier months, since September 2026, that are still in progress. If a lead became a client,
-            mark it here: the win is credited to the month it first arrived.
+            Leads from earlier months, since September 2026, that are still in progress or haven&apos;t been reviewed
+            yet. If a lead became a client, mark it here: the win is credited to the month it first arrived.
           </CardDescription>
         </CardHeader>
         <CardContent>

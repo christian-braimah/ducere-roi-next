@@ -7,7 +7,7 @@ import { createHubspotClient } from './client'
 import { AppError } from '../AppError'
 import * as leadOutcomesRepo from '../firestore/leadOutcomes.repo'
 import { isLead } from '@/lib/server/qualifiedLead'
-import { leadSourceFromHubspot, STILL_IN_PROGRESS, type LeadSource } from '@/lib/leadSources'
+import { AWAITING_REVIEW, leadSourceFromHubspot, STILL_IN_PROGRESS, type LeadSource } from '@/lib/leadSources'
 import { reportingToday } from '@/lib/monthRange'
 import { TRACKING_START } from '@/lib/overviewPeriods'
 import { leadOrigin, type LeadOrigin } from '@/lib/leadOrigin'
@@ -654,8 +654,9 @@ async function readContacts(ids: string[]): Promise<ContactResult[]> {
 
 // The Leads page's earlier leads still in progress: the leads listed in
 // each earlier month since tracking began (September 2026), up to the month
-// before `before` (YYYY-MM-DD), that are still in the pipeline (Qualified,
-// Still talking, or the older In conversation). So December shows those
+// before `before` (YYYY-MM-DD), that are still open: not yet reviewed, or
+// still in the pipeline (Qualified, Still talking, or the older In
+// conversation). So December shows those
 // from September, October and November; September, the first month, none.
 export async function getLeadsInProgress(
   { before }: { before: string },
@@ -669,7 +670,7 @@ export async function getLeadsInProgress(
   // prospects and clients added in the Ducere Portal that month.
   const [enquiries, portalLeads] = await Promise.all([getLeads(range, warehouse), getPortalLeads(range)])
   return [...enquiries, ...portalLeads]
-    .filter((lead) => STILL_IN_PROGRESS.includes(lead.outcome))
+    .filter((lead) => lead.outcome === AWAITING_REVIEW || STILL_IN_PROGRESS.includes(lead.outcome))
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
 }
 
