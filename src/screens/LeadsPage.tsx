@@ -323,9 +323,7 @@ export default function LeadsPage() {
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Every new enquiry from HubSpot for the month and every prospect or client added in the Ducere Portal,
-          leads from earlier months still in progress, and the month&apos;s costs. Records from a Ducere Portal bulk
-          load aren&apos;t new that month, so they aren&apos;t listed.
+          This month&apos;s new leads, earlier leads still in progress, and the month&apos;s costs.
         </p>
         {awaiting > 0 ? (
           <StatusPill tone="caution" dot>
