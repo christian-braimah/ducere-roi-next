@@ -12,9 +12,17 @@ import * as XLSX from 'xlsx'
 import { AppError } from '../AppError'
 
 export type LinkedInDailyRow = { date: string; [key: string]: unknown }
+
+// Where a stored import came from: a .xls a person uploaded, or a live
+// Community Management API sync (linkedin/sync.service.ts) writing the same
+// shape into the same doc. Optional because docs written before the API
+// sync existed have no marker; absent means 'upload'.
+export type ImportSource = 'upload' | 'api'
+
 export type LinkedInBreakdownRow = { label: string; count: number }
 
 export type FollowersImport = {
+  source?: ImportSource
   kind: 'followers'
   uploadedAt: string
   daily: LinkedInDailyRow[]
@@ -22,6 +30,7 @@ export type FollowersImport = {
 }
 
 export type ContentImport = {
+  source?: ImportSource
   kind: 'content'
   uploadedAt: string
   daily: LinkedInDailyRow[]
@@ -29,6 +38,7 @@ export type ContentImport = {
 }
 
 export type VisitorsImport = {
+  source?: ImportSource
   kind: 'visitors'
   uploadedAt: string
   daily: LinkedInDailyRow[]
@@ -129,6 +139,7 @@ function parseFollowers(workbook: XLSX.WorkBook): FollowersImport {
 
   return {
     kind: 'followers',
+    source: 'upload',
     uploadedAt: new Date().toISOString(),
     daily: parseDailyTable(workbook.Sheets['New followers'], 0),
     breakdowns,
@@ -144,6 +155,7 @@ function parseVisitors(workbook: XLSX.WorkBook): VisitorsImport {
 
   return {
     kind: 'visitors',
+    source: 'upload',
     uploadedAt: new Date().toISOString(),
     daily: parseDailyTable(workbook.Sheets['Visitor metrics'], 0),
     breakdowns,
@@ -160,7 +172,7 @@ function parseContent(workbook: XLSX.WorkBook): ContentImport {
     createdDate: toIsoDate(post.createdDate) ?? (post.createdDate != null ? String(post.createdDate) : null),
   }))
 
-  return { kind: 'content', uploadedAt: new Date().toISOString(), daily, posts }
+  return { kind: 'content', source: 'upload', uploadedAt: new Date().toISOString(), daily, posts }
 }
 
 function parseCompetitors(workbook: XLSX.WorkBook): CompetitorsImport {

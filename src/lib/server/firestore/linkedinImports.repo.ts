@@ -1,6 +1,7 @@
-// Firestore storage for the manually-uploaded LinkedIn Page Analytics
-// exports (see lib/server/linkedin/parseImport.ts) — a stopgap while the
-// LinkedIn API app is pending review. One doc per project per import kind
+// Firestore storage for LinkedIn Page Analytics, written both by a live
+// Community Management API sync (lib/server/linkedin/sync.service.ts) and
+// by the manual .xls upload (lib/server/linkedin/parseImport.ts) that
+// remains the fallback. One doc per project per import kind
 // (followers/content/visitors/competitors), fully replaced by `.set()` on
 // every re-upload rather than merged or appended, since each export is a
 // complete snapshot of "everything as of this download," not a delta.

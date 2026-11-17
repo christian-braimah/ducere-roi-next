@@ -19,8 +19,14 @@ type Env = {
   zoomClientId: string
   zoomClientSecret: string
   webflowApiToken: string
+  linkedinClientId: string
+  linkedinClientSecret: string
+  linkedinOrganizationId: string
+  linkedinApiVersion: string
+  linkedinScopes: string[]
   workspaceProjectId: string
   ga4PropertyId: string
+  cronSecret: string
 }
 
 // Load-bearing for the whole API (Firebase project ID for Admin SDK init) —
@@ -99,6 +105,34 @@ export function getEnv(): Env {
     // collection on the Webinars page. Not in `required`: webflow/client.ts
     // throws a clear error when it's missing.
     webflowApiToken: process.env.WEBFLOW_API_TOKEN || '',
+    // LinkedIn developer app (Community Management API product). Only the
+    // app's own client id/secret live here — the access token itself is a
+    // member token minted by a Page admin through OAuth and stored per
+    // workspace in firestore/linkedinAuth.repo.ts, because LinkedIn has no
+    // account-wide server credential for Page analytics. Not in `required`:
+    // linkedin/client.ts throws a clear error when they're missing.
+    linkedinClientId: process.env.LINKEDIN_CLIENT_ID || '',
+    linkedinClientSecret: process.env.LINKEDIN_CLIENT_SECRET || '',
+    // The numeric id of the Ducere Wealth LinkedIn Page the app reads.
+    linkedinOrganizationId: process.env.LINKEDIN_ORGANIZATION_ID || '',
+    // LinkedIn's versioned REST API pins the response shape to a YYYYMM
+    // version, sent on every request. Versions are supported for about a
+    // year, so this is bumped deliberately rather than tracking "latest" —
+    // a silent bump is how field names change underneath you.
+    linkedinApiVersion: process.env.LINKEDIN_API_VERSION || '202610',
+    // Optional override for the OAuth scopes requested at the consent
+    // screen (comma-separated). Which names an app may request depends on
+    // its LinkedIn product and tier, and one wrong name fails the whole
+    // flow — see linkedin/client.ts for the default.
+    linkedinScopes: (process.env.LINKEDIN_SCOPES || '')
+      .split(',')
+      .map((scope) => scope.trim())
+      .filter(Boolean),
+    // Shared secret the scheduler presents to api/cron/* as a bearer token.
+    // A scheduled run has no signed-in user, so this is the only thing
+    // standing between the job and the open internet; unset, those routes
+    // refuse to run at all rather than defaulting to open.
+    cronSecret: process.env.CRON_SECRET || '',
   })
 
   return cached

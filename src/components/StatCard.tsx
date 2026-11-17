@@ -20,9 +20,9 @@ type StatCardProps = {
    */
   suppressed?: boolean
   /**
-   * Change against the previous period. Omit it for figures that are never
-   * compared; null (a comparison was expected but there isn't one) shows a
-   * quiet "No comparison" line, so a missing badge isn't a mystery.
+   * Change against the previous period. Null or omitted simply shows no
+   * badge: a tile with nothing to compare against reads better bare than
+   * carrying a line that only restates the absence.
    */
   change?: MetricChange | null
   /** What `change` is measured against, shown beside it, e.g. "vs Q2 2026". */
@@ -81,15 +81,13 @@ export default function StatCard({
       >
         {suppressed ? '—' : value}
       </p>
-      {helper || change !== undefined ? (
+      {helper || change ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           {change ? (
             <span className="flex items-center gap-1.5">
               <ChangeBadge change={change} />
               {comparedWith ? <span className="whitespace-nowrap text-muted-foreground">{comparedWith}</span> : null}
             </span>
-          ) : change === null ? (
-            <span className="text-muted-foreground">No comparison</span>
           ) : null}
           {helper ? <span className={cn(suppressed ? 'text-muted-foreground' : toneClass[tone])}>{helper}</span> : null}
         </div>

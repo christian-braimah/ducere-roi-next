@@ -16,7 +16,11 @@ import { CursorPreviewCard } from '@/components/CursorPreviewCard'
 import type { DateRange } from '../services/metricsService'
 import GrowthChart from '../components/GrowthChart'
 import {
+  getLinkedInConnection,
+  startLinkedInConnect,
+  syncLinkedIn,
   uploadLinkedInExport,
+  type LinkedInConnection,
   type LinkedInImports,
 } from '../services/linkedinImportService'
 import { Button } from '@/components/ui/button'
@@ -188,10 +192,11 @@ export default function SocialPage() {
   const [newProjectName, setNewProjectName] = useState('')
   const [creatingProject, setCreatingProject] = useState(false)
 
-  // LinkedIn Page Analytics — manually-uploaded stopgap while the LinkedIn
-  // API app is still pending LinkedIn's review (see linkedinImportService.ts
-  // / lib/server/linkedin/parseImport.ts). Everything on this page is
-  // worked out from these imports in the browser.
+  // LinkedIn Page Analytics. Two ways in, one destination: a live sync
+  // from the Community Management API (lib/server/linkedin/sync.service.ts)
+  // where the Page is connected, and the manual .xls upload otherwise —
+  // both write the same stored shape, so everything below is worked out
+  // from `linkedinImports` in the browser either way.
   // Cached for 5 minutes (see hooks/useApiQueries.ts), so coming back to
   // the page shows them at once. A failed read leaves the upload prompt
   // showing rather than a hard page error.
@@ -201,6 +206,97 @@ export default function SocialPage() {
   const linkedinLoading = linkedinQuery.isPending
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // Whether the workspace's LinkedIn Page is connected, which decides
+  // between a Connect and a Sync button. Null while unknown; a failed read
+  // just leaves the upload route showing rather than blocking the page.
+  const [connection, setConnection] = useState<LinkedInConnection | null>(null)
+  const [syncing, setSyncing] = useState(false)
+
+  useEffect(() => {
+    if (!idToken || !currentProject) return
+    let cancelled = false
+    getLinkedInConnection(idToken, currentProject.id)
+      .then((next) => {
+        if (!cancelled) setConnection(next)
+      })
+      .catch(() => {
+        if (!cancelled) setConnection(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [idToken, currentProject])
+
+  // LinkedIn sends the member back to /social?linkedin=<outcome> after the
+  // consent screen (see api/integrations/linkedin/callback). Reported here,
+  // then stripped from the URL so a refresh doesn't repeat the toast.
+  useEffect(() => {
+    const outcome = new URLSearchParams(window.location.search).get('linkedin')
+    if (!outcome) return
+
+    if (outcome === 'connected') toast.success('LinkedIn Page connected. Sync to pull the latest figures.')
+    else if (outcome === 'cancelled') toast.info('LinkedIn connection cancelled.')
+    else if (outcome === 'expired') toast.error('That LinkedIn connection link had expired — please try again.')
+    else toast.error('LinkedIn could not be connected.')
+
+    const url = new URL(window.location.href)
+    url.searchParams.delete('linkedin')
+    window.history.replaceState({}, '', url.toString())
+    // Re-read the status, since a successful callback changes it.
+    if (idToken && currentProject) {
+      getLinkedInConnection(idToken, currentProject.id).then(setConnection).catch(() => {})
+    }
+  }, [idToken, currentProject])
+
+  // Hands the member off to LinkedIn's consent screen. A full navigation
+  // rather than a popup: LinkedIn's callback has to land back on our own
+  // origin to complete the exchange.
+  async function handleConnectLinkedIn() {
+    if (!idToken || !currentProject) return
+    try {
+      window.location.href = await startLinkedInConnect(idToken, currentProject.id)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to start the LinkedIn connection')
+    }
+  }
+
+  // Pulls from LinkedIn and replaces the stored followers/visitors/content
+  // data — the live equivalent of uploading all three exports at once.
+  //
+  // Deliberately the full window LinkedIn serves (the last 12 months), not
+  // the period on screen: a sync replaces each stored doc wholesale, so
+  // syncing only the selected months would discard every day outside them.
+  // Same shape as an upload — the stored data covers a window, and the
+  // date picker slices it.
+  async function handleSyncLinkedIn() {
+    if (!idToken || !currentProject) return
+    setSyncing(true)
+    try {
+      const to = new Date()
+      const from = new Date(to.getTime() - 364 * 24 * 60 * 60 * 1000)
+      const result = await syncLinkedIn(idToken, currentProject.id, {
+        from: from.toISOString().slice(0, 10),
+        to: to.toISOString().slice(0, 10),
+      })
+      toast.success(
+        `Synced ${result.counts.posts} post${result.counts.posts === 1 ? '' : 's'} and ` +
+          `${result.counts.followers} day${result.counts.followers === 1 ? '' : 's'} of Page data from LinkedIn.`,
+      )
+      if (result.note) toast.info(result.note)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.linkedinImports(currentProject.id) })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to sync from LinkedIn'
+      toast.error(message)
+      // A 409 means the token is gone or was never there; reflect that in
+      // the button rather than leaving it offering a sync that can't work.
+      if (message.includes('connect it again') || message.includes('not connected')) {
+        setConnection((previous) => (previous ? { ...previous, connected: false } : previous))
+      }
+    } finally {
+      setSyncing(false)
+    }
+  }
 
   async function handleFileSelected(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -377,7 +473,7 @@ export default function SocialPage() {
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 p-4 md:p-6">
       <header>
         <p className="text-sm text-muted-foreground">
-          LinkedIn Page analytics from your imported exports, for the selected date range.
+          LinkedIn Page analytics for the selected date range.
         </p>
       </header>
 
@@ -391,12 +487,12 @@ export default function SocialPage() {
         </div>
       ) : null}
 
-      {/* LinkedIn Page Analytics — manually imported (see header comment on
-          the LinkedIn state above for why this isn't live yet). */}
+      {/* LinkedIn Page Analytics — synced live from the Community Management
+          API where the Page is connected, uploaded by hand otherwise. */}
       <Card>
         <CardHeader>
           <CardTitle>LinkedIn Page Analytics</CardTitle>
-          <CardAction>
+          <CardAction className="flex flex-wrap items-center gap-2">
             <input
               ref={fileInputRef}
               type="file"
@@ -404,14 +500,34 @@ export default function SocialPage() {
               className="hidden"
               onChange={handleFileSelected}
             />
-            <Button
-              type="button"
-              variant="outline"
-              disabled={uploading}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {uploading ? 'Importing...' : 'Import LinkedIn export'}
-            </Button>
+            {/* Connect/Sync only appears where a LinkedIn app is actually
+                configured for this deployment. */}
+            {connection?.configured ? (
+              connection.connected ? (
+                <Button type="button" disabled={syncing} onClick={handleSyncLinkedIn}>
+                  {syncing ? 'Syncing...' : 'Sync from LinkedIn'}
+                </Button>
+              ) : (
+                <Button type="button" onClick={handleConnectLinkedIn}>
+                  Connect LinkedIn Page
+                </Button>
+              )
+            ) : null}
+            {/* The .xls upload is the fallback now, not the usual route: one
+                sync fetches the same three kinds live. It stays reachable
+                only while the Page isn't connected — a deployment with no
+                LinkedIn app, or a connection that has lapsed — so there is
+                always a way to get data in. */}
+            {!connection?.connected ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {uploading ? 'Importing...' : 'Import LinkedIn export'}
+              </Button>
+            ) : null}
           </CardAction>
         </CardHeader>
 
@@ -429,9 +545,11 @@ export default function SocialPage() {
             </div>
           ) : !hasAnyLinkedInImport ? (
             <p className="text-muted-foreground">
-              No LinkedIn data imported yet. Download a Followers, Content, or Visitors export from
-              your LinkedIn Page&apos;s Analytics tab and import it above — the file type is
-              detected automatically.
+              {connection?.connected
+                ? 'No LinkedIn data yet. Press “Sync from LinkedIn” above to pull followers, visitors and content for the last 12 months.'
+                : connection?.configured
+                  ? 'No LinkedIn data yet. Connect the LinkedIn Page above to sync it, or import a Followers, Content, or Visitors export from the Page’s Analytics tab — the file type is detected automatically.'
+                  : 'No LinkedIn data imported yet. Download a Followers, Content, or Visitors export from your LinkedIn Page’s Analytics tab and import it above — the file type is detected automatically.'}
             </p>
           ) : (
             <>

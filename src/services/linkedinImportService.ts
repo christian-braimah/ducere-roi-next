@@ -1,9 +1,15 @@
 import { apiFetch } from './apiClient'
 
 export type LinkedInDailyRow = { date: string; [key: string]: unknown }
+
+// Whether a stored import came from an uploaded .xls or a live Community
+// Management API sync. Absent on docs written before the API sync existed.
+export type LinkedInImportSource = 'upload' | 'api'
+
 export type LinkedInBreakdownRow = { label: string; count: number }
 
 export type LinkedInFollowersImport = {
+  source?: LinkedInImportSource
   kind: 'followers'
   uploadedAt: string
   daily: LinkedInDailyRow[]
@@ -11,6 +17,7 @@ export type LinkedInFollowersImport = {
 }
 
 export type LinkedInContentImport = {
+  source?: LinkedInImportSource
   kind: 'content'
   uploadedAt: string
   daily: LinkedInDailyRow[]
@@ -18,6 +25,7 @@ export type LinkedInContentImport = {
 }
 
 export type LinkedInVisitorsImport = {
+  source?: LinkedInImportSource
   kind: 'visitors'
   uploadedAt: string
   daily: LinkedInDailyRow[]
@@ -66,4 +74,57 @@ export async function uploadLinkedInExport(
     body: formData,
   })
   return response.import
+}
+
+// --- Live Community Management API ------------------------------------
+// The same three kinds above, fetched from LinkedIn instead of uploaded.
+// A sync writes into the same stored docs, so getLinkedInImports() above
+// is what reads the result either way.
+
+export type LinkedInConnection = {
+  /** False when this deployment has no LinkedIn app configured at all. */
+  configured: boolean
+  connected: boolean
+  connectedAt: string | null
+  expiresAt: string | null
+  /** False when the connection has no refresh token and must be redone by hand. */
+  renewable: boolean
+  organizationUrn: string | null
+  scopes: string[]
+}
+
+export async function getLinkedInConnection(idToken: string, projectId: string): Promise<LinkedInConnection> {
+  return apiFetch<LinkedInConnection>(`/api/integrations/linkedin/status?projectId=${projectId}`, idToken)
+}
+
+// Asks the API for the LinkedIn consent URL to send the member to. The
+// person who follows it has to be an admin of the Page, or LinkedIn grants
+// the scopes and then refuses every analytics call.
+export async function startLinkedInConnect(idToken: string, projectId: string): Promise<string> {
+  const response = await apiFetch<{ authorizeUrl: string }>(
+    `/api/integrations/linkedin/connect?projectId=${projectId}`,
+    idToken,
+  )
+  return response.authorizeUrl
+}
+
+export type LinkedInSyncResult = {
+  syncedAt: string
+  range: { from: string; to: string }
+  /** e.g. the 365-day limit clamping the requested range. */
+  note: string | null
+  counts: { followers: number; visitors: number; content: number; posts: number }
+}
+
+export async function syncLinkedIn(
+  idToken: string,
+  projectId: string,
+  range: { from: string; to: string },
+): Promise<LinkedInSyncResult> {
+  const response = await apiFetch<{ sync: LinkedInSyncResult }>(`/api/projects/${projectId}/linkedin-sync`, idToken, {
+    method: 'POST',
+    body: JSON.stringify(range),
+    headers: { 'Content-Type': 'application/json' },
+  })
+  return response.sync
 }
