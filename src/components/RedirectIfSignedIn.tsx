@@ -18,7 +18,7 @@ export default function RedirectIfSignedIn({ children }: { children: ReactNode }
   }, [loading, router, user])
 
   if (loading || user) {
-    return <main className="min-h-svh bg-muted" aria-busy="true" />
+    return <main className="min-h-svh bg-card" aria-busy="true" />
   }
 
   return <>{children}</>

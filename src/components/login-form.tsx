@@ -7,7 +7,6 @@ import { useAuth } from '@/context/AuthContext'
 import { signInErrorMessage, validateSignIn, type SignInFieldErrors } from '@/lib/signInError'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import {
   Field,
   FieldDescription,
@@ -34,7 +33,7 @@ const RESET_HELP =
 
 // Phones zoom into any field under 16px when it's focused; the root font
 // size here is fluid (about 15px on a phone), so the size is set in px.
-const FIELD = 'h-[44px] text-[16px] md:text-sm'
+const FIELD = 'h-[44px] bg-muted/50 px-3 text-[16px] md:text-sm'
 
 function GoogleIcon(props: ComponentProps<'svg'>) {
   return (
@@ -85,126 +84,112 @@ export function LoginForm({ className, ...props }: ComponentProps<'div'>) {
   }
 
   return (
-    <div className={cn('flex flex-col gap-6', className)} {...props}>
-      <Card>
-        <CardHeader className="text-center">
-          <h1 data-slot="card-title" className="font-heading text-xl leading-snug font-semibold">
-            Welcome back
-          </h1>
-          <CardDescription>Sign in to Ducere Marketing Performance</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {/* noValidate: errors are shown beside each field (and announced),
-              not in the browser's own bubbles. */}
-          <form onSubmit={handleSubmit} noValidate aria-busy={submitting}>
-            <FieldGroup>
-              {GOOGLE_LOGIN_ENABLED ? (
-                <>
-                  <Field>
-                    <Button variant="outline" type="button" className="h-[44px]">
-                      <GoogleIcon />
-                      Continue with Google
-                    </Button>
-                  </Field>
-                  <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card">
-                    Or continue with
-                  </FieldSeparator>
-                </>
-              ) : null}
-              <Field data-invalid={fieldErrors.email ? true : undefined}>
-                <FieldLabel htmlFor="email">Email</FieldLabel>
-                <Input
-                  ref={emailRef}
-                  id="email"
-                  name="email"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  required
-                  className={FIELD}
-                  value={email}
-                  aria-invalid={fieldErrors.email ? true : undefined}
-                  aria-describedby={fieldErrors.email ? 'email-error' : undefined}
-                  onChange={(event) => {
-                    setEmail(event.target.value)
-                    if (fieldErrors.email) setFieldErrors((current) => ({ ...current, email: undefined }))
-                  }}
-                />
-                {fieldErrors.email ? <FieldError id="email-error">{fieldErrors.email}</FieldError> : null}
-              </Field>
-              <Field data-invalid={fieldErrors.password ? true : undefined}>
-                <div className="flex items-center justify-between gap-2">
-                  <FieldLabel htmlFor="password">Password</FieldLabel>
-                  <button
-                    type="button"
-                    className="-my-2 rounded-md px-1 py-2 text-sm text-primary underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                    aria-expanded={helpOpen}
-                    aria-controls="sign-in-help"
-                    onClick={() => setHelpOpen((open) => !open)}
-                  >
-                    Forgot password?
-                  </button>
-                </div>
-                <div className="relative">
-                  <Input
-                    ref={passwordRef}
-                    id="password"
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    required
-                    className={cn(FIELD, 'pr-12')}
-                    value={password}
-                    aria-invalid={fieldErrors.password ? true : undefined}
-                    aria-describedby={fieldErrors.password ? 'password-error' : undefined}
-                    onChange={(event) => {
-                      setPassword(event.target.value)
-                      if (fieldErrors.password) setFieldErrors((current) => ({ ...current, password: undefined }))
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="absolute inset-y-0 right-0 flex w-[44px] items-center justify-center rounded-r-lg text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    aria-pressed={showPassword}
-                    aria-controls="password"
-                    onClick={() => setShowPassword((shown) => !shown)}
-                  >
-                    {showPassword ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-                  </button>
-                </div>
-                {fieldErrors.password ? <FieldError id="password-error">{fieldErrors.password}</FieldError> : null}
-                {/* A failed sign-in: plain text under the password, not a boxed alert. */}
-                {error ? (
-                  <p role="alert" aria-live="assertive" className="text-sm text-destructive">
-                    {error}
-                  </p>
-                ) : null}
-                {helpOpen ? (
-                  <FieldDescription id="sign-in-help" className="rounded-lg bg-muted px-3 py-2 text-foreground">
-                    {RESET_HELP}
-                  </FieldDescription>
-                ) : null}
-              </Field>
+    <div className={cn('flex flex-col gap-10', className)} {...props}>
+      <h1 className="font-heading text-3xl leading-tight font-medium tracking-tight text-balance">
+        Marketing Performance Portal
+      </h1>
+      {/* noValidate: errors are shown beside each field (and announced),
+          not in the browser's own bubbles. */}
+      <form onSubmit={handleSubmit} noValidate aria-busy={submitting}>
+        <FieldGroup>
+          <Field data-invalid={fieldErrors.email ? true : undefined}>
+            <FieldLabel htmlFor="email">Email</FieldLabel>
+            <Input
+              ref={emailRef}
+              id="email"
+              name="email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              className={FIELD}
+              value={email}
+              aria-invalid={fieldErrors.email ? true : undefined}
+              aria-describedby={fieldErrors.email ? 'email-error' : undefined}
+              onChange={(event) => {
+                setEmail(event.target.value)
+                if (fieldErrors.email) setFieldErrors((current) => ({ ...current, email: undefined }))
+              }}
+            />
+            {fieldErrors.email ? <FieldError id="email-error">{fieldErrors.email}</FieldError> : null}
+          </Field>
+          <Field data-invalid={fieldErrors.password ? true : undefined}>
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel htmlFor="password">Password</FieldLabel>
+              <button
+                type="button"
+                className="-my-2 rounded-md px-1 py-2 text-sm text-primary underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                aria-expanded={helpOpen}
+                aria-controls="sign-in-help"
+                onClick={() => setHelpOpen((open) => !open)}
+              >
+                Forgot password?
+              </button>
+            </div>
+            <div className="relative">
+              <Input
+                ref={passwordRef}
+                id="password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                className={cn(FIELD, 'pr-12')}
+                value={password}
+                aria-invalid={fieldErrors.password ? true : undefined}
+                aria-describedby={fieldErrors.password ? 'password-error' : undefined}
+                onChange={(event) => {
+                  setPassword(event.target.value)
+                  if (fieldErrors.password) setFieldErrors((current) => ({ ...current, password: undefined }))
+                }}
+              />
+              <button
+                type="button"
+                className="absolute inset-y-0 right-0 flex w-[44px] items-center justify-center rounded-r-lg text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+                aria-controls="password"
+                onClick={() => setShowPassword((shown) => !shown)}
+              >
+                {showPassword ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+              </button>
+            </div>
+            {fieldErrors.password ? <FieldError id="password-error">{fieldErrors.password}</FieldError> : null}
+            {/* A failed sign-in: plain text under the password, not a boxed alert. */}
+            {error ? (
+              <p role="alert" aria-live="assertive" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+            {helpOpen ? (
+              <FieldDescription id="sign-in-help" className="rounded-lg bg-muted px-3 py-2 text-foreground">
+                {RESET_HELP}
+              </FieldDescription>
+            ) : null}
+          </Field>
+          <Field>
+            <Button type="submit" className="h-[44px] text-[16px] md:text-sm" disabled={submitting}>
+              {submitting ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+              {submitting ? 'Signing in…' : 'Sign in'}
+            </Button>
+          </Field>
+          {GOOGLE_LOGIN_ENABLED ? (
+            <>
+              <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card *:data-[slot=field-separator-content]:px-6">
+                OR
+              </FieldSeparator>
               <Field>
-                <Button type="submit" className="h-[44px] text-[16px] md:text-sm" disabled={submitting}>
-                  {submitting ? <Spinner data-icon="inline-start" aria-hidden /> : null}
-                  {submitting ? 'Signing in…' : 'Sign in'}
+                <Button variant="outline" type="button" className="h-[44px] bg-muted">
+                  <GoogleIcon />
+                  Continue with Google
                 </Button>
-                <FieldDescription className="text-center">
-                  Can&apos;t sign in or need an account? Grayjoy Digital, the agency that runs this dashboard for
-                  Ducere, manages access.
-                </FieldDescription>
               </Field>
-            </FieldGroup>
-          </form>
-        </CardContent>
-      </Card>
-      <FieldDescription className="px-6 text-center">
-        Marketing performance only. This dashboard contains no client investment or portfolio data.
-      </FieldDescription>
+            </>
+          ) : null}
+        </FieldGroup>
+      </form>
     </div>
   )
 }
